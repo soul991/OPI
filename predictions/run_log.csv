@@ -1170,3 +1170,24 @@ issue_price.value
 2026-11-15T00:26:07.439110+05:30,run_20261114_185605,DISCOVERY,Acevector (Snapdeal),SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
 2026-11-15T00:26:07.460000+05:30,run_20261114_185605,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
 2026-11-15T00:26:12.231462+05:30,run_20261114_185605,FINISH,ALL,SUCCESS,
+2026-11-15T18:51:34.357270+05:30,run_20261115_132134,START,ALL,STARTED,dry_run=False
+2026-11-15T18:51:36.088541+05:30,run_20261115_132134,DISCOVERY,Bombay Coated & Special Steels,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-15T18:51:36.103750+05:30,run_20261115_132134,DISCOVERY,M.K.Sons Fine Jewels,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-15T18:51:36.118893+05:30,run_20261115_132134,DISCOVERY,BLS Polymers,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-15T18:51:36.134742+05:30,run_20261115_132134,DISCOVERY,SFC Environmental Technologies,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-15T18:51:36.150000+05:30,run_20261115_132134,DISCOVERY,EAAA India Alternatives,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-15T18:51:36.165231+05:30,run_20261115_132134,DISCOVERY,Jio Platforms,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-15T18:51:36.180389+05:30,run_20261115_132134,DISCOVERY,Paras Healthcare,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-15T18:51:36.195564+05:30,run_20261115_132134,DISCOVERY,Tonbo Imaging India,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-15T18:51:36.210834+05:30,run_20261115_132134,DISCOVERY,Zetwerk Manufacturing Business,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-15T18:51:36.226245+05:30,run_20261115_132134,DISCOVERY,Bonfiglioli Transmissions,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-15T18:51:36.241487+05:30,run_20261115_132134,DISCOVERY,Sahajanand Medical Technologies,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-15T18:51:36.256609+05:30,run_20261115_132134,DISCOVERY,Fusion CX,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-15T18:51:36.271781+05:30,run_20261115_132134,DISCOVERY,HD Fire Protect,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-15T18:51:36.286999+05:30,run_20261115_132134,DISCOVERY,Nityas Gems & Jewellery,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-15T18:51:36.302269+05:30,run_20261115_132134,DISCOVERY,Vishal Nirmiti,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-15T18:51:36.317513+05:30,run_20261115_132134,DISCOVERY,SRIT India,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-15T18:51:36.332899+05:30,run_20261115_132134,DISCOVERY,Shah Investor's Home,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-15T18:51:36.348261+05:30,run_20261115_132134,DISCOVERY,Acevector (Snapdeal),SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-15T18:51:36.363474+05:30,run_20261115_132134,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-15T18:51:40.225730+05:30,run_20261115_132134,FINISH,ALL,SUCCESS,
