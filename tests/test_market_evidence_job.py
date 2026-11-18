@@ -167,6 +167,7 @@ def test_job_never_overwrites_existing_file(tmp_path):
 def test_job_records_nifty_evidence_for_unrecorded_past_listing(tmp_path):
     """D-097: Past listing dates without recorded outcomes still receive market evidence, while future dates are excluded."""
     log_file = tmp_path / "prediction_log.csv"
+    future_date = (dt.date.today() + dt.timedelta(days=10)).isoformat()
     df = pd.DataFrame([
         {
             "company": "Past Pending IPO",
@@ -176,7 +177,7 @@ def test_job_records_nifty_evidence_for_unrecorded_past_listing(tmp_path):
         },
         {
             "company": "Future Pending IPO",
-            "listing_date": "2026-11-25",
+            "listing_date": future_date,
             "status": "FORWARD",
             "actual_gain_pct": "",
         }
@@ -229,11 +230,11 @@ def test_job_records_nifty_evidence_for_unrecorded_past_listing(tmp_path):
 
     assert res["status"] == "OK"
     assert "2026-11-03" in res["recorded"]
-    assert "2026-11-25" not in res["needed_dates"]
+    assert future_date not in res["needed_dates"]
 
     raw_file = market_dir / "2026-11-03_nifty.raw"
     json_file = market_dir / "2026-11-03_nifty.json"
 
     assert raw_file.exists()
     assert json_file.exists()
-    assert not (market_dir / "2026-11-25_nifty.json").exists()
+    assert not (market_dir / f"{future_date}_nifty.json").exists()

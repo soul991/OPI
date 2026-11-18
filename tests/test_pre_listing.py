@@ -132,11 +132,12 @@ def test_scored_after_listing_rejected_and_excluded(tmp_path: Path):
     assert len(data["pending_predictions"]) == 0
 
 
-def test_pre_listing_file_written_by_daily_job():
+def test_pre_listing_file_written_by_daily_job(tmp_path: Path):
     """D-079: predictions/pre_listing_predictions.md is generated and has provisional banner."""
-    out_md = render_pre_listing_markdown()
-    assert PRE_LISTING_MD.exists()
-    content = PRE_LISTING_MD.read_text(encoding="utf-8")
+    out_file = tmp_path / "pre_listing_predictions.md"
+    out_md = render_pre_listing_markdown(output_path=out_file)
+    assert out_file.exists()
+    content = out_file.read_text(encoding="utf-8")
     assert "# Pre-Listing Predictions (Awaiting Listing)" in content
     assert "PROVISIONAL STATUS: n listed =" in content
     assert "Active Forward Predictions (Awaiting Listing)" in content
@@ -144,11 +145,11 @@ def test_pre_listing_file_written_by_daily_job():
     assert ("Model Estimate" in content) or ("No active forward predictions awaiting listing" in content)
 
 
-def test_dashboard_contains_pre_listing_section():
+def test_dashboard_contains_pre_listing_section(tmp_path: Path):
     """D-079: dashboard/index.html renders the Pre-listing predictions section."""
-    render_dashboard_html()
-    assert DASHBOARD_HTML.exists()
-    content = DASHBOARD_HTML.read_text(encoding="utf-8")
+    out_dash = render_dashboard_html(output_dir=tmp_path)
+    assert out_dash.exists()
+    content = out_dash.read_text(encoding="utf-8")
     assert "Pre-listing predictions (awaiting listing)" in content
     assert "Bidding open, scored after close" in content
     assert ("Model Estimate" in content) or ("No active forward predictions awaiting listing" in content)
@@ -186,6 +187,7 @@ def test_pre_listing_table_shows_distinct_bidding_dates(tmp_path: Path):
     assert pending["Same Dates Corp"]["bidding_dates"] == "2026-10-30"
     assert "2026-10-30 to 2026-10-30" not in pending["Same Dates Corp"]["bidding_dates"]
 
-    md = render_pre_listing_markdown(data=data, log_path=dummy_log)
+    out_file = tmp_path / "x.md"
+    md = render_pre_listing_markdown(data=data, log_path=dummy_log, output_path=out_file)
     assert "2026-10-28 to 2026-10-30" in md
     assert "2026-10-30 to 2026-10-30" not in md

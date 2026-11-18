@@ -65,12 +65,6 @@ jobs:
             python model/train.py 2>&1 | tee -a step_output.txt
           fi
 
-      - name: Execute Daily Forward Test Runner
-        id: run_daily
-        run: |
-          set -o pipefail
-          python -m opi.run_daily 2>&1 | tee step_output.txt
-
       - name: Run Test Suite
         id: run_tests
         run: |
@@ -83,9 +77,15 @@ jobs:
           set -o pipefail
           python scripts/verify_all.py 2>&1 | tee step_output.txt
 
+      - name: Execute Daily Forward Test Runner
+        id: run_daily
+        run: |
+          set -o pipefail
+          python -m opi.run_daily 2>&1 | tee step_output.txt
+
       - name: Commit and Push Updated Predictions & Dashboard
         id: commit_and_push
-        if: always() && steps.run_tests.outcome == 'success' && steps.run_daily.outcome == 'success'
+        if: steps.run_tests.outcome == 'success' && steps.verify_all.outcome == 'success' && steps.run_daily.outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -94,7 +94,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add predictions/ dashboard/ data/evidence/
           if git diff --staged --quiet; then
-            echo "No new forward predictions or actuals to commit." | tee step_output.txt
+            echo "No new forward predictions or actuals to commit."
           else
             git commit -m "chore(auto): daily forward test predictions and dashboard update" 2>&1 | tee step_output.txt
             git push 2>&1 | tee -a step_output.txt
@@ -123,12 +123,12 @@ jobs:
             FAILED_STEP="Install dependencies from lockfile"
           elif [ "${{ steps.verify_or_retrain_model.outcome }}" = "failure" ]; then
             FAILED_STEP="Verify or Retrain Model Binary"
-          elif [ "${{ steps.run_daily.outcome }}" = "failure" ]; then
-            FAILED_STEP="Execute Daily Forward Test Runner"
           elif [ "${{ steps.run_tests.outcome }}" = "failure" ]; then
             FAILED_STEP="Run Test Suite"
           elif [ "${{ steps.verify_all.outcome }}" = "failure" ]; then
             FAILED_STEP="Run Independent Repository Verification"
+          elif [ "${{ steps.run_daily.outcome }}" = "failure" ]; then
+            FAILED_STEP="Execute Daily Forward Test Runner"
           elif [ "${{ steps.commit_and_push.outcome }}" = "failure" ]; then
             FAILED_STEP="Commit and Push Updated Predictions & Dashboard"
           elif [ "${{ steps.check_overdue_outcomes_and_coverage.outcome }}" = "failure" ]; then

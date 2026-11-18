@@ -1,6 +1,7 @@
 """Tests for research agent integration in daily scoring pipeline (D-082)."""
 
 import os
+from datetime import date, timedelta
 import pytest
 from unittest.mock import patch, MagicMock
 from pathlib import Path
@@ -63,10 +64,12 @@ def test_score_ipo_calls_research_agent_for_missing_fields(tmp_path, monkeypatch
     with patch("scripts.score_ipo.ingest_ipo_data", return_value=mock_parsed):
         with patch("scripts.score_ipo.get_market_data", return_value=(2.5, 14.0, 15.0)):
             with patch("opi.research_agent.execute_research_run", return_value=mock_schema) as mock_agent:
+                dyn_listing = (date.today() + timedelta(days=5)).isoformat()
+                dyn_close = (date.today() - timedelta(days=2)).isoformat()
                 res = score_and_log_ipo(
                     company="Grounded Agent Test Limited",
-                    listing_date="2026-11-20",
-                    close_date="2026-11-15",
+                    listing_date=dyn_listing,
+                    close_date=dyn_close,
                     overview_url="https://mock.com/overview",
                     sub_url="https://mock.com/sub",
                     dry_run=False,
@@ -116,10 +119,12 @@ def test_research_agent_failure_falls_back_to_deterministic(tmp_path, monkeypatc
     with patch("scripts.score_ipo.ingest_ipo_data", return_value=mock_parsed):
         with patch("scripts.score_ipo.get_market_data", return_value=(1.0, 15.0, 10.0)):
             with patch("opi.research_agent.execute_research_run", side_effect=RuntimeError("All OpenRouter models failed")):
+                dyn_listing = (date.today() + timedelta(days=5)).isoformat()
+                dyn_close = (date.today() - timedelta(days=2)).isoformat()
                 res = score_and_log_ipo(
                     company="Fallback Test Limited",
-                    listing_date="2026-11-20",
-                    close_date="2026-11-15",
+                    listing_date=dyn_listing,
+                    close_date=dyn_close,
                     overview_url="https://mock.com/overview",
                     sub_url="https://mock.com/sub",
                     dry_run=False,

@@ -1,6 +1,7 @@
 """Tests for research agent schema validation and sanitization (D-111)."""
 
 import json
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 import pandas as pd
@@ -117,10 +118,12 @@ def test_research_agent_failure_raises_alert(tmp_path, monkeypatch, capsys):
     with patch("scripts.score_ipo.ingest_ipo_data", return_value=mock_parsed):
         with patch("scripts.score_ipo.get_market_data", return_value=(1.0, 15.0, 10.0)):
             with patch("opi.research_agent.execute_research_run", side_effect=RuntimeError("Simulated LLM API failure")):
+                dyn_listing = (date.today() + timedelta(days=5)).isoformat()
+                dyn_close = (date.today() - timedelta(days=2)).isoformat()
                 score_and_log_ipo(
                     company="Alert Test Corp",
-                    listing_date="2026-11-20",
-                    close_date="2026-11-15",
+                    listing_date=dyn_listing,
+                    close_date=dyn_close,
                     overview_url="https://mock.com/overview",
                     sub_url="https://mock.com/sub",
                     dry_run=False,

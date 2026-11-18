@@ -847,7 +847,8 @@ def render_dashboard_html(output_dir: Optional[Path] = None) -> Path:
 
     # Render Pre-Listing Predictions section (D-079)
     pre_list_data = d.get("pre_listing") or get_pre_listing_data()
-    render_pre_listing_markdown(pre_list_data)
+    pre_md_out = (out_dir / "pre_listing_predictions.md") if out_dir != DASHBOARD_DIR else None
+    render_pre_listing_markdown(pre_list_data, output_path=pre_md_out)
 
     pre_fwd_rows = []
     for p in pre_list_data.get("pending_predictions", []):

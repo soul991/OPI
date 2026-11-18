@@ -196,11 +196,11 @@ def test_workflows_pin_runner_and_node24_actions():
 
 
 def test_ci_local_replicates_ci_order():
-    """D-063: scripts/ci_local.py runs the daily job, then pytest, then verify_all (same order as daily.yml)."""
+    """Phase 22 / D-063: scripts/ci_local.py runs pytest, then verify_all, then the daily job (same order as daily.yml)."""
     text = (ROOT_DIR / "scripts" / "ci_local.py").read_text(encoding="utf-8")
-    assert text.index("opi.run_daily") < text.index('"pytest"') < text.index("verify_all.py")
+    assert text.index('"pytest"') < text.index("verify_all.py") < text.index("opi.run_daily")
     daily = (ROOT_DIR / ".github" / "workflows" / "daily.yml").read_text(encoding="utf-8")
-    assert daily.index("opi.run_daily") < daily.index("pytest") < daily.index("verify_all.py")
+    assert daily.index("pytest") < daily.index("verify_all.py") < daily.index("opi.run_daily")
 
 
 
@@ -215,9 +215,9 @@ def test_phase15_process_rule_defect_registration_and_branch_pr():
     assert "D-076" in actions_status
 
 
-def test_daily_workflow_commits_data_despite_verify_all_failure():
-    """D-094: daily.yml commits data when run_daily and pytest pass, regardless of verify_all outcome."""
+def test_daily_workflow_commits_data_gated_on_verify_all_success():
+    """Phase 22: daily.yml gates commit on verify_all success and runs tests before generate-and-commit."""
     daily = (ROOT_DIR / ".github" / "workflows" / "daily.yml").read_text(encoding="utf-8")
-    assert daily.index("id: run_daily") < daily.index("id: run_tests") < daily.index("id: verify_all") < daily.index("id: commit_and_push") < daily.index("id: alert_on_failure")
-    assert "if: always() && steps.run_tests.outcome == 'success' && steps.run_daily.outcome == 'success'" in daily
+    assert daily.index("id: run_tests") < daily.index("id: verify_all") < daily.index("id: run_daily") < daily.index("id: commit_and_push") < daily.index("id: alert_on_failure")
+    assert "steps.verify_all.outcome == 'success'" in daily
     assert 'failed_step_reason.txt"' not in daily

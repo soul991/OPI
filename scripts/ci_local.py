@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """ci_local.py - run the same steps as the daily GitHub Actions job, in a throwaway copy.
 
-Why: Phase 13 pushed commits whose tests passed on a developer machine but failed in CI,
-because CI runs `python -m opi.run_daily` (which rewrites the dashboard and logs) BEFORE pytest.
 Run this before every push:  python scripts/ci_local.py
-Order (same as .github/workflows/daily.yml): run_daily -> pytest -> verify_all.
+Order (same as .github/workflows/daily.yml): pytest -> verify_all -> daily job.
 The real repository is not modified; everything happens in a temp copy."""
 import shutil, subprocess, sys, tempfile
 from pathlib import Path
@@ -12,9 +10,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 STEPS = [
     ("entrypoints smoke test", [sys.executable, "tests/test_workflow_entrypoints.py"]),
-    ("daily job", [sys.executable, "-m", "opi.run_daily"]),
     ("pytest", [sys.executable, "-m", "pytest", "-q"]),
     ("verify_all", [sys.executable, "scripts/verify_all.py"]),
+    ("daily job", [sys.executable, "-m", "opi.run_daily"]),
 ]
 
 

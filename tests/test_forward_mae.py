@@ -20,14 +20,14 @@ def test_forward_cohort_mae_pinned_at_n_12():
         assert res["mae"] == 5.6675
 
 
-def test_dashboard_html_contains_forward_mae_value():
+def test_dashboard_html_contains_forward_mae_value(tmp_path: Path):
     """Verify dashboard/index.html includes the exact cumulative MAE value from forward_mae.py."""
     res = compute_forward_cohort_mae()
     mae_str = f"{res['mae']:.4f} pp"
 
-    render_dashboard_html()
-    assert DASHBOARD_PATH.exists()
-    content = DASHBOARD_PATH.read_text(encoding="utf-8")
+    out_file = render_dashboard_html(output_dir=tmp_path)
+    assert out_file.exists()
+    content = out_file.read_text(encoding="utf-8")
 
     assert mae_str in content, f"Expected dashboard HTML to contain '{mae_str}'"
     assert "Cumulative MAE" in content

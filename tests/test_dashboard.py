@@ -3,9 +3,23 @@
 
 import re
 from pathlib import Path
+import pytest
 from opi.report import parse_defects_summary, render_dashboard_html, generate_dashboard_data, count_valid_shadow_models
 
 ROOT = Path(__file__).resolve().parents[1]
+DASHBOARD_PATH = ROOT / "dashboard" / "index.html"
+
+
+@pytest.fixture(autouse=True)
+def isolated_dashboard(tmp_path, monkeypatch):
+    """Isolate dashboard rendering to tmp_path so tests never overwrite production files."""
+    dash_dir = tmp_path / "dashboard"
+    dash_dir.mkdir(parents=True, exist_ok=True)
+    pred_dir = tmp_path / "predictions"
+    pred_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr("opi.report.DASHBOARD_DIR", dash_dir)
+    monkeypatch.setattr("opi.report.PRE_LISTING_MD_PATH", pred_dir / "pre_listing_predictions.md")
+    monkeypatch.setattr("tests.test_dashboard.DASHBOARD_PATH", dash_dir / "index.html")
 
 
 def test_dashboard_defect_counter_matches_register():
@@ -14,7 +28,7 @@ def test_dashboard_defect_counter_matches_register():
     defects = parse_defects_summary()
     expected_unresolved = defects["OPEN"] + defects["PARTIAL"] + defects.get("NOT FIXED", 0)
     
-    dash_path = ROOT / "dashboard" / "index.html"
+    dash_path = DASHBOARD_PATH
     assert dash_path.exists(), "dashboard/index.html must exist"
     content = dash_path.read_text(encoding="utf-8")
     
@@ -36,7 +50,7 @@ def test_dashboard_counts_not_fixed_defects():
     render_dashboard_html()
     defects = parse_defects_summary()
     assert defects.get("NOT FIXED", 0) > 0, "Expected at least 1 NOT FIXED defect in DEFECTS.md"
-    dash_path = ROOT / "dashboard" / "index.html"
+    dash_path = DASHBOARD_PATH
     content = dash_path.read_text(encoding="utf-8")
     expected_unresolved = defects["OPEN"] + defects["PARTIAL"] + defects.get("NOT FIXED", 0)
     m_card = re.search(r"Open / Partial (?:/ Not Fixed )?Defects.*?<div class=\"card-num\"[^>]*>\s*(\d+)\s*</div>", content, re.DOTALL)
@@ -47,7 +61,7 @@ def test_dashboard_counts_not_fixed_defects():
 def test_dashboard_shows_last_cloud_run():
     """D-056: Verify dashboard displays the last cloud run timestamp."""
     render_dashboard_html()
-    dash_path = ROOT / "dashboard" / "index.html"
+    dash_path = DASHBOARD_PATH
     assert dash_path.exists(), "dashboard/index.html must exist"
     content = dash_path.read_text(encoding="utf-8")
     
@@ -64,7 +78,7 @@ def test_render_dashboard_html_executes():
 def test_dashboard_shows_listed_outcome_pending_count_and_names():
     """D-070: Dashboard Completed Listings card and stats paragraph show 'listed, outcome pending: K' with company names."""
     render_dashboard_html()
-    dash_path = ROOT / "dashboard" / "index.html"
+    dash_path = DASHBOARD_PATH
     assert dash_path.exists(), "dashboard/index.html must exist"
     content = dash_path.read_text(encoding="utf-8")
     
@@ -87,7 +101,7 @@ def test_verify_all_and_dashboard_count_not_fixed():
     expected_unresolved = defects["OPEN"] + defects["PARTIAL"] + defects["NOT FIXED"]
 
     render_dashboard_html()
-    dash_path = ROOT / "dashboard" / "index.html"
+    dash_path = DASHBOARD_PATH
     content = dash_path.read_text(encoding="utf-8")
     m_card = re.search(r'Open / Partial (?:/ Not Fixed )?Defects.*?<div class="card-num"[^>]*>\s*(\d+)\s*</div>', content, re.DOTALL)
     assert m_card is not None
@@ -97,7 +111,7 @@ def test_verify_all_and_dashboard_count_not_fixed():
 def test_dashboard_shows_pending_outcomes_table():
     """D-098: Verify dashboard and pre_listing_predictions.md display the 'Listed, outcome pending' table."""
     render_dashboard_html()
-    dash_path = ROOT / "dashboard" / "index.html"
+    dash_path = DASHBOARD_PATH
     assert dash_path.exists(), "dashboard/index.html must exist"
     content = dash_path.read_text(encoding="utf-8")
 
@@ -121,7 +135,7 @@ def test_dashboard_shows_pending_outcomes_table():
 def test_dashboard_shows_autopilot_health_block():
     """D-110: Verify dashboard displays Autopilot & Operational Health block."""
     render_dashboard_html()
-    dash_path = ROOT / "dashboard" / "index.html"
+    dash_path = DASHBOARD_PATH
     assert dash_path.exists()
     content = dash_path.read_text(encoding="utf-8")
 
@@ -136,7 +150,7 @@ def test_dashboard_shows_autopilot_health_block():
 def test_dashboard_shows_model_versions_and_promotion_history():
     """D-110: Verify dashboard displays Model Registry and Prospective Promotion ledger."""
     render_dashboard_html()
-    dash_path = ROOT / "dashboard" / "index.html"
+    dash_path = DASHBOARD_PATH
     assert dash_path.exists()
     content = dash_path.read_text(encoding="utf-8")
 
@@ -150,7 +164,7 @@ def test_dashboard_shows_model_versions_and_promotion_history():
 def test_dashboard_shows_cumulative_and_rolling_mae():
     """D-110: Verify dashboard displays cumulative MAE, rolling-5 MAE, and dynamic provisional count."""
     render_dashboard_html()
-    dash_path = ROOT / "dashboard" / "index.html"
+    dash_path = DASHBOARD_PATH
     assert dash_path.exists()
     content = dash_path.read_text(encoding="utf-8")
 
@@ -169,7 +183,7 @@ def test_dashboard_shadow_models_counts_only_valid_existing_artifacts(tmp_path):
     assert d["autopilot"]["shadow_count"] == 1
 
     render_dashboard_html()
-    dash_path = ROOT / "dashboard" / "index.html"
+    dash_path = DASHBOARD_PATH
     content = dash_path.read_text(encoding="utf-8")
     m_shadow = re.search(r"Shadow Models.*?<div class=\"card-num\"[^>]*>\s*(\d+)\s*</div>", content, re.DOTALL)
     assert m_shadow is not None
@@ -221,7 +235,7 @@ def test_dashboard_shadow_models_counts_only_valid_existing_artifacts(tmp_path):
 def test_dashboard_renders_freshness_line():
     """Verify dashboard contains 'Published from commit <short sha> at <UTC time>'."""
     render_dashboard_html()
-    dash_path = ROOT / "dashboard" / "index.html"
+    dash_path = DASHBOARD_PATH
     assert dash_path.exists(), "dashboard/index.html must exist"
     content = dash_path.read_text(encoding="utf-8")
 
