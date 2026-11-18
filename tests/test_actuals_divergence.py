@@ -143,6 +143,73 @@ def test_arbitration_strict_majority_2_of_3_recorded(divergence_env, monkeypatch
     assert "tier2_arbitrated" in str(df.iloc[0]["notes"])
 
 
+def test_arbitration_2_of_3_with_chittorgarh_quote_source(divergence_env, monkeypatch):
+    """Phase 22 / Part 2: 2-of-3 arbitration path uses Chittorgarh Quote source fetched via HTTP."""
+    from unittest.mock import MagicMock, patch
+    monkeypatch.setattr("opi.actuals.ROOT_DIR", divergence_env["root"])
+    monkeypatch.setattr("opi.log.ROOT_DIR", divergence_env["root"])
+
+    sources = [
+        {
+            "publisher": "Yahoo Finance",
+            "exchange": "NSE",
+            "quantity": "open",
+            "bar_date": "2026-11-03",
+            "value": 248.0,
+            "source_url": "https://finance.yahoo.com/quote/BLSPOLY.NS",
+        },
+        {
+            "publisher": "Other Divergent Publisher",
+            "exchange": "NSE",
+            "quantity": "open",
+            "bar_date": "2026-11-03",
+            "value": 200.0,
+            "source_url": "https://example.com/other-quote",
+        },
+    ]
+
+    chittorgarh_html = b"""
+    <html><body>
+    <table>
+      <thead><tr><th>Metric</th><th>BSE</th><th>NSE</th></tr></thead>
+      <tbody><tr><td>Open</td><td>245.0</td><td>248.0</td></tr></tbody>
+    </table>
+    </body></html>
+    """
+
+    quote_url = "https://www.chittorgarh.com/quote/bls-polymers-quote/3200/"
+
+    def mock_get(url, *args, **kwargs):
+        resp = MagicMock()
+        if url == quote_url:
+            resp.status_code = 200
+            resp.content = chittorgarh_html
+        else:
+            resp.status_code = 404
+            resp.content = b""
+        return resp
+
+    with patch("requests.get", side_effect=mock_get):
+        res = record_actual_from_tier2_arbitrated(
+            company=divergence_env["company"],
+            listing_date=divergence_env["listing_date"],
+            issue_price=divergence_env["issue_price"],
+            nse_symbol="BLSPOLY",
+            bse_code="544321",
+            overview_url="https://www.chittorgarh.com/ipo/bls-polymers-ipo/3200/",
+            quote_url=quote_url,
+            log_path=divergence_env["log_path"],
+            initial_sources=sources,
+            mock_additional_sources=None,  # triggers live fetching of quote_url
+        )
+
+    assert res["status"] == "RECORDED"
+    assert res["tier"] == "tier2_arbitrated"
+    assert res["official_opening_price"] == 248.0
+    assert "Chittorgarh Quote" in res["manifest"]["source_publisher"]
+
+
+
 def test_arbitration_one_vs_one_rejected_no_majority(divergence_env, monkeypatch):
     """1 vs 1 divergence without third agreeing source: rejected with SKIPPED_ARBITRATION_NO_MAJORITY."""
     monkeypatch.setattr("opi.actuals.ROOT_DIR", divergence_env["root"])

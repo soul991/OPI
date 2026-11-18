@@ -204,3 +204,61 @@ def test_dry_run_does_not_mutate_log():
     dashboard_after = dashboard_path.read_text(encoding="utf-8") if dashboard_path.exists() else ""
     assert dashboard_before == dashboard_after, "Dry run mutated dashboard/index.html!"
 
+
+def test_scoring_error_is_logged_and_pipeline_continues(tmp_path, monkeypatch):
+    """Phase 22 / Part 2: Scoring failure logs SKIPPED_SCORING_ERROR without crashing and continues to Step 2 and dashboard."""
+    from unittest.mock import MagicMock, patch
+    from datetime import date, timedelta
+
+    # Setup test logs
+    pred_log = tmp_path / "prediction_log.csv"
+    run_log = tmp_path / "run_log.csv"
+    future_date = (date.today() + timedelta(days=2)).isoformat()
+
+    # Prediction log has 1 pending IPO needing actuals
+    df = pd.DataFrame([{
+        "scored_at": "2026-11-01T19:00:00+05:30",
+        "company": "Pending Actuals Corp",
+        "open_date": "2026-10-28",
+        "close_date": "2026-10-30",
+        "listing_date": "2026-11-03",
+        "status": "FORWARD",
+        "actual_gain_pct": "",
+    }])
+    df.to_csv(pred_log, index=False)
+
+    # Discovered candidate that will attempt to score
+    mock_candidate = {
+        "company": "Failing Score Corp",
+        "status": "CLOSED_UNLISTED",
+        "close_date": "2026-11-17",
+        "listing_date": future_date,
+        "overview_url": "https://example.com/overview",
+        "sub_url": "https://example.com/sub",
+        "gmp_url": "https://example.com/gmp",
+    }
+
+    monkeypatch.setattr("opi.run_daily.discover_ipos", lambda: [mock_candidate])
+    monkeypatch.setattr("opi.run_daily.is_company_in_master", lambda c: (False, None))
+
+    actuals_mock = MagicMock(return_value={"status": "RECORDED"})
+    monkeypatch.setattr("opi.run_daily.execute_two_tier_outcome_chain", actuals_mock)
+
+    dash_mock = MagicMock(return_value=tmp_path / "index.html")
+    monkeypatch.setattr("opi.run_daily.render_dashboard_html", dash_mock)
+
+    def mock_score_fail(**kwargs):
+        raise RuntimeError("Simulated scoring engine failure")
+
+    with patch("scripts.score_ipo.score_and_log_ipo", side_effect=mock_score_fail):
+        run_daily_forward_test(dry_run=False, log_path=pred_log, run_log_path=run_log)
+
+    assert run_log.exists(), "run_log.csv must be created"
+    run_log_df = pd.read_csv(run_log)
+    score_fails = run_log_df[(run_log_df["action"] == "SCORE") & (run_log_df["status"] == "SKIPPED_SCORING_ERROR")]
+    assert len(score_fails) == 1
+    assert "Simulated scoring engine failure" in score_fails.iloc[0]["details"]
+    assert actuals_mock.called, "Pipeline must continue to Step 2 (actuals check)"
+    assert dash_mock.called, "Pipeline must continue to Step 3 (dashboard generation)"
+
+

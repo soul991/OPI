@@ -1,12 +1,17 @@
 """Unit tests for Phase 9 validation, mainboard discipline, and PREVIEW vs FORWARD gating."""
 
 from datetime import datetime, date, timedelta
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+import numpy as np
+import pandas as pd
 import pytest
 from opi.validate import (
     validate_mainboard_eligibility,
     determine_prediction_mode,
     validate_candidate_for_forward_logging,
-    validate_timing_and_leakage
+    validate_timing_and_leakage,
+    validate_ipo_features,
 )
 
 
@@ -102,3 +107,153 @@ def test_validate_candidate_for_forward_logging_rejection():
     ok, issues = validate_candidate_for_forward_logging(preview_cand)
     assert ok is False
     assert any("preview" in iss.lower() for iss in issues)
+
+
+def test_forward_gate_rejects_pre_close_ipo():
+    """Phase 22: Forward gate rejects candidate scored before bidding close (pre-close IPO)."""
+    today = date.today()
+    tomorrow = today + timedelta(days=1)
+    next_week = today + timedelta(days=5)
+
+    cand = {
+        "company": "Pre Close Test Corp",
+        "close_date": tomorrow.isoformat(),
+        "listing_date": next_week.isoformat(),
+        "issue_size_cr": 250.0,
+        "lot_size": 25,
+        "sub_qib": 3.0,
+        "sub_nii": 2.0,
+        "sub_retail": 1.5,
+        "sub_total": 2.2,
+        "exchange": "BOTH",
+        "scored_at": f"{today.isoformat()}T12:00:00",
+    }
+    ok, issues = validate_candidate_for_forward_logging(cand)
+    assert ok is False
+    assert any("preview" in iss.lower() or "before bidding closed" in iss.lower() for iss in issues)
+
+
+def test_forward_gate_rejects_all_nan_features():
+    """Phase 22: Forward gate rejects candidate with all-NaN or missing required features."""
+    past_close = (date.today() - timedelta(days=2)).isoformat()
+    future_listing = (date.today() + timedelta(days=4)).isoformat()
+
+    cand = {
+        "company": "All NaN Test Corp",
+        "close_date": past_close,
+        "listing_date": future_listing,
+        "issue_size_cr": np.nan,
+        "lot_size": None,
+        "sub_qib": None,
+        "sub_nii": np.nan,
+        "sub_retail": None,
+        "sub_total": np.nan,
+        "exchange": "BOTH",
+        "scored_at": f"{past_close}T19:00:00",
+    }
+    ok, issues = validate_candidate_for_forward_logging(cand)
+    assert ok is False
+    assert any("missing required numeric field" in iss.lower() for iss in issues)
+
+
+def test_forward_gate_rejects_sme_ipo():
+    """Phase 22: Forward gate rejects SME segment candidates."""
+    past_close = (date.today() - timedelta(days=2)).isoformat()
+    future_listing = (date.today() + timedelta(days=4)).isoformat()
+
+    cand = {
+        "company": "Micro Cap SME Limited",
+        "close_date": past_close,
+        "listing_date": future_listing,
+        "issue_size_cr": 15.0,  # Below standard mainboard threshold
+        "lot_size": 1000,
+        "sub_qib": 2.0,
+        "sub_nii": 2.0,
+        "sub_retail": 2.0,
+        "sub_total": 2.0,
+        "exchange": "BSE SME",
+        "scored_at": f"{past_close}T19:00:00",
+    }
+    ok, issues = validate_candidate_for_forward_logging(cand)
+    assert ok is False
+    assert any("sme" in iss.lower() or "below standard mainboard threshold" in iss.lower() for iss in issues)
+
+
+def test_forward_gate_rejects_leaked_gmp():
+    """Phase 22: Forward gate rejects candidate with leaked post-close GMP."""
+    past_close = (date.today() - timedelta(days=3)).isoformat()
+    leaked_gmp_date = (date.today() - timedelta(days=1)).isoformat()
+    future_listing = (date.today() + timedelta(days=4)).isoformat()
+
+    cand = {
+        "company": "Leaked GMP Corp",
+        "close_date": past_close,
+        "listing_date": future_listing,
+        "gmp_as_of_date": leaked_gmp_date,  # GMP dated after close date
+        "gmp_pct": 25.0,
+        "issue_size_cr": 300.0,
+        "lot_size": 50,
+        "sub_qib": 5.0,
+        "sub_nii": 3.0,
+        "sub_retail": 2.0,
+        "sub_total": 3.5,
+        "exchange": "BOTH",
+        "scored_at": f"{past_close}T19:00:00",
+    }
+    ok, issues = validate_candidate_for_forward_logging(cand)
+    assert ok is False
+    assert any("gmp as_of_date" in iss.lower() and "cannot be after close date" in iss.lower() for iss in issues)
+
+
+def test_score_ipo_validation_gate_prevents_logging_and_writes_run_log(tmp_path, monkeypatch):
+    """Phase 22: score_and_log_ipo rejects invalid candidate, writes reason to run_log, and leaves prediction_log empty."""
+    from scripts.score_ipo import score_and_log_ipo
+
+    test_pred_log = tmp_path / "prediction_log.csv"
+    test_run_log = tmp_path / "run_log.csv"
+    monkeypatch.setattr("opi.log.LOG_PATH", test_pred_log)
+    monkeypatch.setattr("opi.log.RUN_LOG_PATH", test_run_log)
+
+    past_close = (date.today() - timedelta(days=2)).isoformat()
+    future_listing = (date.today() + timedelta(days=3)).isoformat()
+
+    # Mock ingest to return an SME candidate that fails forward validation
+    mock_parsed = {
+        "company": "Small Cap SME Corp",
+        "exchange": "BSE SME",
+        "close_date": past_close,
+        "listing_date": future_listing,
+        "issue_size_cr": 12.0,
+        "lot_size": 2000,
+        "sub_qib": 1.0,
+        "sub_nii": 1.0,
+        "sub_retail": 1.0,
+        "sub_total": 1.0,
+        "gmp_pct": 10.0,
+    }
+
+    monkeypatch.setattr("scripts.score_ipo.ingest_ipo_data", lambda *args, **kwargs: mock_parsed)
+    monkeypatch.setattr("scripts.score_ipo.get_market_data", lambda *args, **kwargs: (2.5, 14.0, 10.0))
+    monkeypatch.setattr("scripts.score_ipo.score_ipo", lambda *args, **kwargs: {"predicted_gain_pct": 15.0, "prob_gt10": 0.65, "gmp_pct": 10.0, "rule_applied": "TEST"})
+    monkeypatch.setattr("scripts.score_ipo.render_dashboard_html", lambda *args, **kwargs: None)
+    monkeypatch.setattr("scripts.score_ipo.is_company_in_master", lambda *args, **kwargs: (False, None))
+
+    with pytest.raises(ValueError, match="REJECTED_FORWARD_VALIDATION"):
+        score_and_log_ipo(
+            company="Small Cap SME Corp",
+            listing_date=future_listing,
+            close_date=past_close,
+            overview_url="https://example.com/overview",
+            sub_url="https://example.com/sub",
+        )
+
+    # 1. Prediction log must NOT exist or have zero rows
+    assert not test_pred_log.exists() or len(pd.read_csv(test_pred_log)) == 0
+
+    # 2. Run log must record the rejection
+    assert test_run_log.exists()
+    run_df = pd.read_csv(test_run_log)
+    rej_rows = run_df[(run_df["action"] == "VALIDATE") & (run_df["status"] == "REJECTED_FORWARD_VALIDATION")]
+    assert len(rej_rows) == 1
+    assert "Small Cap SME Corp" in rej_rows.iloc[0]["company"]
+

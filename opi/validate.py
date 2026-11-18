@@ -171,10 +171,11 @@ def validate_candidate_for_forward_logging(features: Dict[str, Any]) -> Tuple[bo
         all_issues.extend(mb_issues)
 
     # 2. Timing and leakage check
+    scored_at = str(features.get("scored_at")) if features.get("scored_at") else datetime.now().isoformat()
     t_ok, t_issues = validate_timing_and_leakage(
         close_date_str=str(features.get("close_date", "")),
         listing_date_str=str(features.get("listing_date", "")),
-        scored_at_str=datetime.now().isoformat(),
+        scored_at_str=scored_at,
         notes=str(features.get("notes", "")),
         gmp_as_of_date_str=str(features.get("gmp_as_of_date", "")) if features.get("gmp_as_of_date") else None
     )
@@ -190,6 +191,7 @@ def validate_candidate_for_forward_logging(features: Dict[str, Any]) -> Tuple[bo
     mode, mode_reasons = determine_prediction_mode(
         close_date_str=str(features.get("close_date", "")),
         listing_date_str=str(features.get("listing_date", "")),
+        scored_at_str=scored_at,
         notes=str(features.get("notes", ""))
     )
     if mode != "FORWARD_ELIGIBLE":

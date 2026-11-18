@@ -252,6 +252,16 @@ def score_and_log_ipo(
     notes = f"Closed {close_date}; final subscription and GMP grounded via opi.ingest | Scheduled listing {listing_date}"
     features["notes"] = notes
 
+    # 5.5 Validate candidate before writing to prediction_log as FORWARD
+    is_valid, validation_issues = validate_candidate_for_forward_logging(features)
+    if not is_valid:
+        reason = "; ".join(validation_issues)
+        msg = f"Candidate failed forward validation: {reason}"
+        print(f"  [REJECTED_FORWARD_VALIDATION] {msg}")
+        if not dry_run:
+            append_run_log(run_id, "VALIDATE", company, "REJECTED_FORWARD_VALIDATION", reason)
+        raise ValueError(f"REJECTED_FORWARD_VALIDATION: {msg}")
+
     # 6. Append to Log and Regenerate Dashboard
     append_prediction_log(
         company=company,

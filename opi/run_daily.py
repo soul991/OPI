@@ -127,6 +127,22 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
 
         if cand_status == "CLOSED_UNLISTED":
             print(f"\nCandidate: {company} | Status: CLOSED_UNLISTED (Close: {close_date}, Listing: {listing_date})")
+
+            # Validate timing and leakage before scoring
+            is_valid_timing, timing_issues = validate_timing_and_leakage(
+                close_date_str=close_date,
+                listing_date_str=listing_date,
+                scored_at_str=datetime.now().isoformat(),
+                notes=cand.get("notes", ""),
+                gmp_as_of_date_str=cand.get("gmp_as_of_date"),
+            )
+            if not is_valid_timing:
+                reason = "; ".join(timing_issues)
+                print(f"  Timing/leakage validation failed for {company}: {reason}")
+                if not dry_run:
+                    append_run_log(run_id, "VALIDATE", company, "REJECTED_FORWARD_VALIDATION", reason, run_log_path=target_run_log)
+                continue
+
             # Ready for forward scoring if detailed URLs are available
             overview_url = cand.get("overview_url")
             sub_url = cand.get("sub_url")
@@ -160,7 +176,7 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
             except Exception as score_err:
                 print(f"  Scoring failed for {company}: {score_err}")
                 if not dry_run:
-                    append_run_log(run_id, "SCORE", company, "SKIPPED_SCORING_ERROR", str(score_err, run_log_path=target_run_log))
+                    append_run_log(run_id, "SCORE", company, "SKIPPED_SCORING_ERROR", str(score_err), run_log_path=target_run_log)
 
     # 2. Check for pending forward IPOs needing actuals (D-066, D-068, D-069)
     print("\n[Step 2] Checking pending forward listings for outcome updates...")

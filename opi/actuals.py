@@ -8,7 +8,10 @@ import re
 import statistics
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
+import logging
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urljoin, urlsplit
 
@@ -1416,6 +1419,11 @@ def record_actual_from_tier2_arbitrated(
     if initial_sources:
         all_sources.extend(initial_sources)
 
+    # Primary Exchange Policy (D-105, Phase 20 Workstream C / preregistration Section 1):
+    # If listed on NSE (nse_symbol provided), outcome is strictly first-session open on NSE.
+    # If sole BSE listing (no nse_symbol, bse_code provided), outcome is first-session open on BSE.
+    primary_exchange = "NSE" if (nse_symbol and str(nse_symbol).strip()) else "BSE"
+
     # If additional mock sources are provided, add them
     if mock_additional_sources:
         all_sources.extend(mock_additional_sources)
@@ -1444,8 +1452,8 @@ def record_actual_from_tier2_arbitrated(
                         g_meta["raw_bytes"] = rg.content
                         all_sources.append(g_meta)
                         break
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(f"Failed to fetch Groww source from {g_url}: {exc}")
 
         # 2. Chittorgarh quote page if different from overview
         if quote_url and quote_url != overview_url:
@@ -1465,8 +1473,8 @@ def record_actual_from_tier2_arbitrated(
                         q_meta["source_url"] = quote_url
                         q_meta["raw_bytes"] = rq.content
                         all_sources.append(q_meta)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(f"Failed to fetch Chittorgarh quote from {quote_url}: {exc}")
 
     # Annotate hypothetical gains for all sources
     for s in all_sources:
@@ -1484,11 +1492,6 @@ def record_actual_from_tier2_arbitrated(
         s for s in all_sources
         if s.get("exchange") in ("NSE", "BSE") and s.get("value") is not None and float(s["value"]) > 0
     ]
-
-    # Primary Exchange Policy (D-105, Phase 20 Workstream C / preregistration Section 1):
-    # If listed on NSE (nse_symbol provided), outcome is strictly first-session open on NSE.
-    # If sole BSE listing (no nse_symbol, bse_code provided), outcome is first-session open on BSE.
-    primary_exchange = "NSE" if (nse_symbol and str(nse_symbol).strip()) else "BSE"
 
     primary_labelled = [
         s for s in labelled if s.get("exchange") == primary_exchange
