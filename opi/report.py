@@ -12,6 +12,13 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional
 import pandas as pd
 
+try:
+    from zoneinfo import ZoneInfo
+    IST = ZoneInfo("Asia/Kolkata")
+except Exception:
+    from datetime import timezone, timedelta
+    IST = timezone(timedelta(hours=5, minutes=30))
+
 from opi.score import check_feature_ranges
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -240,11 +247,27 @@ def get_pre_listing_data(
     discovery_candidates: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Extract pending forward predictions awaiting listing and open bidding IPOs."""
-    ref_date_str = as_of_date or datetime.now().strftime("%Y-%m-%d")
+    ref_date_str = as_of_date or datetime.now(IST).strftime("%Y-%m-%d")
     try:
         ref_date = datetime.strptime(ref_date_str[:10], "%Y-%m-%d").date()
     except Exception:
         ref_date = date.today()
+
+    conf_half_width = 23.13
+    cal_min, cal_max = 0.091, 0.882
+    if REGISTRY_PATH.exists():
+        try:
+            reg = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+            champ_key = reg.get("active_champion", "v4.0.0-champion")
+            c_meta = reg.get("models", {}).get(champ_key, {})
+            if "conformal_half_width_80" in c_meta and c_meta["conformal_half_width_80"] is not None:
+                conf_half_width = float(c_meta["conformal_half_width_80"])
+            c_range = reg.get("calibrated_probability_range") or c_meta.get("calibrated_probability_range")
+            if c_range:
+                cal_min = float(c_range.get("min", 0.091))
+                cal_max = float(c_range.get("max", 0.882))
+        except Exception:
+            pass
 
     pending_items = []
     listed_outcome_pending_items = []
@@ -335,7 +358,7 @@ def get_pre_listing_data(
                 elif pd.notna(prob_raw) and str(prob_raw).strip() != "":
                     try:
                         p_val = float(prob_raw)
-                        if 0.091 <= p_val <= 0.882:
+                        if cal_min <= p_val <= cal_max:
                             prob_display = f"{p_val*100:.1f}%"
                         else:
                             prob_display = "not shown: outside measured range"
@@ -344,7 +367,7 @@ def get_pre_listing_data(
                 else:
                     prob_display = "—"
 
-                interval_str = f"[{pred_val - 23.13:+.2f}%, {pred_val + 23.13:+.2f}%]" if pred_val is not None else "—"
+                interval_str = f"[{pred_val - conf_half_width:+.2f}%, {pred_val + conf_half_width:+.2f}%]" if pred_val is not None else "—"
 
                 gmp_raw = r.get("gmp_pct_at_scoring")
                 has_gmp = pd.notna(gmp_raw) and str(gmp_raw).strip() != "" and str(gmp_raw).strip().lower() != "nan"
@@ -521,7 +544,7 @@ def count_valid_shadow_models(reg_models: Dict[str, Any], root_dir: Optional[Pat
 def generate_dashboard_data() -> Dict[str, Any]:
     """Compile all necessary data for the forward test dashboard."""
     data: Dict[str, Any] = {
-        "generated_at": datetime.now().isoformat(),
+        "generated_at": datetime.now(IST).strftime("%Y-%m-%dT%H:%M:%S"),
         "model_version": "v4.0.0-champion",
         "total_log_rows": 0,
         "forward_rows_count": 0,
@@ -590,6 +613,9 @@ def generate_dashboard_data() -> Dict[str, Any]:
             try:
                 mv_df = pd.read_csv(mv_path, keep_default_na=False)
                 for _, mvr in mv_df.iterrows():
+                    # Filter strictly to champion role to prevent shadow model attribution overwrite
+                    if str(mvr.get("role", "")).strip() != "champion":
+                        continue
                     co_mv = str(mvr.get("company", "")).strip()
                     v_mv = str(mvr.get("model_version", "")).strip()
                     if co_mv and v_mv:
@@ -719,14 +745,30 @@ def render_dashboard_html(output_dir: Optional[Path] = None) -> Path:
     defects = d["defects_summary"]
     replay = d["champion_replay"]
 
+    conf_half_width = 23.13
+    cal_min, cal_max = 0.091, 0.882
+    if REGISTRY_PATH.exists():
+        try:
+            reg = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+            champ_key = reg.get("active_champion", "v4.0.0-champion")
+            c_meta = reg.get("models", {}).get(champ_key, {})
+            if "conformal_half_width_80" in c_meta and c_meta["conformal_half_width_80"] is not None:
+                conf_half_width = float(c_meta["conformal_half_width_80"])
+            c_range = reg.get("calibrated_probability_range") or c_meta.get("calibrated_probability_range")
+            if c_range:
+                cal_min = float(c_range.get("min", 0.091))
+                cal_max = float(c_range.get("max", 0.882))
+        except Exception:
+            pass
+
     rows_html = ""
     forward_accuracy_rows = []
     for r in d["forward_rows"]:
         status_color = "#10b981" if r["status"] == "FORWARD" else "#ef4444" if "INVALID" in r["status"] else "#6b7280"
         
-        # Conformal interval half-width 23.13
-        lower_bound = f"{r['pred_gain_pct'] - 23.13:+.2f}%" if r["pred_gain_pct"] is not None else "-"
-        upper_bound = f"{r['pred_gain_pct'] + 23.13:+.2f}%" if r["pred_gain_pct"] is not None else "-"
+        # Conformal interval half-width from champion model artifact / registry
+        lower_bound = f"{r['pred_gain_pct'] - conf_half_width:+.2f}%" if r["pred_gain_pct"] is not None else "-"
+        upper_bound = f"{r['pred_gain_pct'] + conf_half_width:+.2f}%" if r["pred_gain_pct"] is not None else "-"
         interval_str = f"[{lower_bound}, {upper_bound}]" if r["pred_gain_pct"] is not None else "-"
 
         # Check out-of-range safety flags and confidence
@@ -752,7 +794,7 @@ def render_dashboard_html(output_dir: Optional[Path] = None) -> Path:
         if is_low_conf or not disp_prob:
             prob_display = "not shown: out-of-range input (confidence LOW)"
         elif r["pred_prob_gt10"] is not None:
-            if 0.091 <= r["pred_prob_gt10"] <= 0.882:
+            if cal_min <= r["pred_prob_gt10"] <= cal_max:
                 prob_display = f"{r['pred_prob_gt10']*100:.1f}%"
             else:
                 prob_display = "not shown: outside measured range"
@@ -764,14 +806,14 @@ def render_dashboard_html(output_dir: Optional[Path] = None) -> Path:
         rows_html += f"""
         <tr>
             <td style="padding: 8px; border-bottom: 1px solid #e5e7eb;">{r['scored_at'][:19]}</td>
-            <td style="padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600;">{r['company']}{conf_badge}</td>
-            <td style="padding: 8px; border-bottom: 1px solid #e5e7eb;">{r['listing_date']}</td>
-            <td style="padding: 8px; border-bottom: 1px solid #e5e7eb; color: {status_color}; font-weight: 600;">{r['status']}</td>
+            <td style="padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600;">{html_lib.escape(r['company'])}{conf_badge}</td>
+            <td style="padding: 8px; border-bottom: 1px solid #e5e7eb;">{html_lib.escape(r['listing_date'])}</td>
+            <td style="padding: 8px; border-bottom: 1px solid #e5e7eb; color: {status_color}; font-weight: 600;">{html_lib.escape(r['status'])}</td>
             <td style="padding: 8px; border-bottom: 1px solid #e5e7eb;">{f"{r['pred_gain_pct']:+.2f}%" if r['pred_gain_pct'] is not None else "-"}</td>
             <td style="padding: 8px; border-bottom: 1px solid #e5e7eb;">{prob_display}</td>
             <td style="padding: 8px; border-bottom: 1px solid #e5e7eb;">{f"{r['gmp_pct']:+.2f}%" if r['gmp_pct'] is not None else "-"}</td>
             <td style="padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600;">{f"{r['actual_gain_pct']:+.2f}%" if r['actual_gain_pct'] is not None else "Pending"}</td>
-            <td style="padding: 8px; border-bottom: 1px solid #e5e7eb; font-size: 12px; color: #4b5563;">{r['notes'][:80]}...</td>
+            <td style="padding: 8px; border-bottom: 1px solid #e5e7eb; font-size: 12px; color: #4b5563;">{html_lib.escape(r['notes'][:80])}...</td>
         </tr>
         """
         if r["status"] == "FORWARD" and r["pred_gain_pct"] is not None:
@@ -804,6 +846,8 @@ def render_dashboard_html(output_dir: Optional[Path] = None) -> Path:
     # Render Model Registry & Promotion Ledger tables (D-107, D-108, D-110)
     reg_rows = []
     for m_ver, m_info in d.get("registry_models", {}).items():
+        if m_info.get("role") == "retired" or m_info.get("status") == "retired":
+            continue
         is_champ = bool(m_info.get("champion") or m_ver == d["model_version"])
         role_label = "CHAMPION" if is_champ else "SHADOW"
         badge_bg = "#dcfce7" if is_champ else "#e0e7ff"
@@ -866,7 +910,7 @@ def render_dashboard_html(output_dir: Optional[Path] = None) -> Path:
             f"<td style='padding:8px;{gmp_style}'>{p['gmp_at_scoring']}</td>"
             f"<td style='padding:8px;'><span style='background:{'#fef3c7' if p['confidence_flag'] == 'LOW CONF' else '#dcfce7'};color:{'#92400e' if p['confidence_flag'] == 'LOW CONF' else '#166534'};padding:2px 6px;border-radius:4px;font-size:11px;font-weight:600;'>{p['confidence_flag']}</span></td>"
             f"<td style='padding:8px;font-size:12px;'>{p['scored_at'][:19]}</td>"
-            f"<td style='padding:8px;font-size:12px;color:#4b5563;'>{p['notes']}</td>"
+            f"<td style='padding:8px;font-size:12px;color:#4b5563;'>{html_lib.escape(p['notes'])}</td>"
             "</tr>"
         )
     pre_listing_rows_html = "".join(pre_fwd_rows) or (
@@ -881,7 +925,7 @@ def render_dashboard_html(output_dir: Optional[Path] = None) -> Path:
             f"<td style='padding:8px;font-weight:600;'>{html_lib.escape(o['company'])}</td>"
             f"<td style='padding:8px;'>{html_lib.escape(o['bidding_dates'])}</td>"
             f"<td style='padding:8px;'>{html_lib.escape(o['listing_date'])}</td>"
-            f"<td style='padding:8px;'><span style='background:#fef3c7;color:#92400e;padding:2px 6px;border-radius:4px;font-size:12px;font-weight:600;'>{o['status']}</span></td>"
+            f"<td style='padding:8px;'><span style='background:#fef3c7;color:#92400e;padding:2px 6px;border-radius:4px;font-size:12px;font-weight:600;'>{html_lib.escape(o['status'])}</span></td>"
             f"<td style='padding:8px;color:#4b5563;'>{html_lib.escape(o['notes'])}</td>"
             "</tr>"
         )
@@ -893,11 +937,11 @@ def render_dashboard_html(output_dir: Optional[Path] = None) -> Path:
     listed_outcome_pending_rows = []
     for lp in pre_list_data.get("listed_outcome_pending", []):
         listed_outcome_pending_rows.append(f"""<tr>
-            <td style="padding: 10px 8px; font-weight: 600;">{lp['company']}</td>
-            <td style="padding: 10px 8px; text-align: center;">{lp['listing_date']}</td>
+            <td style="padding: 10px 8px; font-weight: 600;">{html_lib.escape(lp['company'])}</td>
+            <td style="padding: 10px 8px; text-align: center;">{html_lib.escape(lp['listing_date'])}</td>
             <td style="padding: 10px 8px; text-align: center;">{lp['days_since_listing']}</td>
-            <td style="padding: 10px 8px; text-align: center;"><span style="background: #fef3c7; color: #92400e; padding: 2px 6px; border-radius: 4px; font-weight: 600; font-size: 11px;">{lp['last_status']}</span></td>
-            <td style="padding: 10px 8px; color: #4b5563;">{lp['reason']}</td>
+            <td style="padding: 10px 8px; text-align: center;"><span style="background: #fef3c7; color: #92400e; padding: 2px 6px; border-radius: 4px; font-weight: 600; font-size: 11px;">{html_lib.escape(lp['last_status'])}</span></td>
+            <td style="padding: 10px 8px; color: #4b5563;">{html_lib.escape(lp['reason'])}</td>
         </tr>""")
     listed_outcome_pending_rows_html = "".join(listed_outcome_pending_rows) or (
         '<tr><td colspan="5" style="padding: 16px; text-align: center; color: #6b7280;">No listed IPOs currently awaiting outcome.</td></tr>'

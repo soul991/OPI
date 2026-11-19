@@ -70,15 +70,15 @@ def verify_pages(save_path: Optional[Path] = None) -> int:
         return 1
 
     # Extract timestamp from HTML
-    # Example pattern: Generated automatically by <code>opi.report</code> at 2026-10-24T10:11:00.746466 IST
-    ts_match = re.search(r"Generated automatically by <code>opi\.report</code> at\s*([0-9T:.-]+)\s*IST", body)
+    # Example pattern: Generated automatically by <code>opi.report</code> at 2026-10-24T10:11:00 IST
+    ts_match = re.search(r"Generated automatically by <code>opi\.report</code> at\s*([0-9T:+.-]+)\s*IST", body)
     page_time_iso = ts_match.group(1) if ts_match else "UNKNOWN"
 
     page_dt_utc = None
     if ts_match:
         try:
             # Parse IST timestamp and convert to UTC
-            ist_str = ts_match.group(1).split(".")[0]
+            ist_str = ts_match.group(1).split(".")[0].split("+")[0]
             ist_dt = dt.datetime.strptime(ist_str, "%Y-%m-%dT%H:%M:%S")
             page_dt_utc = ist_dt.replace(tzinfo=dt.timezone(dt.timedelta(hours=5, minutes=30))).astimezone(dt.timezone.utc)
         except Exception:
