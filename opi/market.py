@@ -73,8 +73,14 @@ def fetch_market_history(
         print("NOT_AVAILABLE: insufficient ^NSEI data returned", file=sys.stderr)
         return {}
 
+    import pandas as pd
+    import math
+
     results: Dict[str, Dict[str, Any]] = {}
     now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+    IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+    now_ist = dt.datetime.now(IST)
+    today_ist = now_ist.date()
 
     for i in range(1, len(nifty_hist)):
         row_dt = nifty_hist.index[i].date()
@@ -84,15 +90,36 @@ def fetch_market_history(
         if row_dt < start_dt or row_dt > end_dt:
             continue
 
-        close_val = float(nifty_hist["Close"].iloc[i])
-        prev_close_val = float(nifty_hist["Close"].iloc[i - 1])
+        # Prevent storing intraday quotes: only store close for completed days after 15:30 IST
+        if row_dt > today_ist:
+            continue
+        if row_dt == today_ist and (now_ist.hour < 15 or (now_ist.hour == 15 and now_ist.minute < 30)):
+            # Market session in progress; do not store intraday quote as completed daily close
+            continue
+
+        close_raw = nifty_hist["Close"].iloc[i]
+        prev_close_raw = nifty_hist["Close"].iloc[i - 1]
+
+        if pd.isna(close_raw) or pd.isna(prev_close_raw):
+            continue
+
+        close_val = float(close_raw)
+        prev_close_val = float(prev_close_raw)
+
+        if math.isnan(close_val) or math.isnan(prev_close_val) or prev_close_val <= 0:
+            continue
+
         day_ret_pct = round(((close_val - prev_close_val) / prev_close_val) * 100.0, 2)
+        if math.isnan(day_ret_pct):
+            continue
 
         vix_val = None
         if vix_hist is not None and not vix_hist.empty:
             vix_matches = vix_hist[vix_hist.index.date == row_dt]
             if not vix_matches.empty:
-                vix_val = round(float(vix_matches["Close"].iloc[0]), 2)
+                v_raw = vix_matches["Close"].iloc[0]
+                if not pd.isna(v_raw) and not math.isnan(float(v_raw)):
+                    vix_val = round(float(v_raw), 2)
 
         # Raw payload representing the full quote record
         raw_payload = {

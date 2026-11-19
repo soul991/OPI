@@ -5,6 +5,7 @@ and delivers notifications via Telegram with deduplication.
 """
 
 import logging
+import os
 from typing import Any, Dict, List, Optional
 
 from opi.alert_state import already_sent, record_alert_sent
@@ -22,8 +23,10 @@ def format_announce_message(cand: Dict[str, Any]) -> str:
     listing_date = cand.get("listing_date") or "TBD"
 
     price_band = cand.get("price_band") or cand.get("issue_price") or "TBD"
+    price_display = f"₹{str(price_band).lstrip('₹')}" if str(price_band).strip().upper() not in ("TBD", "₹TBD") else "TBD"
     lot_size = cand.get("lot_size", "TBD")
     issue_size = cand.get("issue_size_cr") or cand.get("issue_size", "TBD")
+    issue_size_display = f"₹{issue_size} Cr" if str(issue_size).strip().upper() != "TBD" else "TBD"
     fresh_pct = cand.get("fresh_pct", "TBD")
     ofs_pct = cand.get("ofs_pct", "TBD")
     exchange = cand.get("exchange", "NSE / BSE")
@@ -44,9 +47,9 @@ def format_announce_message(cand: Dict[str, Any]) -> str:
         f"  • Bidding Closes: {close_date}\n"
         f"  • Listing Date: {listing_date}\n"
         f"💰 Issue Structure:\n"
-        f"  • Price Band / Price: ₹{price_band}\n"
+        f"  • Price Band / Price: {price_display}\n"
         f"  • Lot Size: {lot_size} shares (Minimum Bid: {min_bid})\n"
-        f"  • Issue Size: ₹{issue_size} Cr (Fresh: {fresh_pct}%, OFS: {ofs_pct}%)\n"
+        f"  • Issue Size: {issue_size_display} (Fresh: {fresh_pct}%, OFS: {ofs_pct}%)\n"
         f"🏢 Exchange: {exchange}\n\n"
         f"ℹ️ First-look notice. Full PREVIEW analysis will be delivered on close date at 11:45 AM IST.\n"
         f"Decision aid only, not financial advice."
@@ -64,7 +67,10 @@ def run_announce_stage(
     Run announce stage: find eligible Mainboard IPOs, filter duplicates, send alerts.
     """
     if candidates is None:
-        raw_candidates = discover_ipos()
+        if os.environ.get("OPI_OFFLINE") == "1" or os.environ.get("PYTEST_CURRENT_TEST"):
+            raw_candidates = []
+        else:
+            raw_candidates = discover_ipos()
     else:
         raw_candidates = candidates
 

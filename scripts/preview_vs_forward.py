@@ -4,12 +4,45 @@ Comparison report: 11:45 AM PREVIEW estimate vs final FORWARD estimate vs actual
 Read-only research benchmark. Informs future exploration of intraday subscription modeling.
 """
 
+import math
 from pathlib import Path
+import sys
+from typing import Any, Optional
 import pandas as pd
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from opi.discover import normalize_company_name
 PREVIEW_LOG = ROOT_DIR / "predictions" / "preview_log.csv"
 PREDICTION_LOG = ROOT_DIR / "predictions" / "prediction_log.csv"
+
+
+def fmt_pct(val: Any) -> str:
+    """Format float percentage safely, never printing +nan%."""
+    if val is None or pd.isna(val) or str(val).strip().lower() == "nan":
+        return "N/A"
+    try:
+        f_val = float(val)
+        if math.isnan(f_val):
+            return "N/A"
+        return f"{f_val:+.2f}%"
+    except Exception:
+        return "N/A"
+
+
+def fmt_err(err: Any) -> str:
+    """Format error in percentage points safely."""
+    if err is None or pd.isna(err) or str(err).strip().lower() == "nan":
+        return "N/A"
+    try:
+        f_err = float(err)
+        if math.isnan(f_err):
+            return "N/A"
+        return f"{f_err:.2f} pp"
+    except Exception:
+        return "N/A"
 
 
 def main() -> None:
@@ -21,7 +54,7 @@ def main() -> None:
         print(f"No preview log found at {PREVIEW_LOG}. 0 preview records collected.")
         return
 
-    preview_df = pd.read_csv(PREVIEW_LOG)
+    preview_df = pd.read_csv(PREVIEW_LOG, dtype=str)
     if len(preview_df) == 0:
         print("preview_log.csv is empty (0 records).")
         return
@@ -30,17 +63,44 @@ def main() -> None:
         print("prediction_log.csv not found.")
         return
 
-    pred_df = pd.read_csv(PREDICTION_LOG)
-    forward_df = pred_df[pred_df["status"] == "FORWARD"].copy()
+    pred_df = pd.read_csv(PREDICTION_LOG, dtype=str)
+    forward_df = pred_df[pred_df["status"].astype(str).str.strip() == "FORWARD"].copy()
 
-    # Merge on company and close_date
+    # Normalize company names
+    preview_df["norm_company"] = preview_df["company"].astype(str).apply(normalize_company_name)
+    forward_df["norm_company"] = forward_df["company"].astype(str).apply(normalize_company_name)
+
+    # Normalize dates as date objects, converting "nan" to None
+    def _parse_date(d: Any) -> Optional[Any]:
+        if not d or str(d).strip().lower() in ("nan", "none", ""):
+            return None
+        try:
+            return pd.to_datetime(str(d).strip()[:10]).date()
+        except Exception:
+            return None
+
+    preview_df["close_date_dt"] = preview_df["close_date"].apply(_parse_date)
+    forward_df["close_date_dt"] = forward_df["close_date"].apply(_parse_date)
+
+    # Merge on norm_company
     merged = pd.merge(
         preview_df,
-        forward_df[["company", "close_date", "pred_gain_pct", "actual_gain_pct"]],
-        on=["company", "close_date"],
+        forward_df[["norm_company", "close_date_dt", "pred_gain_pct", "actual_gain_pct"]],
+        on="norm_company",
         suffixes=("_preview", "_forward"),
         how="inner",
     )
+
+    # Filter date alignment if both have dates
+    def _date_match(r: pd.Series) -> bool:
+        d_prev = r.get("close_date_dt_preview")
+        d_fwd = r.get("close_date_dt_forward")
+        if d_prev is not None and d_fwd is not None:
+            return d_prev == d_fwd
+        return True
+
+    if not merged.empty:
+        merged = merged[merged.apply(_date_match, axis=1)]
 
     if len(merged) == 0:
         print(f"Total preview rows: {len(preview_df)}. Matching listed FORWARD rows: 0.")
@@ -52,23 +112,34 @@ def main() -> None:
     print("|---|:---:|:---:|:---:|:---:|:---:|:---:|")
 
     for _, row in merged.iterrows():
-        comp = row["company"]
-        c_date = row["close_date"]
-        p_est = float(row.get("pred_gain_pct_preview", 0.0))
-        f_est = float(row.get("pred_gain_pct_forward", 0.0))
-        act = row.get("actual_gain_pct")
-        if pd.notna(act):
-            act_val = float(act)
-            p_err = abs(p_est - act_val)
-            f_err = abs(f_est - act_val)
-            print(f"| {comp} | {c_date} | {p_est:+.2f}% | {f_est:+.2f}% | {act_val:+.2f}% | {p_err:.2f} pp | {f_err:.2f} pp |")
-        else:
-            print(f"| {comp} | {c_date} | {p_est:+.2f}% | {f_est:+.2f}% | Pending | N/A | N/A |")
+        comp = row.get("company", "")
+        c_date = row.get("close_date", "")
+        if str(c_date).lower() == "nan":
+            c_date = "N/A"
 
-    resolved = merged[pd.notna(merged["actual_gain_pct"])]
+        p_str = fmt_pct(row.get("pred_gain_pct_preview"))
+        f_str = fmt_pct(row.get("pred_gain_pct_forward"))
+        act_str = fmt_pct(row.get("actual_gain_pct"))
+
+        act_val = pd.to_numeric(row.get("actual_gain_pct"), errors="coerce")
+        p_val = pd.to_numeric(row.get("pred_gain_pct_preview"), errors="coerce")
+        f_val = pd.to_numeric(row.get("pred_gain_pct_forward"), errors="coerce")
+
+        if pd.notna(act_val) and pd.notna(p_val) and pd.notna(f_val):
+            p_err = fmt_err(abs(p_val - act_val))
+            f_err = fmt_err(abs(f_val - act_val))
+            print(f"| {comp} | {c_date} | {p_str} | {f_str} | {act_str} | {p_err} | {f_err} |")
+        else:
+            print(f"| {comp} | {c_date} | {p_str} | {f_str} | {act_str if act_str != 'N/A' else 'Pending'} | N/A | N/A |")
+
+    resolved_mask = pd.to_numeric(merged["actual_gain_pct"], errors="coerce").notna() & pd.to_numeric(merged["pred_gain_pct_preview"], errors="coerce").notna()
+    resolved = merged[resolved_mask]
     if len(resolved) > 0:
-        p_mae = (resolved["pred_gain_pct_preview"].astype(float) - resolved["actual_gain_pct"].astype(float)).abs().mean()
-        f_mae = (resolved["pred_gain_pct_forward"].astype(float) - resolved["actual_gain_pct"].astype(float)).abs().mean()
+        p_act = pd.to_numeric(resolved["actual_gain_pct"])
+        p_prev = pd.to_numeric(resolved["pred_gain_pct_preview"])
+        p_fwd = pd.to_numeric(resolved["pred_gain_pct_forward"])
+        p_mae = (p_prev - p_act).abs().mean()
+        f_mae = (p_fwd - p_act).abs().mean()
         print("\nSummary Statistics (Descriptive Only):")
         print(f"  • Resolved paired count: n = {len(resolved)}")
         print(f"  • Preview MAE: {p_mae:.4f} pp")

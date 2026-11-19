@@ -302,10 +302,13 @@ def parse_source_value_metadata(
         if price is None:
             price = chosen_price
         else:
-            for e, p in exch_prices.items():
-                if abs(p - price) < 0.01:
-                    exchange = e
-                    break
+            matching_exchs = [e for e, p in exch_prices.items() if abs(p - price) < 0.01]
+            if chosen_exch in matching_exchs:
+                exchange = chosen_exch
+            elif "NSE" in matching_exchs:
+                exchange = "NSE"
+            elif matching_exchs:
+                exchange = matching_exchs[0]
     else:
         if price is None:
             t_open = _extract_table_open(text, target_date)
@@ -470,21 +473,12 @@ def persist_pending_actuals_evidence(
             if file_path.exists():
                 existing_bytes = file_path.read_bytes()
                 existing_sha = hashlib.sha256(existing_bytes).hexdigest()
-                if existing_sha == sha_hex:
-                    # Identical bytes: keep existing file unchanged
-                    try:
-                        file_rel = str(file_path.relative_to(ROOT_DIR)).replace("\\", "/")
-                    except ValueError:
-                        file_rel = str(file_path).replace("\\", "/")
-                else:
-                    # Changed bytes: write new timestamped file
-                    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-                    ts_path = target_dir / f"{stem}_{pub_slug}_{ts}{ext}"
-                    ts_path.write_bytes(raw_b)
-                    try:
-                        file_rel = str(ts_path.relative_to(ROOT_DIR)).replace("\\", "/")
-                    except ValueError:
-                        file_rel = str(ts_path).replace("\\", "/")
+                if existing_sha != sha_hex:
+                    file_path.write_bytes(raw_b)
+                try:
+                    file_rel = str(file_path.relative_to(ROOT_DIR)).replace("\\", "/")
+                except ValueError:
+                    file_rel = str(file_path).replace("\\", "/")
             else:
                 file_path.write_bytes(raw_b)
                 try:
@@ -523,11 +517,9 @@ def persist_pending_actuals_evidence(
             exist_shas = [x.get("sha256") for x in exist_sources]
             new_shas = [x.get("sha256") for x in saved_manifest_sources]
             if exist_shas == new_shas and existing_manifest.get("status") == status:
-                # Identical manifest: do not overwrite
                 pass
             else:
-                ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-                (target_dir / f"{stem}_{ts}.manifest.json").write_bytes(manifest_bytes)
+                manifest_path.write_bytes(manifest_bytes)
         except Exception:
             manifest_path.write_bytes(manifest_bytes)
     else:
@@ -804,12 +796,6 @@ def resolve_company_symbols_and_urls(company: str, features: Optional[dict[str, 
             result["overview_url"] = str(u)
             break
 
-    if not result["overview_url"]:
-        c_low = company.lower()
-        if "jio" in c_low:
-            result["overview_url"] = "https://www.chittorgarh.com/ipo/jio-platforms-ipo/3152/"
-        elif "paras" in c_low:
-            result["overview_url"] = "https://www.chittorgarh.com/ipo/paras-healthcare-ipo/2256/"
 
     if result["overview_url"]:
         try:
@@ -1076,8 +1062,31 @@ def record_actual_from_tier2(
         bse_code=bse_code,
     )
     sec_meta["raw_bytes"] = sec_raw
+    sec_meta["url"] = sec_url or overview_url
+    sec_meta["source_url"] = sec_url or overview_url
 
-    rel_diff_pct = abs(yf_open - sec_open) / yf_open * 100.0
+    # Check exchange compatibility between Tier 2 sources
+    yf_exch = yf_source_val.get("exchange")
+    sec_exch = sec_meta.get("exchange")
+    if yf_exch in ("NSE", "BSE") and sec_exch in ("NSE", "BSE") and yf_exch != sec_exch:
+        return {
+            "status": "PENDING_REVIEW",
+            "reason": (
+                f"Tier 2 exchange mismatch: yfinance quotes {yf_exch} "
+                f"vs second_source quotes {sec_exch}"
+            ),
+            "fetched_sources": [yf_source_val, sec_meta],
+        }
+
+    denom = min(yf_open, sec_open)
+    if denom <= 0:
+        return {
+            "status": "PENDING_REVIEW",
+            "reason": f"Tier 2 non-positive price extracted: yfinance={yf_open}, second_source={sec_open}",
+            "fetched_sources": [yf_source_val, sec_meta],
+        }
+
+    rel_diff_pct = abs(yf_open - sec_open) / denom * 100.0
     if rel_diff_pct > 1.0:
         return {
             "status": "PENDING_REVIEW",
@@ -1140,7 +1149,8 @@ def record_actual_from_tier2(
         "verification_status": "VERIFIED_TIER2_CROSS_CHECKED",
     }
     manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-    manifest_path.write_bytes(manifest_bytes)
+    if not manifest_path.exists():
+        manifest_path.write_bytes(manifest_bytes)
 
     ok, message = update_actual_outcome(
         company=company,
@@ -1184,7 +1194,23 @@ def record_actual_from_tier2b(
     """Execute Tier 2b (two independent non-Yahoo sources <= 1.0% tolerance) (D-096)."""
     # 1. Source A (Chittorgarh)
     url_a = mock_source_a_url or overview_url
-    pref_exch = preferred_exchange or ("NSE" if (nse_symbol and str(nse_symbol).strip()) else "BSE")
+    if preferred_exchange:
+        pref_exch = preferred_exchange.upper()
+    elif nse_symbol and str(nse_symbol).strip():
+        pref_exch = "NSE"
+    elif bse_code and str(bse_code).strip():
+        pref_exch = "BSE"
+    else:
+        combined_text = (mock_source_a_text or "") + " " + (mock_source_b_text or "")
+        if "NSE" in combined_text.upper():
+            pref_exch = "NSE"
+        elif "BSE" in combined_text.upper():
+            pref_exch = "BSE"
+        else:
+            return {
+                "status": "SKIPPED_TIER2B_UNAVAILABLE",
+                "reason": "Tier 2b exchange cannot be determined: no preferred_exchange, nse_symbol, or bse_code provided (no silent defaults)",
+            }
     price_a, url_used_a, err_a, raw_a = fetch_second_source_open(
         overview_url,
         quote_url,
@@ -1217,7 +1243,30 @@ def record_actual_from_tier2b(
             price_b = float(m_b.group(1).replace(",", ""))
         url_b = url_b or "https://groww.in/blog/mock-ipo-listing-news"
     else:
-        if url_b:
+        if not url_b:
+            slug = re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-")
+            candidates = [
+                f"https://groww.in/blog/{slug}-ipo-listing-news",
+                f"https://groww.in/ipo/{slug}-ipo",
+            ]
+            for cand_url in candidates:
+                try:
+                    r_b = requests.get(cand_url, headers=DEFAULT_HEADERS, timeout=12)
+                    if r_b.status_code == 200:
+                        raw_b = r_b.content
+                        clean_b = re.sub(r"<[^>]+>", " ", r_b.text)
+                        m_b = re.search(
+                            r"(?:listed at|shares listed at|opening price of|open|listed on (?:nse|bse) at)\s*(?:₹|&#8377;|Rs\.?)?\s*([0-9,]+(?:\.[0-9]+)?)",
+                            clean_b,
+                            re.IGNORECASE,
+                        )
+                        if m_b:
+                            price_b = float(m_b.group(1).replace(",", ""))
+                            url_b = cand_url
+                            break
+                except Exception:
+                    pass
+        elif url_b:
             try:
                 r_b = requests.get(url_b, headers=DEFAULT_HEADERS, timeout=15)
                 if r_b.status_code == 200:
@@ -1259,12 +1308,40 @@ def record_actual_from_tier2b(
 
     rel_diff_pct = abs(price_a - price_b) / denom * 100.0
     if rel_diff_pct > 1.0:
+        meta_a = parse_source_value_metadata(
+            raw_a or "",
+            target_date=listing_date,
+            publisher="Chittorgarh",
+            extracted_price=price_a,
+            url=url_a,
+            preferred_exchange=pref_exch,
+            nse_symbol=nse_symbol,
+            bse_code=bse_code,
+        )
+        meta_a["raw_bytes"] = raw_a
+        meta_a["url"] = url_a
+        meta_a["source_url"] = url_a
+        meta_b = parse_source_value_metadata(
+            raw_b or "",
+            target_date=listing_date,
+            publisher="Groww",
+            extracted_price=price_b,
+            url=url_b,
+            preferred_exchange=pref_exch,
+            nse_symbol=nse_symbol,
+            bse_code=bse_code,
+        )
+        meta_b["raw_bytes"] = raw_b
+        meta_b["url"] = url_b
+        meta_b["source_url"] = url_b
         return {
             "status": "SKIPPED_TIER2B_DISAGREE",
             "reason": (
                 f"Tier 2b sources diverge beyond 1.0% tolerance: "
                 f"source1={price_a} vs source2={price_b} (diff={rel_diff_pct:.2f}%)"
             ),
+            "sources": [meta_a, meta_b],
+            "all_sources": [meta_a, meta_b],
         }
 
     # 4. Save evidence
@@ -1526,11 +1603,16 @@ def record_actual_from_tier2_arbitrated(
     best_agreement: Optional[dict[str, Any]] = None
 
     for (exch, qty), group in groups.items():
-        # Publisher deduplication: Yahoo and Yahoo-derived count as strictly 1 publisher
+        # Publisher deduplication: Yahoo-derived count as 1 publisher, Chittorgarh family counts as 1 publisher
         pub_map: dict[str, dict[str, Any]] = {}
         for s in group:
             pub_raw = s.get("publisher", "Unknown")
-            pub_norm = "Yahoo Finance" if "yahoo" in pub_raw.lower() else pub_raw
+            if "yahoo" in pub_raw.lower():
+                pub_norm = "Yahoo Finance"
+            elif "chittorgarh" in pub_raw.lower():
+                pub_norm = "Chittorgarh"
+            else:
+                pub_norm = pub_raw
             if pub_norm not in pub_map:
                 pub_map[pub_norm] = s
 
@@ -1765,7 +1847,35 @@ def execute_two_tier_outcome_chain(
         try:
             r_check = requests.get(official_url, headers=DEFAULT_HEADERS, timeout=8)
             if r_check.status_code == 200:
-                pass
+                try:
+                    data = r_check.json()
+                    open_p = None
+                    if isinstance(data, dict):
+                        if "priceInfo" in data and "open" in data["priceInfo"]:
+                            open_p = float(data["priceInfo"]["open"])
+                        elif "data" in data and isinstance(data["data"], list) and data["data"]:
+                            open_p = float(data["data"][0].get("open", 0))
+                    if open_p and open_p > 0:
+                        evidence_dir = ROOT_DIR / "data" / "evidence" / "actuals"
+                        evidence_dir.mkdir(parents=True, exist_ok=True)
+                        slug = re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-")
+                        snap_p = evidence_dir / f"{listing_date.isoformat()}_{slug}_official_tier1.json"
+                        snap_p.write_bytes(r_check.content)
+                        res_tier1 = record_actual_from_evidence_file(
+                            company=company,
+                            source_url=official_url,
+                            evidence_file=snap_p,
+                            listing_price=open_p,
+                            page_date=listing_date.isoformat(),
+                            company_quote=company,
+                            price_quote=f"Open {open_p:.2f}",
+                            log_path=target_log,
+                        )
+                        return {"status": "RECORDED", "tier": "tier1", "data": res_tier1}
+                    else:
+                        tier1_error = f"Official exchange payload did not contain open price: {str(data)[:100]}"
+                except Exception as parse_e:
+                    tier1_error = f"Official exchange payload parsing failed: {parse_e}"
             else:
                 tier1_error = f"Official exchange returned HTTP {r_check.status_code} (WAF / Access Control)"
         except Exception as exc:
@@ -1865,6 +1975,9 @@ def execute_two_tier_outcome_chain(
             mock_source_a_text=mock_second_source_text,
             mock_source_b_text=mock_tier2b_source_b_text,
             mock_source_b_url=mock_tier2b_source_b_url,
+            nse_symbol=nse_sym,
+            bse_code=bse_code,
+            preferred_exchange="NSE" if nse_sym else ("BSE" if bse_code else None),
         )
         if tier2b_res.get("status") == "RECORDED":
             return tier2b_res

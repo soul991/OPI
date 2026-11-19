@@ -49,14 +49,23 @@ def format_listing_message(
     pnl_str = f"{pnl_sign}₹{abs(pnl):,.2f}"
 
     def fmt_signal(val: Optional[float]) -> str:
-        if val is None or pd.isna(val):
+        if val is None or pd.isna(val) or str(val).strip().lower() == "nan":
             return "N/A"
-        err = abs(float(val) - actual_gain_pct)
-        return f"{float(val):+.2f}% (Error: {err:.2f} pp)"
+        try:
+            f_val = float(val)
+            import math
+            if math.isnan(f_val):
+                return "N/A"
+            err = abs(f_val - actual_gain_pct)
+            return f"{f_val:+.2f}% (Error: {err:.2f} pp)"
+        except Exception:
+            return "N/A"
 
     gmp_str = fmt_signal(raw_gmp)
     model_str = fmt_signal(model_final)
     preview_str = fmt_signal(preview_est)
+
+    act_gain_str = f"{actual_gain_pct:+.2f}%" if (actual_gain_pct is not None and not pd.isna(actual_gain_pct) and str(actual_gain_pct).strip().lower() != "nan") else "N/A"
 
     msg = (
         f"🔔 OPI LISTING DAY OUTCOME: {company}\n"
@@ -64,7 +73,7 @@ def format_listing_message(
         f"💰 Outcome & Per-Lot Return:\n"
         f"  • Issue Price: ₹{issue_price:,.2f}\n"
         f"  • Official Listing Open: ₹{listing_open:,.2f} (Exchange: {exchange})\n"
-        f"  • Actual Listing Gain: {actual_gain_pct:+.2f}%\n"
+        f"  • Actual Listing Gain: {act_gain_str}\n"
         f"  • Profit / Loss per Lot: {pnl_str} ({lot_size} shares)\n\n"
         f"📊 Pre-Listing Signal Audit:\n"
         f"  • Raw GMP at Close: {gmp_str}\n"
@@ -104,15 +113,19 @@ def run_listing_stage(
     pred_df = pd.read_csv(pred_path)
     forward_rows = pred_df[pred_df["status"] == "FORWARD"].copy()
 
+    from opi.discover import normalize_company_name
+
     preview_lookup: Dict[str, float] = {}
     if prev_path.exists():
         try:
             prev_df = pd.read_csv(prev_path)
             for _, r in prev_df.iterrows():
-                c_name = str(r.get("company", "")).strip().lower()
+                c_name = str(r.get("company", "")).strip()
                 p_est = r.get("pred_gain_pct")
-                if c_name and pd.notna(p_est) and str(p_est).strip() != "":
-                    preview_lookup[c_name] = float(p_est)
+                if c_name and pd.notna(p_est) and str(p_est).strip() != "" and str(p_est).strip().lower() != "nan":
+                    norm_k = normalize_company_name(c_name)
+                    preview_lookup[norm_k] = float(p_est)
+                    preview_lookup[c_name.lower()] = float(p_est)
         except Exception:
             pass
 
@@ -120,10 +133,11 @@ def run_listing_stage(
 
     for _, row in forward_rows.iterrows():
         comp = str(row.get("company", "")).strip()
-        close_date = str(row.get("close_date", "")).strip()
+        close_date_raw = str(row.get("close_date", "")).strip()
+        close_date = "" if close_date_raw.lower() in ("nan", "none") else close_date_raw
         listing_date = str(row.get("listing_date", "")).strip()
 
-        # Parse reference date and listing date
+        # Parse reference date and listing date as date objects
         try:
             ref_dt = datetime.strptime(ref_date_str[:10], "%Y-%m-%d").date()
             l_dt = datetime.strptime(listing_date[:10], "%Y-%m-%d").date()
@@ -263,7 +277,7 @@ def run_listing_stage(
             pass
 
         model_final = float(row.get("pred_gain_pct")) if pd.notna(row.get("pred_gain_pct")) else None
-        preview_est = preview_lookup.get(comp.lower())
+        preview_est = preview_lookup.get(normalize_company_name(comp)) or preview_lookup.get(comp.lower())
 
         message_text = format_listing_message(
             company=comp,

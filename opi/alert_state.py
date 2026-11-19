@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import Optional, Set, Tuple
 import pandas as pd
 
-DEFAULT_ALERTS_CSV = Path("predictions/alerts_sent.csv")
+ROOT_DIR = Path(__file__).resolve().parents[1]
+DEFAULT_ALERTS_CSV = ROOT_DIR / "predictions" / "alerts_sent.csv"
 ALERTS_COLUMNS = [
     "sent_at_ist",
     "company",
@@ -51,22 +52,29 @@ def ensure_alerts_file(csv_path: Optional[Path] = None) -> Path:
 
 
 def load_sent_keys(csv_path: Optional[Path] = None) -> Set[Tuple[str, str, str]]:
-    """Return set of normalized (company_slug/name, close_date, alert_type) tuples."""
+    """Return set of normalized (normalized_company, close_date, alert_type) tuples.
+    
+    Fails loudly with RuntimeError if the file exists but cannot be read or parsed.
+    """
+    from opi.discover import normalize_company_name
+
     target_path = Path(csv_path) if csv_path else DEFAULT_ALERTS_CSV
-    if not target_path.exists():
+    if not target_path.exists() or target_path.stat().st_size == 0:
         return set()
     try:
         df = pd.read_csv(target_path, dtype=str).fillna("")
         keys = set()
         for _, row in df.iterrows():
-            comp = row.get("company", "").strip().lower()
+            comp_norm = normalize_company_name(row.get("company", ""))
             c_date = row.get("close_date", "").strip()
             a_type = row.get("alert_type", "").strip().lower()
-            if comp and a_type:
-                keys.add((comp, c_date, a_type))
+            if comp_norm and a_type:
+                keys.add((comp_norm, c_date, a_type))
+                # Also store raw lower for exact string matches
+                keys.add((row.get("company", "").strip().lower(), c_date, a_type))
         return keys
-    except Exception:
-        return set()
+    except Exception as e:
+        raise RuntimeError(f"Corrupted or unreadable alert state file {target_path}: {e}")
 
 
 def already_sent(
@@ -77,13 +85,18 @@ def already_sent(
 ) -> bool:
     """
     Check if an alert of the given type has already been sent for company and close date.
-    Idempotency key: (company.lower(), close_date, alert_type.lower()).
+    Idempotency key: (normalize_company_name(company), close_date, alert_type.lower()).
     """
     if not company or not alert_type:
         return False
+    from opi.discover import normalize_company_name
+
     keys = load_sent_keys(csv_path)
-    lookup_key = (company.strip().lower(), str(close_date).strip(), alert_type.strip().lower())
-    return lookup_key in keys
+    norm_comp = normalize_company_name(company)
+    c_date = str(close_date).strip()
+    a_type = alert_type.strip().lower()
+
+    return (norm_comp, c_date, a_type) in keys or (company.strip().lower(), c_date, a_type) in keys
 
 
 def record_alert_sent(

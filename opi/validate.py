@@ -150,7 +150,14 @@ def determine_prediction_mode(
     try:
         close_dt = pd.to_datetime(close_date_str).date()
         listing_dt = pd.to_datetime(listing_date_str).date()
-        scored_dt = pd.to_datetime(scored_at_str) if scored_at_str else datetime.now()
+        if scored_at_str:
+            s_ts = pd.to_datetime(scored_at_str)
+            if s_ts.tzinfo is None:
+                scored_dt = s_ts.tz_localize(IST)
+            else:
+                scored_dt = s_ts.tz_convert(IST)
+        else:
+            scored_dt = datetime.now(IST)
     except Exception as e:
         return "INVALID", [f"Date parsing error: {e}"]
 
@@ -159,8 +166,8 @@ def determine_prediction_mode(
         return "INVALID", [f"Scored date ({scored_dt.date()}) is on or after listing date ({listing_dt})"]
 
     # Check bidding close cutoff (18:00 IST on close date)
-    bidding_close_cutoff = datetime.combine(close_dt, time(18, 0))
-    if scored_dt < bidding_close_cutoff or (notes and re.search(r"\bday\s*[12]\b|live", str(notes), re.I)):
+    bidding_close_cutoff = datetime.combine(close_dt, time(18, 0), tzinfo=IST)
+    if scored_dt < bidding_close_cutoff or (notes and re.search(r"\bday\s*[12]\b|\blive\b", str(notes), re.I)):
         reasons.append("Bidding is ongoing (scored before 18:00 IST on close date or live data). PREVIEW mode only — cannot be logged as FORWARD.")
         return "PREVIEW", reasons
 

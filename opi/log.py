@@ -1,8 +1,10 @@
 """Append-only forward prediction log and outcome recording module."""
 
 import csv
+from decimal import Decimal
 import hashlib
 import json
+import logging
 import os
 from datetime import datetime, date, timezone, timedelta
 from pathlib import Path
@@ -10,6 +12,8 @@ from typing import Dict, Any, Optional, Tuple, Callable
 from urllib.parse import urlsplit
 import numpy as np
 import pandas as pd
+
+logger = logging.getLogger(__name__)
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 LOG_PATH = ROOT_DIR / "predictions" / "prediction_log.csv"
@@ -121,7 +125,7 @@ def append_prediction_log(
     """
     target_log = Path(log_path) if log_path else LOG_PATH
     target_log.parent.mkdir(parents=True, exist_ok=True)
-    file_exists = target_log.exists()
+    file_exists = target_log.exists() and target_log.stat().st_size > 0
     
     if _fixture_clock is not None:
         timestamp = _fixture_clock()
@@ -144,12 +148,20 @@ def append_prediction_log(
         "notes": notes
     }
     
-    # Check for existing forward duplicate
+    # Check for existing forward duplicate (case-insensitive)
     if file_exists:
-        existing = pd.read_csv(target_log)
-        f_dup = existing[(existing["company"] == company) & (existing["listing_date"] == listing_date) & (existing["status"] == "FORWARD")]
-        if len(f_dup) > 0 and status == "FORWARD":
-            raise ValueError(f"Duplicate active FORWARD prediction already logged for {company} listing on {listing_date}")
+        try:
+            existing = pd.read_csv(target_log)
+            comp_norm = company.strip().lower()
+            f_dup = existing[
+                (existing["company"].astype(str).str.strip().str.lower() == comp_norm)
+                & (existing["listing_date"].astype(str).str.strip() == str(listing_date).strip())
+                & (existing["status"] == "FORWARD")
+            ]
+            if len(f_dup) > 0 and status == "FORWARD":
+                raise ValueError(f"Duplicate active FORWARD prediction already logged for {company} listing on {listing_date}")
+        except pd.errors.EmptyDataError:
+            file_exists = False
             
     with open(target_log, "a", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
@@ -179,8 +191,8 @@ def append_prediction_log(
                 features=features,
                 versions_path=versions_target,
             )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.error(f"Failed to record model versions for {company}: {e}")
         
     return row_dict
 
@@ -198,10 +210,10 @@ def append_model_version_log(
     backfilled: bool = False,
     versions_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    """Append a row to predictions/model_versions.csv (D-106)."""
+    """Append a row to predictions/model_versions.csv with deduplication (D-106)."""
     target = Path(versions_path) if versions_path else MODEL_VERSIONS_PATH
     target.parent.mkdir(parents=True, exist_ok=True)
-    file_exists = target.exists()
+    file_exists = target.exists() and target.stat().st_size > 0
     row_dict = {
         "scored_at": scored_at,
         "company": company,
@@ -212,6 +224,22 @@ def append_model_version_log(
         "pred_prob_gt10": round(float(pred_prob_gt10), 4),
         "backfilled": bool(backfilled),
     }
+
+    if file_exists:
+        try:
+            existing = pd.read_csv(target)
+            comp_norm = company.strip().lower()
+            dup = existing[
+                (existing["company"].astype(str).str.strip().str.lower() == comp_norm)
+                & (existing["listing_date"].astype(str).str.strip() == str(listing_date).strip())
+                & (existing["model_version"].astype(str).str.strip() == str(model_version).strip())
+            ]
+            if len(dup) > 0:
+                logger.info(f"Model version log already exists for {company} ({model_version}); skipping append.")
+                return row_dict
+        except Exception:
+            pass
+
     with open(target, "a", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         if not file_exists:
@@ -255,6 +283,12 @@ def _score_and_record_shadow_models(
         art_path = ROOT_DIR / art_rel
         if not art_path.exists():
             continue
+        exp_sha = mod_meta.get("sha256")
+        if exp_sha:
+            actual_sha = hashlib.sha256(art_path.read_bytes()).hexdigest()
+            if actual_sha.lower() != exp_sha.lower():
+                logger.error(f"SHA-256 verification failed for shadow artifact {art_path}: expected {exp_sha}, got {actual_sha}")
+                continue
         try:
             art = joblib.load(art_path)
             res = score_ipo(features, custom_artifact=art, custom_model_version=mod_name)
@@ -269,8 +303,8 @@ def _score_and_record_shadow_models(
                 backfilled=False,
                 versions_path=versions_path,
             )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.error(f"Shadow scoring failed for model {mod_name} on {company}: {e}")
 
 
 def update_actual_outcome(
@@ -356,16 +390,18 @@ def update_actual_outcome(
         return False, f"An actual outcome is already recorded for {company} ({listing_date}); no overwrite was made."
         
     if actual_listing_price is not None and issue_price is not None and issue_price > 0:
-        actual_gain = round(((actual_listing_price - issue_price) / issue_price) * 100.0, 2)
+        actual_gain = float(
+            ((Decimal(str(actual_listing_price)) - Decimal(str(issue_price))) / Decimal(str(issue_price)) * Decimal("100")).quantize(Decimal("0.01"))
+        )
     else:
         return False, "Must provide actual_listing_price and a positive issue_price."
     try:
         manifest_matches_outcome = (
             manifest.get("company") == company
             and manifest.get("listing_date") == listing_day.isoformat()
-            and abs(float(manifest.get("official_opening_price")) - float(actual_listing_price)) <= 1e-9
-            and abs(float(manifest.get("issue_price_in_prediction")) - float(issue_price)) <= 1e-9
-            and abs(float(manifest.get("computed_listing_gain_pct")) - actual_gain) <= 1e-9
+            and abs(float(manifest.get("official_opening_price")) - float(actual_listing_price)) <= 1e-4
+            and abs(float(manifest.get("issue_price_in_prediction")) - float(issue_price)) <= 1e-4
+            and abs(float(manifest.get("computed_listing_gain_pct")) - actual_gain) <= 1e-4
         )
     except (TypeError, ValueError):
         manifest_matches_outcome = False
@@ -382,6 +418,8 @@ def update_actual_outcome(
     )
     df.loc[mask, "notes"] = f"{old_notes} | {evidence_note}".strip(" |")
     
-    df.to_csv(target_log, index=False)
+    tmp_target = target_log.with_suffix(".tmp")
+    df.to_csv(tmp_target, index=False)
+    os.replace(tmp_target, target_log)
     return True, f"Updated {company} actual gain to {actual_gain}%"
 

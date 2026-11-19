@@ -80,12 +80,14 @@ def determine_stage(explicit_stage: str = None, now: datetime = None) -> str:
     
     IST Schedule Mapping:
     - 08:30 to 09:30 or 19:30 to 20:30 IST -> 'announce'
-    - 11:35 to 11:55 IST -> 'preview'
-    - 11:15 to 11:35 or 16:15 to 16:45 IST -> 'listing'
+    - 11:40 to 12:15 IST -> 'preview'
+    - 10:00 to 11:39 or 16:00 to 17:00 IST -> 'listing'
     """
     valid_stages = {"announce", "preview", "listing"}
-    if explicit_stage and explicit_stage.lower().strip() in valid_stages:
-        return explicit_stage.lower().strip()
+    if explicit_stage:
+        clean = explicit_stage.lower().strip()
+        if clean in valid_stages:
+            return clean
 
     if now is None:
         now = datetime.now(timezone.utc).astimezone(IST)
@@ -96,24 +98,24 @@ def determine_stage(explicit_stage: str = None, now: datetime = None) -> str:
 
     total_mins = now.hour * 60 + now.minute
 
-    # 11:45 IST preview window: 11:35 - 11:55 (695 - 715 mins)
-    if 695 <= total_mins <= 715:
+    # 11:45 IST preview window: 11:40 - 12:15 (700 - 735 mins)
+    if 700 <= total_mins <= 735:
         return "preview"
-    # 11:30 IST listing window: 11:15 - 11:34 (675 - 694 mins)
-    # 16:30 IST listing window: 16:15 - 16:45 (975 - 1005 mins)
-    if (675 <= total_mins <= 694) or (975 <= total_mins <= 1005):
+    # Morning & Afternoon listing windows: 10:00 - 11:39 (600 - 699 mins) and 16:00 - 17:00 (960 - 1020 mins)
+    if (600 <= total_mins <= 699) or (960 <= total_mins <= 1020):
         return "listing"
-    # 09:00 IST announce window: 08:30 - 09:30 (510 - 570 mins)
-    # 20:00 IST announce window: 19:30 - 20:30 (1170 - 1230 mins)
+    # 09:00 & 20:00 IST announce windows: 08:30 - 09:30 (510 - 570 mins) and 19:30 - 20:30 (1170 - 1230 mins)
     if (510 <= total_mins <= 570) or (1170 <= total_mins <= 1230):
         return "announce"
 
-    # Default fallback
-    return "announce"
+    # Default fallback: do NOT silently return announce if clock does not match
+    if explicit_stage:
+        raise ValueError(f"Unknown or invalid stage '{explicit_stage}'. Must be one of {sorted(valid_stages)}")
+    raise ValueError(f"Current IST time ({now.strftime('%H:%M:%S')}) does not match any scheduled stage window ('announce', 'preview', 'listing')")
 
 
-def send_telegram_fallback(stage: str, error_msg: str, status_code: int = 0) -> bool:
-    """Send emergency direct Telegram alert if GitHub Actions dispatch fails after retries."""
+def send_telegram_fallback(stage: str, error_msg: str, status_code: int = 0, max_retries: int = 2) -> bool:
+    """Send emergency direct Telegram alert if GitHub Actions dispatch fails after retries with verification."""
     bot_token = get_secret("TELEGRAM_BOT_TOKEN")
     chat_id = get_secret("TELEGRAM_CHAT_ID")
     if not bot_token or not chat_id:
@@ -136,17 +138,47 @@ def send_telegram_fallback(stage: str, error_msg: str, status_code: int = 0) -> 
         headers={"Content-Type": "application/json; charset=utf-8"},
         method="POST"
     )
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            resp_status = getattr(resp, "status", getattr(resp, "code", 200))
-            if resp_status == 200:
-                logger.info(sanitize_text(f"Telegram fallback alert delivered for stage {stage}"))
-                return True
-            logger.warning(f"Telegram fallback returned HTTP {resp_status}")
-            return False
-    except Exception as e:
-        logger.error(sanitize_text(f"Telegram fallback delivery failed: {e}", [bot_token]))
-        return False
+
+    for attempt in range(1, max_retries + 2):
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                resp_status = getattr(resp, "status", getattr(resp, "code", 200))
+                resp_body = ""
+                try:
+                    raw_read = resp.read()
+                    if isinstance(raw_read, bytes):
+                        resp_body = raw_read.decode("utf-8", errors="replace")
+                    elif isinstance(raw_read, str):
+                        resp_body = raw_read
+                except Exception:
+                    pass
+
+                resp_json = None
+                if resp_body:
+                    try:
+                        resp_json = json.loads(resp_body)
+                    except Exception:
+                        resp_json = None
+
+                is_ok = True
+                if resp_json is not None and isinstance(resp_json, dict):
+                    if resp_json.get("ok") is False:
+                        is_ok = False
+
+                if resp_status == 200 and is_ok:
+                    logger.info(sanitize_text(f"Telegram fallback alert delivered for stage {stage}"))
+                    return True
+                logger.warning(f"Telegram fallback attempt {attempt} returned HTTP {resp_status}, ok={resp_json.get('ok') if isinstance(resp_json, dict) else None}")
+        except urllib.error.HTTPError as e:
+            logger.warning(sanitize_text(f"Telegram fallback attempt {attempt} HTTP error: {e}", [bot_token]))
+        except Exception as e:
+            logger.warning(sanitize_text(f"Telegram fallback attempt {attempt} failed: {e}", [bot_token]))
+
+        if attempt <= max_retries:
+            time.sleep(1.0 * attempt)
+
+    logger.error(f"All {max_retries + 1} fallback Telegram delivery attempts failed for stage {stage}")
+    return False
 
 
 def dispatch_github_workflow(

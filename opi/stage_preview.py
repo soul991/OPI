@@ -11,6 +11,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 
@@ -80,9 +81,9 @@ def compute_suggestion(
         pg = float(pred_gain)
         p = float(prob_gt10)
         if pg >= 15.0 and p >= 0.60:
-            return "APPLY", f"Model PREVIEW estimate (+{pg:.1f}%) >= T2 (+15.0%) with calibrated P(>10%) >= 60%"
+            return "APPLY", f"Model PREVIEW estimate ({pg:+.1f}%) >= T2 (+15.0%) with calibrated P(>10%) >= 60%"
         else:
-            return "SKIP", f"Model PREVIEW estimate (+{pg:.1f}%) or calibrated probability ({p*100:.1f}%) below threshold"
+            return "SKIP", f"Model PREVIEW estimate ({pg:+.1f}%) or calibrated probability ({p*100:.1f}%) below threshold"
 
     # Regime C: Critical missing data
     return "NO SUGGESTION", "Insufficient data to compute recommendation"
@@ -129,8 +130,11 @@ def format_preview_message(
     # Min bid amount
     min_bid = "TBD"
     try:
-        p_val = float(str(issue_price).replace("₹", "").replace(",", "").strip())
-        l_val = int(str(lot_size).replace(",", "").strip())
+        s_price = str(issue_price).replace("₹", "").replace(",", "").strip()
+        nums = re.findall(r"\d+(?:\.\d+)?", s_price)
+        p_val = float(nums[-1]) if nums else float(s_price)
+        l_nums = re.findall(r"\d+", str(lot_size).replace(",", ""))
+        l_val = int(l_nums[0]) if l_nums else int(lot_size)
         min_bid = f"₹{int(p_val * l_val):,}"
     except Exception:
         pass
@@ -142,17 +146,17 @@ def format_preview_message(
         except Exception:
             return str(val) if val else "TBD"
 
-    # Format GMP line
+    # Format GMP line (never print +-X.X%)
     if gmp_pct is not None and not pd.isna(gmp_pct):
         source_str = gmp_source or "Market"
         ts_str = f", as of {gmp_as_of}" if gmp_as_of else ""
-        gmp_line = f"+{float(gmp_pct):.1f}% ({source_str}{ts_str})"
+        gmp_line = f"{float(gmp_pct):+.1f}% ({source_str}{ts_str})"
     else:
         gmp_line = "No GMP recorded"
 
-    # Format Model lines
+    # Format Model lines (never print +-X.X%)
     if pred_gain is not None and not pd.isna(pred_gain):
-        model_line = f"+{float(pred_gain):.1f}% (live subscription; model trained on final figures)"
+        model_line = f"{float(pred_gain):+.1f}% (live subscription; model trained on final figures)"
     else:
         model_line = "Not available"
 
@@ -162,7 +166,7 @@ def format_preview_message(
         prob_line = "Not available"
 
     if pi_lower is not None and pi_upper is not None:
-        pi_line = f"[{float(pi_lower):.1f}%, {float(pi_upper):.1f}%]"
+        pi_line = f"[{float(pi_lower):+.1f}%, {float(pi_upper):+.1f}%]"
     else:
         pi_line = "[N/A]"
 
@@ -198,6 +202,22 @@ def ensure_preview_log_file(csv_path: Optional[Path] = None) -> Path:
         with open(target_path, "w", encoding="utf-8") as f:
             f.write(",".join(PREVIEW_COLUMNS) + "\n")
     return target_path
+
+
+def parse_numeric_or_cutoff(v: Any) -> Optional[float]:
+    """Parse numeric value or extract upper end of price band (cutoff price)."""
+    if v is None:
+        return None
+    s = str(v).replace("₹", "").replace(",", "").strip()
+    if not s or s.lower() == "tbd":
+        return None
+    try:
+        return float(s)
+    except (ValueError, TypeError):
+        nums = re.findall(r"\d+(?:\.\d+)?", s)
+        if nums:
+            return float(nums[-1])  # Upper end of band (cut-off)
+        return None
 
 
 def run_preview_stage(
@@ -308,11 +328,7 @@ def run_preview_stage(
         pi_upper = None
         features_json = "{}"
 
-        def _to_float(v):
-            try:
-                return float(str(v).replace("₹", "").replace(",", "").strip())
-            except (ValueError, TypeError):
-                return None
+        _to_float = parse_numeric_or_cutoff
 
         ip_num = _to_float(issue_price)
         lot_num = _to_float(lot_size)

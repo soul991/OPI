@@ -59,18 +59,22 @@ def get_corrections_path(custom_path: Optional[Path] = None) -> Path:
 
 
 def load_corrections(corrections_path: Optional[Path] = None) -> pd.DataFrame:
-    """Load the outcome corrections ledger, returning an empty DataFrame if absent."""
+    """Load the outcome corrections ledger, returning an empty DataFrame if absent.
+    
+    Fails loudly with RuntimeError if the corrections file exists but cannot be parsed (no fail open).
+    """
     p = get_corrections_path(corrections_path)
+    empty_df = pd.DataFrame({col: pd.Series(dtype=object) for col in CORRECTIONS_COLUMNS})
     if not p.exists() or p.stat().st_size == 0:
-        return pd.DataFrame(columns=CORRECTIONS_COLUMNS)
+        return empty_df
     try:
         df = pd.read_csv(p, dtype=str, keep_default_na=False)
         for col in CORRECTIONS_COLUMNS:
             if col not in df.columns:
                 df[col] = ""
         return df[CORRECTIONS_COLUMNS]
-    except Exception:
-        return pd.DataFrame(columns=CORRECTIONS_COLUMNS)
+    except Exception as e:
+        raise RuntimeError(f"Failed to load outcome corrections from {p}: {e}")
 
 
 def effective_outcome(
@@ -198,6 +202,18 @@ def record_outcome_correction(
         raise ValueError("Listing date must not be empty")
     if not reason or not str(reason).strip():
         raise ValueError("Correction reason must not be empty")
+    if new_value is None or str(new_value).strip() == "":
+        raise ValueError("Correction new_value must not be empty")
+
+    # Validate new_value for numeric fields
+    if str(field).strip() == "actual_gain_pct":
+        try:
+            nv_float = float(new_value)
+            import math
+            if math.isnan(nv_float):
+                raise ValueError("new_value for actual_gain_pct cannot be NaN")
+        except (ValueError, TypeError) as val_err:
+            raise ValueError(f"Invalid new_value for actual_gain_pct: {new_value} ({val_err})")
 
     base_root = root_dir or ROOT_DIR
     ev_p = Path(evidence_path)
@@ -214,7 +230,7 @@ def record_outcome_correction(
     target_csv.parent.mkdir(parents=True, exist_ok=True)
 
     date_str = listing_date.isoformat() if hasattr(listing_date, "isoformat") else str(listing_date)[:10]
-    timestamp = datetime.now(timezone.utc).isoformat()
+    timestamp = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
 
     row_data = {
         "company": str(company).strip(),
