@@ -115,4 +115,58 @@ def test_jio_sector_flagged_unverified():
     assert "IT & Technology" in str(jio["features_snapshot_json"])
 
 
+def test_serialize_features_snapshot_handles_lists_and_sequences():
+    """D-125: serialize_features_snapshot must handle list/dict values without array truth value error."""
+    import json
+    from opi.log import serialize_features_snapshot
+
+    feats = {
+        "issue_price": 500,
+        "gmp_pct": 25.5,
+        "tag_list": ["mainboard", "tech"],
+        "metadata_dict": {"exchange": "NSE", "category": "A"},
+        "none_val": None,
+    }
+    raw_json = serialize_features_snapshot(feats, model_version="v4.0.0-champion")
+    parsed = json.loads(raw_json)
+
+    assert parsed["tag_list"] == ["mainboard", "tech"]
+    assert parsed["metadata_dict"] == {"exchange": "NSE", "category": "A"}
+    assert parsed["_model_version"] == "v4.0.0-champion"
+    assert parsed["issue_price"] == 500
+    assert parsed["none_val"] is None
+
+
+def test_append_prediction_log_with_custom_log_path(tmp_path):
+    """D-125: append_prediction_log with custom log_path must isolate writes to specified path."""
+    from opi.log import append_prediction_log
+
+    test_log = tmp_path / "test_prediction_log.csv"
+    feats = {
+        "issue_price": 250,
+        "lot_size": 60,
+        "gmp_pct": 10.0,
+    }
+    row = append_prediction_log(
+        company="Custom Path Corp",
+        open_date="2026-11-10",
+        close_date="2026-11-12",
+        listing_date="2026-11-18",
+        features=feats,
+        pred_gain_pct=15.5,
+        pred_prob_gt10=0.72,
+        gmp_pct_at_scoring=10.0,
+        status="FORWARD",
+        notes="Custom path isolation test",
+        model_version="v4.0.0-test",
+        log_path=test_log,
+    )
+    assert test_log.exists()
+    assert row["company"] == "Custom Path Corp"
+    df = pd.read_csv(test_log)
+    assert len(df) == 1
+    assert df.iloc[0]["company"] == "Custom Path Corp"
+
+
+
 

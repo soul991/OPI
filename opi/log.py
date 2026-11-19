@@ -72,7 +72,13 @@ def serialize_features_snapshot(features: Dict[str, Any], model_version: Optiona
     for k, v in features.items():
         if k in EXCLUDE_FROM_SNAPSHOT:
             continue
-        if pd.isna(v) or v is None:
+        if v is None:
+            clean[k] = None
+        elif isinstance(v, (list, tuple, dict)):
+            clean[k] = v
+        elif isinstance(v, (np.ndarray, pd.Series)):
+            clean[k] = v.tolist()
+        elif pd.isna(v):
             clean[k] = None
         elif isinstance(v, (int, np.integer)):
             clean[k] = int(v)
@@ -107,13 +113,15 @@ def append_prediction_log(
     status: str = "FORWARD",
     notes: str = "",
     model_version: Optional[str] = None,
-    _fixture_clock: Optional[Callable[[], str]] = None
+    _fixture_clock: Optional[Callable[[], str]] = None,
+    log_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Append a verified forward prediction row to predictions/prediction_log.csv (append-only).
     Timestamp is strictly generated at write time with timezone offset.
     """
-    LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    file_exists = LOG_PATH.exists()
+    target_log = Path(log_path) if log_path else LOG_PATH
+    target_log.parent.mkdir(parents=True, exist_ok=True)
+    file_exists = target_log.exists()
     
     if _fixture_clock is not None:
         timestamp = _fixture_clock()
@@ -138,12 +146,12 @@ def append_prediction_log(
     
     # Check for existing forward duplicate
     if file_exists:
-        existing = pd.read_csv(LOG_PATH)
+        existing = pd.read_csv(target_log)
         f_dup = existing[(existing["company"] == company) & (existing["listing_date"] == listing_date) & (existing["status"] == "FORWARD")]
         if len(f_dup) > 0 and status == "FORWARD":
             raise ValueError(f"Duplicate active FORWARD prediction already logged for {company} listing on {listing_date}")
             
-    with open(LOG_PATH, "a", newline="", encoding="utf-8") as f:
+    with open(target_log, "a", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         if not file_exists:
             writer.writerow(LOG_COLUMNS)
@@ -152,6 +160,7 @@ def append_prediction_log(
     if status == "FORWARD":
         champ_ver = model_version or "v4.0.0-champion"
         try:
+            versions_target = (target_log.parent / "model_versions.csv") if log_path else None
             append_model_version_log(
                 scored_at=timestamp,
                 company=company,
@@ -161,12 +170,14 @@ def append_prediction_log(
                 pred_gain_pct=pred_gain_pct,
                 pred_prob_gt10=pred_prob_gt10,
                 backfilled=False,
+                versions_path=versions_target,
             )
             _score_and_record_shadow_models(
                 scored_at=timestamp,
                 company=company,
                 listing_date=listing_date,
                 features=features,
+                versions_path=versions_target,
             )
         except Exception:
             pass

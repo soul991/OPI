@@ -105,8 +105,11 @@ def is_company_in_master(
     if n in master_lookup:
         return True, master_lookup[n]
     for norm_m, info in master_lookup.items():
-        if len(n) >= 5 and (n == norm_m or n.startswith(norm_m) or norm_m.startswith(n)):
+        if n == norm_m:
             return True, info
+        if len(n) >= 5 and len(norm_m) >= 5:
+            if n.startswith(norm_m + " ") or norm_m.startswith(n + " "):
+                return True, info
     return False, None
 
 
@@ -178,14 +181,14 @@ def confirm_listing_date_from_overview(overview_url: str, timeout: int = 5) -> O
         for snap in research_dir.glob("*.html"):
             if slug in snap.name:
                 try:
-                    # Check filename prefix YYYY-MM-DD
-                    m_file = re.match(r"^(\d{4}-\d{2}-\d{2})_", snap.name)
-                    if m_file:
-                        return datetime.strptime(m_file.group(1), "%Y-%m-%d").date()
                     txt = snap.read_text(encoding="utf-8")
                     parsed = parse_listing_date_from_overview_html(txt)
                     if parsed:
                         return parsed
+                    # Fallback to filename prefix YYYY-MM-DD if HTML table parsing yielded no date
+                    m_file = re.match(r"^(\d{4}-\d{2}-\d{2})_", snap.name)
+                    if m_file:
+                        return datetime.strptime(m_file.group(1), "%Y-%m-%d").date()
                 except Exception:
                     pass
     # Live fetch attempt if URL is valid

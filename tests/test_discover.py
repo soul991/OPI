@@ -161,3 +161,57 @@ def test_production_fetch_does_not_fallback_to_fixture(monkeypatch):
 
     cands = discover_ipos(source_html=None, as_of_date="2026-11-19")
     assert cands == [], "Production fetch must return empty list on failure, not test fixture data"
+
+
+def test_is_company_in_master_word_boundaries():
+    """D-126: is_company_in_master requires word-boundary matching to prevent false collisions."""
+    from opi.discover import is_company_in_master
+
+    master_lookup = {
+        "inox wind": {"company": "Inox Wind Limited"},
+        "bajaj housing finance": {"company": "Bajaj Housing Finance Limited"},
+        "swiggy": {"company": "Swiggy Limited"},
+    }
+
+    # Direct match should succeed
+    in_m1, info1 = is_company_in_master("Swiggy Limited", master_lookup)
+    assert in_m1 is True
+    assert info1["company"] == "Swiggy Limited"
+
+    # Distinct company with same prefix without word boundary should NOT match
+    in_m2, _ = is_company_in_master("Inox Green Energy Limited", master_lookup)
+    assert in_m2 is False
+
+    # Substring that does not form a boundary match should NOT match
+    in_m3, _ = is_company_in_master("Bajaj Finance Limited", master_lookup)
+    assert in_m3 is False
+
+
+def test_confirm_listing_date_prefers_html_over_filename_prefix(tmp_path, monkeypatch):
+    """D-126: confirm_listing_date_from_overview must parse HTML before falling back to filename date prefix."""
+    from opi.discover import confirm_listing_date_from_overview
+    import datetime as dt
+
+    research_dir = tmp_path / "data" / "evidence" / "research"
+    research_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr("opi.discover.ROOT_DIR", tmp_path)
+
+    # Snapshot with discovery/snapshot date prefix 2026-11-14, but table specifies listing date 26 Nov 2026
+    snap_file = research_dir / "2026-11-14_crystal-crop-protection.html"
+    snap_file.write_text(
+        """
+        <html>
+          <body>
+            <table>
+              <tr><td>Listing Date</td><td>Thursday, November 26, 2026</td></tr>
+            </table>
+          </body>
+        </html>
+        """,
+        encoding="utf-8",
+    )
+
+    overview_url = "https://www.chittorgarh.com/ipo/crystal-crop-protection-ipo/3180/"
+    ld = confirm_listing_date_from_overview(overview_url)
+    assert ld == dt.date(2026, 11, 26), f"Expected 2026-11-26 from HTML, got {ld}"
+

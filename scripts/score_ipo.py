@@ -83,9 +83,13 @@ def score_and_log_ipo(
     exchange: str = "BOTH",
     proposed_values: Optional[Dict[str, Any]] = None,
     dry_run: bool = False,
+    log_path: Optional[Path] = None,
+    run_log_path: Optional[Path] = None,
+    run_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Ingest, deterministically parse, score, and optionally log an IPO prediction."""
-    run_id = f"run_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    if run_id is None:
+        run_id = f"run_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     print(f"\n--- Grounded Scoring: {company} (Listing: {listing_date}) ---")
 
     # 0. Refuse to score already-listed companies or unknown listing dates
@@ -94,14 +98,14 @@ def score_and_log_ipo(
         msg = f"Refusing to score {company}: already in data/ipo_master.csv"
         print(f"  [SKIPPED_ALREADY_LISTED] {msg}")
         if not dry_run:
-            append_run_log(run_id, "SCORE", company, "SKIPPED_ALREADY_LISTED", msg)
+            append_run_log(run_id, "SCORE", company, "SKIPPED_ALREADY_LISTED", msg, run_log_path=run_log_path)
         raise ValueError(f"SKIPPED_ALREADY_LISTED: {msg}")
 
     if not listing_date or str(listing_date).strip().lower() in ("", "unknown", "none"):
         msg = f"Refusing to score {company}: listing date is missing or unknown"
         print(f"  [SKIPPED_UNKNOWN_LISTING_DATE] {msg}")
         if not dry_run:
-            append_run_log(run_id, "SCORE", company, "SKIPPED_UNKNOWN_LISTING_DATE", msg)
+            append_run_log(run_id, "SCORE", company, "SKIPPED_UNKNOWN_LISTING_DATE", msg, run_log_path=run_log_path)
         raise ValueError(f"SKIPPED_UNKNOWN_LISTING_DATE: {msg}")
 
     try:
@@ -111,7 +115,7 @@ def score_and_log_ipo(
             msg = f"Refusing to score {company}: listing date {listing_date} is on or before today ({today_dt})"
             print(f"  [SKIPPED_ALREADY_LISTED] {msg}")
             if not dry_run:
-                append_run_log(run_id, "SCORE", company, "SKIPPED_ALREADY_LISTED", msg)
+                append_run_log(run_id, "SCORE", company, "SKIPPED_ALREADY_LISTED", msg, run_log_path=run_log_path)
             raise ValueError(f"SKIPPED_ALREADY_LISTED: {msg}")
     except ValueError as ve:
         if "SKIPPED_" in str(ve):
@@ -119,7 +123,7 @@ def score_and_log_ipo(
         msg = f"Refusing to score {company}: invalid listing date '{listing_date}' ({ve})"
         print(f"  [SKIPPED_UNKNOWN_LISTING_DATE] {msg}")
         if not dry_run:
-            append_run_log(run_id, "SCORE", company, "SKIPPED_UNKNOWN_LISTING_DATE", msg)
+            append_run_log(run_id, "SCORE", company, "SKIPPED_UNKNOWN_LISTING_DATE", msg, run_log_path=run_log_path)
         raise ValueError(f"SKIPPED_UNKNOWN_LISTING_DATE: {msg}")
 
     # 1. Deterministic Ingestion & Grounding
@@ -212,7 +216,7 @@ def score_and_log_ipo(
                     f"grounding_rate={metrics['grounding_rate_pct']}"
                 )
                 if not dry_run:
-                    append_run_log(run_id, "RESEARCH_AGENT", company, "STATS", stats_detail)
+                    append_run_log(run_id, "RESEARCH_AGENT", company, "STATS", stats_detail, run_log_path=run_log_path)
                 print(f"  [Research Agent] {stats_detail}")
 
                 grounded_feats = schema.to_model_features()
@@ -223,13 +227,13 @@ def score_and_log_ipo(
                         print(f"  [Research Agent Grounded] {k} = {features[k]}")
             else:
                 if not dry_run:
-                    append_run_log(run_id, "RESEARCH_AGENT", company, "SKIPPED_NO_KEY", "No API key configured")
+                    append_run_log(run_id, "RESEARCH_AGENT", company, "SKIPPED_NO_KEY", "No API key configured", run_log_path=run_log_path)
         except Exception as ag_err:
             err_msg = str(ag_err)[:100]
             print(f"  [ALERT] [Research Agent Failure] {company}: {ag_err}")
             if not dry_run:
-                append_run_log(run_id, "RESEARCH_AGENT", company, "FAILED", f"error={err_msg}")
-                append_run_log(run_id, "ALERT", company, "RESEARCH_AGENT_ALERT", f"error={err_msg}")
+                append_run_log(run_id, "RESEARCH_AGENT", company, "FAILED", f"error={err_msg}", run_log_path=run_log_path)
+                append_run_log(run_id, "ALERT", company, "RESEARCH_AGENT_ALERT", f"error={err_msg}", run_log_path=run_log_path)
 
     # 4. Score with Champion Model
     res = score_ipo(features)
@@ -260,7 +264,7 @@ def score_and_log_ipo(
         msg = f"Candidate failed forward validation: {reason}"
         print(f"  [REJECTED_FORWARD_VALIDATION] {msg}")
         if not dry_run:
-            append_run_log(run_id, "VALIDATE", company, "REJECTED_FORWARD_VALIDATION", reason)
+            append_run_log(run_id, "VALIDATE", company, "REJECTED_FORWARD_VALIDATION", reason, run_log_path=run_log_path)
         raise ValueError(f"REJECTED_FORWARD_VALIDATION: {msg}")
 
     # 6. Append to Log and Regenerate Dashboard
@@ -285,8 +289,10 @@ def score_and_log_ipo(
         status="FORWARD",
         notes=notes,
         model_version=champ_model_version,
+        log_path=log_path,
     )
-    render_dashboard_html()
+    if log_path is None or Path(log_path) == (ROOT_DIR / "predictions" / "prediction_log.csv"):
+        render_dashboard_html()
     print("  Successfully logged prediction and refreshed dashboard.")
     return res
 

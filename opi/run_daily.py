@@ -125,8 +125,8 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
             print(f"\nCandidate: {company} | Status: ALREADY_LOGGED in prediction_log.csv.")
             continue
 
-        if cand_status == "CLOSED_UNLISTED":
-            print(f"\nCandidate: {company} | Status: CLOSED_UNLISTED (Close: {close_date}, Listing: {listing_date})")
+        if cand_status in ("CLOSED_UNLISTED", "MANUAL_INPUT"):
+            print(f"\nCandidate: {company} | Status: {cand_status} (Close: {close_date}, Listing: {listing_date})")
 
             # Validate timing and leakage before scoring
             is_valid_timing, timing_issues = validate_timing_and_leakage(
@@ -172,6 +172,9 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
                     sub_url=sub_url,
                     gmp_url=gmp_url,
                     dry_run=dry_run,
+                    log_path=target_log,
+                    run_log_path=target_run_log,
+                    run_id=run_id,
                 )
             except Exception as score_err:
                 print(f"  Scoring failed for {company}: {score_err}")
@@ -180,57 +183,64 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
 
     # 2. Check for pending forward IPOs needing actuals (D-066, D-068, D-069)
     print("\n[Step 2] Checking pending forward listings for outcome updates...")
-    if log_path.exists():
-        log_df = pd.read_csv(log_path)
-        pending = log_df[(log_df["status"] == "FORWARD") & (log_df["actual_gain_pct"].isna())]
-        for _, r in pending.iterrows():
-            comp_name = r["company"]
-            try:
-                l_date = pd.to_datetime(r["listing_date"]).date()
-            except Exception:
-                continue
+    try:
+        if target_log.exists():
+            log_df = pd.read_csv(target_log)
+            pending = log_df[(log_df["status"] == "FORWARD") & (log_df["actual_gain_pct"].isna())]
+            for _, r in pending.iterrows():
+                comp_name = r["company"]
+                try:
+                    l_date = pd.to_datetime(r["listing_date"]).date()
+                except Exception:
+                    continue
 
-            print(f"  - Checking {comp_name} (listing date: {l_date})...")
-            if dry_run:
-                print(f"    [DRY RUN] Would execute two-tier outcome chain for {comp_name}")
-                continue
+                print(f"  - Checking {comp_name} (listing date: {l_date})...")
+                if dry_run:
+                    print(f"    [DRY RUN] Would execute two-tier outcome chain for {comp_name}")
+                    continue
 
-            outcome_res = execute_two_tier_outcome_chain(
-                company=comp_name,
-                log_path=target_log,
-            )
-            st = outcome_res.get("status")
-            if st == "RECORDED":
-                price = outcome_res.get("official_opening_price")
-                gain = outcome_res.get("actual_gain_pct")
-                tier = outcome_res.get("tier")
-                print(f"    SUCCESS: Recorded outcome for {comp_name}: ₹{price} (gain: {gain}%) via {tier}")
-                append_run_log(
-                    run_id, "ACTUALS", comp_name, "RECORDED",
-                    f"Recorded opening price ₹{price} via {tier}"
-                , run_log_path=target_run_log)
-            elif st == "SKIPPED_MARKET_IN_PROGRESS":
-                print(f"    In progress: {outcome_res.get('reason')}")
-            elif st == "SKIPPED_ALREADY_RECORDED":
-                print(f"    Already recorded: {comp_name}")
-            elif st == "PENDING_REVIEW":
-                print(f"    PENDING_REVIEW: {outcome_res.get('reason')}")
-                append_run_log(
-                    run_id, "ACTUALS", comp_name, "PENDING_REVIEW",
-                    outcome_res.get("reason", "Sources disagree or second source missing"), run_log_path=target_run_log
+                outcome_res = execute_two_tier_outcome_chain(
+                    company=comp_name,
+                    log_path=target_log,
                 )
-            elif st in ("SKIPPED_FETCH_FAILED", "SKIPPED_NO_MATCH"):
-                print(f"    {st}: {outcome_res.get('reason')}")
-                append_run_log(
-                    run_id, "ACTUALS", comp_name, st,
-                    outcome_res.get("reason", "Fetch failed or no symbol match"), run_log_path=target_run_log
-                )
-            else:
-                print(f"    Outcome chain returned: {outcome_res}")
-                append_run_log(
-                    run_id, "ACTUALS", comp_name, "SKIPPED_FETCH_FAILED",
-                    outcome_res.get("reason", "Unknown outcome result"), run_log_path=target_run_log
-                )
+                st = outcome_res.get("status")
+                if st == "RECORDED":
+                    price = outcome_res.get("official_opening_price")
+                    gain = outcome_res.get("actual_gain_pct")
+                    tier = outcome_res.get("tier")
+                    print(f"    SUCCESS: Recorded outcome for {comp_name}: ₹{price} (gain: {gain}%) via {tier}")
+                    append_run_log(
+                        run_id, "ACTUALS", comp_name, "RECORDED",
+                        f"Recorded opening price ₹{price} via {tier}",
+                        run_log_path=target_run_log,
+                    )
+                elif st == "SKIPPED_MARKET_IN_PROGRESS":
+                    print(f"    In progress: {outcome_res.get('reason')}")
+                elif st == "SKIPPED_ALREADY_RECORDED":
+                    print(f"    Already recorded: {comp_name}")
+                elif st == "PENDING_REVIEW":
+                    print(f"    PENDING_REVIEW: {outcome_res.get('reason')}")
+                    append_run_log(
+                        run_id, "ACTUALS", comp_name, "PENDING_REVIEW",
+                        outcome_res.get("reason", "Sources disagree or second source missing"),
+                        run_log_path=target_run_log,
+                    )
+                elif st in ("SKIPPED_FETCH_FAILED", "SKIPPED_NO_MATCH"):
+                    print(f"    {st}: {outcome_res.get('reason')}")
+                    append_run_log(
+                        run_id, "ACTUALS", comp_name, st,
+                        outcome_res.get("reason", "Fetch failed or no symbol match"),
+                        run_log_path=target_run_log,
+                    )
+                else:
+                    print(f"    Outcome chain returned: {outcome_res}")
+                    append_run_log(
+                        run_id, "ACTUALS", comp_name, "SKIPPED_FETCH_FAILED",
+                        outcome_res.get("reason", "Unknown outcome result"),
+                        run_log_path=target_run_log,
+                    )
+    except Exception as step2_err:
+        print(f"  [WARN] Step 2 actuals recording encountered an error: {step2_err}")
 
     # 2b. Market evidence for listed dates (D-085)
     print("\n[Step 2b] Ensuring market evidence for listed dates (D-085)...")
@@ -244,10 +254,13 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
 
     # 3. Regenerate dashboard and pre-listing predictions list (D-079)
     if not dry_run:
-        dashboard_path = render_dashboard_html()
-        from opi.report import PRE_LISTING_MD_PATH
-        print(f"\n[Step 3] Dashboard updated at: {dashboard_path}")
-        print(f"         Pre-listing predictions list updated at: {PRE_LISTING_MD_PATH}")
+        if target_log == (ROOT_DIR / "predictions" / "prediction_log.csv"):
+            dashboard_path = render_dashboard_html()
+            from opi.report import PRE_LISTING_MD_PATH
+            print(f"\n[Step 3] Dashboard updated at: {dashboard_path}")
+            print(f"         Pre-listing predictions list updated at: {PRE_LISTING_MD_PATH}")
+        else:
+            print("\n[Step 3] Custom log_path supplied; dashboard generation skipped to prevent file leaks.")
         append_run_log(run_id, "FINISH", "ALL", "SUCCESS", run_log_path=target_run_log)
     else:
         print("\n[Step 3] [DRY RUN] Dashboard update skipped in dry-run mode.")
