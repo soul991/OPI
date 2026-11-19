@@ -14,11 +14,11 @@
   - Per Part 0 instructions: Because Phase 24's change does not match the exact text of `phases/Phase 13/preregistration_final_eval.md`, the code in `scripts/final_evaluation.py` has been reverted to evaluate against $\mathbb{I}(y_i > 0)$ and label nominal 90% conformal coverage.
 - **Decision Required from User/Owner:** Should an official ERRATA be added to `phases/Phase 13/preregistration_final_eval.md` prior to the $n=30$ evaluation to formally align the Brier score target to $P(\text{gain} > 10\%)$ and conformal coverage to nominal 80%?
 
-### 2. Innovision Limited Holdout Duplicate Check
-- In `data/ipo_holdout_test.csv`, two rows exist for Innovision Limited:
-  - 2026-03-20 (listing gain: -9.88%)
-  - 2026-03-23 (listing gain: -9.88%)
-- Subject to investigation in Part 3 against git history and evidence manifests.
+### 2. Innovision Limited Holdout Duplicate Check (RESOLVED)
+- **Investigation Finding:** In `data/ipo_holdout_test.csv`, two rows previously existed for Innovision Limited:
+  1. `2026-03-20` listing date: Sparse preliminary record with missing fields (`fresh_issue_pct`, `ofs_pct`, etc.) added in Phase 1 where the bidding close date (2026-03-20) was mistakenly logged as the listing date.
+  2. `2026-03-23` listing date: Full verified mainline listing row with complete issue structure and financials matching `data/ipo_master.csv` row 647 and sourced from `https://ipogyani.com/listed-ipo/2026/innovision`.
+- **Action Taken in Part 3:** The spurious, preliminary row with listing date 2026-03-20 was removed from `data/ipo_holdout_test.csv`. The verified record with listing date 2026-03-23 is preserved. Status: **RESOLVED**.
 
 ### 3. Open Infrastructure Items Waiting on User
 - **Zoho Catalyst Function Deployment:** Deployment of updated `catalyst/opi_trigger/main.py` via Zoho Catalyst CLI / console (`catalyst deploy`). Status: **Waiting on user**.

@@ -23,6 +23,7 @@ from typing import Dict, Any, List, Optional, Tuple
 import joblib
 import numpy as np
 import pandas as pd
+from opi.discover import normalize_company_name
 from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import mean_absolute_error, brier_score_loss
@@ -157,10 +158,18 @@ def train_monthly_shadow_model(
     master_df = pd.read_csv(m_path, parse_dates=["listing_date"]).dropna(subset=["listing_gain_pct"]).reset_index(drop=True)
     holdout_df = pd.read_csv(h_path, parse_dates=["listing_date"])
 
-    # Exclude holdout rows by (company, listing_date)
-    h_keys = set(zip(holdout_df["company"].astype(str).str.strip(), holdout_df["listing_date"].dt.strftime("%Y-%m-%d")))
+    # Exclude holdout rows by (normalize_company_name(company), listing_date)
+    h_keys = set(zip(holdout_df["company"].astype(str).apply(normalize_company_name), holdout_df["listing_date"].dt.strftime("%Y-%m-%d")))
+    h_comps = set(holdout_df["company"].astype(str).apply(normalize_company_name))
+
+    for _, r in master_df.iterrows():
+        norm_c = normalize_company_name(r["company"])
+        r_date = r["listing_date"].strftime("%Y-%m-%d")
+        if norm_c in h_comps and (norm_c, r_date) not in h_keys:
+            print(f"[WARN] Holdout company {r['company']} found in master under different date {r_date} vs holdout", file=sys.stderr)
+
     train_mask = [
-        (r["company"].strip(), r["listing_date"].strftime("%Y-%m-%d")) not in h_keys
+        (normalize_company_name(r["company"]), r["listing_date"].strftime("%Y-%m-%d")) not in h_keys
         for _, r in master_df.iterrows()
     ]
     train_df = master_df[train_mask].copy().sort_values("listing_date").reset_index(drop=True)
@@ -425,7 +434,7 @@ def evaluate_shadow_promotions(
     h_keys = set()
     if h_path.exists():
         h_df = pd.read_csv(h_path)
-        h_keys = set(zip(h_df["company"].astype(str).str.strip(), h_df["listing_date"].astype(str).str.strip()))
+        h_keys = set(zip(h_df["company"].astype(str).apply(normalize_company_name), h_df["listing_date"].astype(str).str.strip()))
 
     # Check 60-day cooldown from promotions log
     promo_records: List[Dict[str, Any]] = []
@@ -509,7 +518,7 @@ def evaluate_shadow_promotions(
             if (co, ld) not in actual_map:
                 continue
             # Exclude holdout
-            if (co, ld) in h_keys:
+            if (normalize_company_name(co), ld) in h_keys:
                 continue
 
             # Must also have champ prediction scored before listing

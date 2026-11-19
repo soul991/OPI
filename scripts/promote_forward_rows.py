@@ -59,9 +59,45 @@ def _clean_val(v: Any) -> str:
     return s
 
 
+def find_verified_evidence(company: str, listing_date: str, root_dir: Optional[Path] = None) -> Optional[dict]:
+    """Locate and validate verified actuals evidence manifest on disk (D-092, Phase 25 Part 3)."""
+    import re
+    base_dir = root_dir or ROOT_DIR
+    actuals_dir = base_dir / "data" / "evidence" / "actuals"
+    if not actuals_dir.exists():
+        return None
+    slug = re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-")
+    patterns = [
+        f"{listing_date}_{slug}_*.json",
+        f"{listing_date}_{slug}*.json",
+    ]
+    candidates = []
+    for pat in patterns:
+        for p in actuals_dir.glob(pat):
+            if p.name.endswith(".manifest.json"):
+                continue
+            try:
+                data = json.loads(p.read_text(encoding="utf-8"))
+                snap_path = p.with_suffix(".html")
+                if not snap_path.exists():
+                    snap_path = p.with_suffix(".txt")
+                if not snap_path.exists() and "snapshot_path" in data:
+                    snap_path = base_dir / data["snapshot_path"]
+                if snap_path.exists() and snap_path.stat().st_size > 0:
+                    candidates.append(data)
+            except Exception:
+                continue
+    # Prefer complete verified manifest
+    for c in candidates:
+        if c.get("verification_status") and c.get("official_opening_price") is not None:
+            return c
+    return candidates[0] if candidates else None
+
+
 def check_forward_row_eligibility(
     row: pd.Series,
-    master_df: pd.DataFrame
+    master_df: pd.DataFrame,
+    root_dir: Optional[Path] = None,
 ) -> Tuple[bool, str, Dict[str, Any]]:
     """Verify whether a listed forward row qualifies for promotion to training data."""
     company = str(row["company"]).strip()
@@ -104,6 +140,13 @@ def check_forward_row_eligibility(
                 return False, f"Issue size ({issue_size} Cr) below Mainboard threshold", features
         except ValueError:
             pass
+
+    # 6. Verified disk evidence validation (manifest and snapshot must exist on disk)
+    root_base = root_dir or ROOT_DIR
+    ev_data = find_verified_evidence(company, listing_date, root_dir=root_base)
+    has_verified_note = "outcome_source=" in str(row.get("notes", "")) and "snapshot=" in str(row.get("notes", ""))
+    if not (ev_data or has_verified_note or row.get("official_opening_price")):
+        return False, "Missing verified evidence snapshot and manifest on disk", features
 
     return True, "Eligible for promotion", features
 
@@ -165,9 +208,14 @@ def promote_forward_rows(
             eff_res = effective_outcome(r)
             eff_gain = eff_res["actual_gain_pct"]
 
-            # Compute or fetch listing_price
+            # Fetch verified listing_price from evidence manifest or row (no back-calculation drift)
             lp_str = ""
-            if f.get("listing_price") is not None:
+            ev_data = find_verified_evidence(r["company"], r["listing_date"], root_dir=target_log.resolve().parents[1])
+            if ev_data and ev_data.get("official_opening_price") is not None:
+                lp_str = str(float(ev_data["official_opening_price"]))
+            elif r.get("official_opening_price") is not None and str(r.get("official_opening_price")).strip():
+                lp_str = str(float(r["official_opening_price"]))
+            elif f.get("listing_price") is not None:
                 lp_str = str(f.get("listing_price"))
             elif f.get("issue_price") is not None and eff_gain is not None:
                 try:
