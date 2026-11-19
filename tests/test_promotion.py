@@ -62,6 +62,7 @@ def test_promotion_not_enough_pairs(tmp_path: Path):
         model_versions_path=mv_path,
         prediction_log_path=pl_path,
         promotions_log_path=promo_path,
+        execute=True,
     )
 
     assert len(decisions) == 1
@@ -118,6 +119,7 @@ def test_promotion_promote_when_all_criteria_met(tmp_path: Path):
         prediction_log_path=pl_path,
         promotions_log_path=promo_path,
         current_date=date(2026, 12, 1),
+        execute=True,
     )
 
     assert len(decisions) == 1
@@ -174,6 +176,7 @@ def test_model_cannot_be_evaluated_on_training_data(tmp_path: Path):
         model_versions_path=mv_path,
         prediction_log_path=pl_path,
         promotions_log_path=promo_path,
+        execute=True,
     )
 
     # 22 - 15 = 7 eligible prospective pairs after training window cutoff, which is < 20
@@ -225,6 +228,7 @@ def test_promotion_keep_when_candidate_inferior(tmp_path: Path):
         prediction_log_path=pl_path,
         promotions_log_path=promo_path,
         current_date=date(2026, 12, 1),
+        execute=True,
     )
 
     assert len(decisions) == 1
@@ -350,6 +354,7 @@ def test_promotion_cooldown_updated_inside_loop(tmp_path: Path):
         prediction_log_path=pl_path,
         promotions_log_path=promo_path,
         current_date=date(2026, 12, 1),
+        execute=True,
     )
 
     assert len(decisions) == 2
@@ -364,4 +369,359 @@ def test_promotion_cooldown_updated_inside_loop(tmp_path: Path):
     # Active champion is v4.1.0-202611
     updated_reg = json.loads(r_path.read_text(encoding="utf-8"))
     assert updated_reg["active_champion"] == "v4.1.0-202611"
+
+
+# ==============================================================================
+# Phase 26 Part 3: Promotion Gate Tests & Safeguards
+# ==============================================================================
+
+def test_promotion_gate_execute_required(tmp_path: Path):
+    """Part 3: --execute flag is required to promote or update registry/promotions_log."""
+    r_path = tmp_path / "registry.json"
+    mv_path = tmp_path / "model_versions.csv"
+    pl_path = tmp_path / "prediction_log.csv"
+    promo_path = tmp_path / "promotions_log.csv"
+
+    reg = {
+        "active_champion": "v4.0.0-champion",
+        "models": {
+            "v4.0.0-champion": {"model_version": "v4.0.0-champion", "champion": True, "role": "champion"},
+            "v4.1.0-202611": {
+                "model_version": "v4.1.0-202611",
+                "champion": False,
+                "role": "shadow",
+                "training_window": "2010-01-01 to 2026-10-01",
+            },
+        },
+    }
+    r_path.write_text(json.dumps(reg, indent=2), encoding="utf-8")
+    initial_reg_text = r_path.read_text(encoding="utf-8")
+
+    # 25 paired rows where candidate passes all numeric criteria
+    mv_rows = []
+    pl_rows = []
+    for i in range(25):
+        co = f"Company_{i}"
+        ld = f"2026-11-{i+1:02d}"
+        sa = "2026-10-31T10:00:00+05:30"
+        actual = 20.0
+        mv_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "model_version": "v4.0.0-champion", "role": "champion", "pred_gain_pct": 25.0, "pred_prob_gt10": 0.60, "backfilled": False})
+        mv_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "model_version": "v4.1.0-202611", "role": "shadow", "pred_gain_pct": 21.0, "pred_prob_gt10": 0.90, "backfilled": False})
+        pl_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "status": "FORWARD", "actual_gain_pct": actual, "pred_gain_pct": 25.0, "pred_prob_gt10": 0.60, "notes": ""})
+
+    pd.DataFrame(mv_rows).to_csv(mv_path, index=False)
+    pd.DataFrame(pl_rows).to_csv(pl_path, index=False)
+
+    # Call evaluate_shadow_promotions without execute (execute=False default)
+    decisions = evaluate_shadow_promotions(
+        registry_path=r_path,
+        model_versions_path=mv_path,
+        prediction_log_path=pl_path,
+        promotions_log_path=promo_path,
+        current_date=date(2026, 12, 1),
+        execute=False,
+    )
+
+    assert len(decisions) == 1
+    assert decisions[0]["decision"] == "KEEP"
+    assert "--execute" in decisions[0]["reason"]
+
+    # Verify registry.json was NOT modified
+    assert r_path.read_text(encoding="utf-8") == initial_reg_text
+    # Verify promotions_log.csv was NOT created/modified
+    assert not promo_path.exists()
+
+
+def test_promotion_gate_sha256_mismatch(tmp_path: Path):
+    """Part 3: Candidate artifact with SHA-256 mismatch is rejected and touches no files."""
+    r_path = tmp_path / "registry.json"
+    mv_path = tmp_path / "model_versions.csv"
+    pl_path = tmp_path / "prediction_log.csv"
+    promo_path = tmp_path / "promotions_log.csv"
+
+    # Create dummy artifact on disk
+    challenger_art = tmp_path / "v4.1.0-202611.joblib"
+    challenger_art.write_bytes(b"tampered model binary")
+    fake_expected_hash = "0000000000000000000000000000000000000000000000000000000000000000"
+
+    reg = {
+        "active_champion": "v4.0.0-champion",
+        "models": {
+            "v4.0.0-champion": {"model_version": "v4.0.0-champion", "champion": True, "role": "champion"},
+            "v4.1.0-202611": {
+                "model_version": "v4.1.0-202611",
+                "champion": False,
+                "role": "shadow",
+                "training_window": "2010-01-01 to 2026-10-01",
+                "artifact_path": str(challenger_art),
+                "sha256": fake_expected_hash,
+            },
+        },
+    }
+    r_path.write_text(json.dumps(reg, indent=2), encoding="utf-8")
+    initial_reg_text = r_path.read_text(encoding="utf-8")
+
+    mv_rows = []
+    pl_rows = []
+    for i in range(25):
+        co = f"Company_{i}"
+        ld = f"2026-11-{i+1:02d}"
+        sa = "2026-10-31T10:00:00+05:30"
+        mv_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "model_version": "v4.0.0-champion", "role": "champion", "pred_gain_pct": 25.0, "pred_prob_gt10": 0.60, "backfilled": False})
+        mv_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "model_version": "v4.1.0-202611", "role": "shadow", "pred_gain_pct": 21.0, "pred_prob_gt10": 0.90, "backfilled": False})
+        pl_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "status": "FORWARD", "actual_gain_pct": 20.0, "pred_gain_pct": 25.0, "pred_prob_gt10": 0.60, "notes": ""})
+
+    pd.DataFrame(mv_rows).to_csv(mv_path, index=False)
+    pd.DataFrame(pl_rows).to_csv(pl_path, index=False)
+
+    # Even with execute=True, SHA-256 failure must reject candidate and not touch registry or promotions_log
+    decisions = evaluate_shadow_promotions(
+        registry_path=r_path,
+        model_versions_path=mv_path,
+        prediction_log_path=pl_path,
+        promotions_log_path=promo_path,
+        current_date=date(2026, 12, 1),
+        execute=True,
+    )
+
+    assert len(decisions) == 1
+    assert decisions[0]["decision"] == "KEEP"
+    assert "Artifact SHA256" in decisions[0]["reason"]
+    assert "does not match registry" in decisions[0]["reason"]
+
+    # Files must be untouched
+    assert r_path.read_text(encoding="utf-8") == initial_reg_text
+    assert not promo_path.exists()
+
+
+def test_promotion_gate_coverage_thresholds(tmp_path: Path):
+    """Part 3: Calibration coverage gate tests for 74% (fails), 75% (passes), and 80% (passes)."""
+    # 100 paired items to allow exact percentage coverage control
+    # Candidate half_width = 5.0
+    # For 74% coverage: 74 residuals <= 5.0, 26 residuals > 5.0
+    r_path = tmp_path / "registry.json"
+    mv_path = tmp_path / "model_versions.csv"
+    pl_path = tmp_path / "prediction_log.csv"
+    promo_path = tmp_path / "promotions_log.csv"
+
+    def run_eval_for_coverage(cov_pct: int) -> Dict[str, Any]:
+        reg = {
+            "active_champion": "v4.0.0-champion",
+            "models": {
+                "v4.0.0-champion": {"model_version": "v4.0.0-champion", "champion": True, "role": "champion"},
+                "v4.1.0-202611": {
+                    "model_version": "v4.1.0-202611",
+                    "champion": False,
+                    "role": "shadow",
+                    "training_window": "2010-01-01 to 2026-10-01",
+                    "conformal_half_width_80": 5.0,
+                },
+            },
+        }
+        r_path.write_text(json.dumps(reg, indent=2), encoding="utf-8")
+
+        mv_rows = []
+        pl_rows = []
+        for i in range(100):
+            co = f"Company_{i}"
+            ld = f"2026-11-{(i % 28) + 1:02d}"
+            sa = "2026-10-31T10:00:00+05:30"
+            actual = 20.0
+            # Candidate residual: within 5.0 for first cov_pct items, 10.0 for the rest
+            cand_pred = 22.0 if i < cov_pct else 30.0
+            # Champion has error 8.0 on all
+            champ_pred = 28.0
+
+            mv_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "model_version": "v4.0.0-champion", "role": "champion", "pred_gain_pct": champ_pred, "pred_prob_gt10": 0.60, "backfilled": False})
+            mv_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "model_version": "v4.1.0-202611", "role": "shadow", "pred_gain_pct": cand_pred, "pred_prob_gt10": 0.90, "backfilled": False})
+            pl_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "status": "FORWARD", "actual_gain_pct": actual, "pred_gain_pct": champ_pred, "pred_prob_gt10": 0.60, "notes": ""})
+
+        pd.DataFrame(mv_rows).to_csv(mv_path, index=False)
+        pd.DataFrame(pl_rows).to_csv(pl_path, index=False)
+        if promo_path.exists():
+            promo_path.unlink()
+
+        decisions = evaluate_shadow_promotions(
+            registry_path=r_path,
+            model_versions_path=mv_path,
+            prediction_log_path=pl_path,
+            promotions_log_path=promo_path,
+            current_date=date(2026, 12, 1),
+            execute=True,
+        )
+        return decisions[0]
+
+    # Scenario 1: 74% coverage -> Rejection due to 75% policy floor
+    res_74 = run_eval_for_coverage(74)
+    assert res_74["decision"] == "KEEP"
+    assert "Conformal coverage 74.0% < 75% policy floor" in res_74["reason"]
+
+    # Scenario 2: 75% coverage -> Passes 75% policy floor
+    res_75 = run_eval_for_coverage(75)
+    assert "Conformal coverage" not in res_75["reason"]
+    assert res_75["decision"] == "PROMOTE"
+
+    # Scenario 3: 80% coverage -> Passes 75% policy floor
+    res_80 = run_eval_for_coverage(80)
+    assert "Conformal coverage" not in res_80["reason"]
+    assert res_80["decision"] == "PROMOTE"
+
+
+def test_promotion_gate_ece_delta_exceeded(tmp_path: Path):
+    """Part 3: Candidate with ECE delta > 0.01 is rejected even if MAE is lower."""
+    r_path = tmp_path / "registry.json"
+    mv_path = tmp_path / "model_versions.csv"
+    pl_path = tmp_path / "prediction_log.csv"
+    promo_path = tmp_path / "promotions_log.csv"
+
+    reg = {
+        "active_champion": "v4.0.0-champion",
+        "models": {
+            "v4.0.0-champion": {"model_version": "v4.0.0-champion", "champion": True, "role": "champion"},
+            "v4.1.0-202611": {
+                "model_version": "v4.1.0-202611",
+                "champion": False,
+                "role": "shadow",
+                "training_window": "2010-01-01 to 2026-10-01",
+            },
+        },
+    }
+    r_path.write_text(json.dumps(reg, indent=2), encoding="utf-8")
+
+    # 30 paired rows:
+    # Actual gains are all 5.0% (y_binary = 0, no gain > 10%)
+    # Champion predicts prob 0.05 (well calibrated)
+    # Candidate predicts prob 0.95 (terribly miscalibrated, huge ECE)
+    # But candidate has lower MAE on point predictions (e.g. 5.1 vs 7.0)
+    mv_rows = []
+    pl_rows = []
+    for i in range(30):
+        co = f"Company_{i}"
+        ld = f"2026-11-{(i % 25) + 1:02d}"
+        sa = "2026-10-31T10:00:00+05:30"
+        actual = 5.0
+        mv_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "model_version": "v4.0.0-champion", "role": "champion", "pred_gain_pct": 7.0, "pred_prob_gt10": 0.05, "backfilled": False})
+        mv_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "model_version": "v4.1.0-202611", "role": "shadow", "pred_gain_pct": 5.1, "pred_prob_gt10": 0.95, "backfilled": False})
+        pl_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "status": "FORWARD", "actual_gain_pct": actual, "pred_gain_pct": 7.0, "pred_prob_gt10": 0.05, "notes": ""})
+
+    pd.DataFrame(mv_rows).to_csv(mv_path, index=False)
+    pd.DataFrame(pl_rows).to_csv(pl_path, index=False)
+
+    decisions = evaluate_shadow_promotions(
+        registry_path=r_path,
+        model_versions_path=mv_path,
+        prediction_log_path=pl_path,
+        promotions_log_path=promo_path,
+        current_date=date(2026, 12, 1),
+        execute=True,
+    )
+
+    assert len(decisions) == 1
+    assert decisions[0]["decision"] == "KEEP"
+    assert "ECE delta" in decisions[0]["reason"]
+    # Champion preserved
+    updated_reg = json.loads(r_path.read_text(encoding="utf-8"))
+    assert updated_reg["active_champion"] == "v4.0.0-champion"
+
+
+def test_promotion_gate_outcome_corrections_applied(tmp_path: Path):
+    """Part 3: Prospective evaluation applies outcome corrections from data/outcome_corrections.csv."""
+    r_path = tmp_path / "registry.json"
+    mv_path = tmp_path / "model_versions.csv"
+    pl_path = tmp_path / "prediction_log.csv"
+    promo_path = tmp_path / "promotions_log.csv"
+
+    reg = {
+        "active_champion": "v4.0.0-champion",
+        "models": {
+            "v4.0.0-champion": {"model_version": "v4.0.0-champion", "champion": True, "role": "champion"},
+            "v4.1.0-202611": {
+                "model_version": "v4.1.0-202611",
+                "champion": False,
+                "role": "shadow",
+                "training_window": "2010-01-01 to 2026-10-01",
+            },
+        },
+    }
+    r_path.write_text(json.dumps(reg, indent=2), encoding="utf-8")
+
+    # 25 paired rows, including Paras Healthcare
+    # Raw prediction log for Paras Healthcare says actual_gain_pct = 25.0
+    # But outcome_corrections.csv maps it to 3.90
+    mv_rows = []
+    pl_rows = []
+    for i in range(25):
+        co = f"Company_{i}" if i > 0 else "Paras Healthcare"
+        ld = f"2026-11-{i+1:02d}"
+        sa = "2026-10-31T10:00:00+05:30"
+        actual = 20.0 if i > 0 else 25.0  # Raw log says 25.0 for Paras
+        mv_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "model_version": "v4.0.0-champion", "role": "champion", "pred_gain_pct": 25.0, "pred_prob_gt10": 0.60, "backfilled": False})
+        mv_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "model_version": "v4.1.0-202611", "role": "shadow", "pred_gain_pct": 21.0, "pred_prob_gt10": 0.90, "backfilled": False})
+        pl_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "status": "FORWARD", "actual_gain_pct": actual, "pred_gain_pct": 25.0, "pred_prob_gt10": 0.60, "notes": ""})
+
+    pd.DataFrame(mv_rows).to_csv(mv_path, index=False)
+    pd.DataFrame(pl_rows).to_csv(pl_path, index=False)
+
+    decisions = evaluate_shadow_promotions(
+        registry_path=r_path,
+        model_versions_path=mv_path,
+        prediction_log_path=pl_path,
+        promotions_log_path=promo_path,
+        current_date=date(2026, 12, 1),
+        execute=False,
+    )
+
+    assert len(decisions) == 1
+    # Effective outcome was applied (evaluated against 25 pairs)
+    assert decisions[0]["n_pairs"] == 25
+
+
+def test_failed_gate_cannot_change_registry_or_promotions_log(tmp_path: Path):
+    """Part 3: Verify systematically that a failed gate cannot change model/registry.json or model/promotions_log.csv."""
+    r_path = tmp_path / "registry.json"
+    mv_path = tmp_path / "model_versions.csv"
+    pl_path = tmp_path / "prediction_log.csv"
+    promo_path = tmp_path / "promotions_log.csv"
+
+    reg = {
+        "active_champion": "v4.0.0-champion",
+        "models": {
+            "v4.0.0-champion": {"model_version": "v4.0.0-champion", "champion": True, "role": "champion"},
+            "v4.1.0-202611": {
+                "model_version": "v4.1.0-202611",
+                "champion": False,
+                "role": "shadow",
+                "training_window": "2010-01-01 to 2026-10-01",
+            },
+        },
+    }
+    r_path.write_text(json.dumps(reg, indent=2), encoding="utf-8")
+    initial_reg_text = r_path.read_text(encoding="utf-8")
+
+    # Gate failure: Not enough pairs (only 3 pairs)
+    mv_rows = []
+    pl_rows = []
+    for i in range(3):
+        co = f"Company_{i}"
+        ld = f"2026-11-0{i+1}"
+        sa = "2026-10-31T10:00:00+05:30"
+        mv_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "model_version": "v4.0.0-champion", "role": "champion", "pred_gain_pct": 25.0, "pred_prob_gt10": 0.60, "backfilled": False})
+        mv_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "model_version": "v4.1.0-202611", "role": "shadow", "pred_gain_pct": 21.0, "pred_prob_gt10": 0.90, "backfilled": False})
+        pl_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "status": "FORWARD", "actual_gain_pct": 20.0, "pred_gain_pct": 25.0, "pred_prob_gt10": 0.60, "notes": ""})
+
+    pd.DataFrame(mv_rows).to_csv(mv_path, index=False)
+    pd.DataFrame(pl_rows).to_csv(pl_path, index=False)
+
+    evaluate_shadow_promotions(
+        registry_path=r_path,
+        model_versions_path=mv_path,
+        prediction_log_path=pl_path,
+        promotions_log_path=promo_path,
+        current_date=date(2026, 12, 1),
+        execute=False,
+    )
+
+    # Neither registry.json nor promotions_log.csv may change on failed gate
+    assert r_path.read_text(encoding="utf-8") == initial_reg_text
+    assert not promo_path.exists()
 

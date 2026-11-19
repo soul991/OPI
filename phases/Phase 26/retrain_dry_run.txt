@@ -1,0 +1,423 @@
+================================================================================
+MONTHLY RETRAINING WORKFLOW DRY RUN EXECUTION LOG
+Target: .github/workflows/monthly_retrain.yml
+================================================================================
+
+--- Step: Run Governed Row Promotion Audit & Apply ---
+Command: /opt/anaconda3/bin/python scripts/promote_forward_rows.py --apply
+
+=================================================================
+  OPI GOVERNED ROW PROMOTION RUN [APPLY]
+=================================================================
+Total FORWARD rows in log: 13
+
+Candidate: HD Fire Protect Limited (Listing Date: 2026-10-21)
+  Status        : FORWARD
+  Actual Gain   : 23.39
+  Audit Verdict : INELIGIBLE (Already present in data/ipo_master.csv (index 731))
+
+Candidate: Fusion CX Limited (Listing Date: 2026-10-22)
+  Status        : FORWARD
+  Actual Gain   : 5.54
+  Audit Verdict : INELIGIBLE (Already present in data/ipo_master.csv (index 732))
+
+Candidate: Zetwerk Manufacturing Business Limited (Listing Date: 2026-10-23)
+  Status        : FORWARD
+  Actual Gain   : 5.46
+  Audit Verdict : INELIGIBLE (Already present in data/ipo_master.csv (index 733))
+
+Candidate: Sahajanand Medical Technologies Limited (Listing Date: 2026-10-23)
+  Status        : FORWARD
+  Actual Gain   : 7.89
+  Audit Verdict : INELIGIBLE (Already present in data/ipo_master.csv (index 734))
+
+Candidate: Tonbo Imaging India Limited (Listing Date: 2026-10-23)
+  Status        : FORWARD
+  Actual Gain   : 65.71
+  Audit Verdict : INELIGIBLE (Already present in data/ipo_master.csv (index 735))
+
+Candidate: Bonfiglioli Transmissions Limited (Listing Date: 2026-10-23)
+  Status        : FORWARD
+  Actual Gain   : 0.0
+  Audit Verdict : INELIGIBLE (Already present in data/ipo_master.csv (index 736))
+
+Candidate: Jio Platforms Limited (Listing Date: 2026-10-28)
+  Status        : FORWARD
+  Actual Gain   : 21.36
+  Audit Verdict : INELIGIBLE (Already present in data/ipo_master.csv (index 737))
+
+Candidate: Paras Healthcare Limited (Listing Date: 2026-10-28)
+  Status        : FORWARD
+  Actual Gain   : 4.04
+  Audit Verdict : INELIGIBLE (Already present in data/ipo_master.csv (index 738))
+
+Candidate: M.K.Sons Fine Jewels (Listing Date: 2026-11-04)
+  Status        : FORWARD
+  Actual Gain   : 5.56
+  Audit Verdict : INELIGIBLE (Already present in data/ipo_master.csv (index 740))
+
+Candidate: BLS Polymers (Listing Date: 2026-11-03)
+  Status        : FORWARD
+  Actual Gain   : 65.33
+  Audit Verdict : INELIGIBLE (Already present in data/ipo_master.csv (index 741))
+
+Candidate: SFC Environmental Technologies (Listing Date: 2026-11-03)
+  Status        : FORWARD
+  Actual Gain   : 7.61
+  Audit Verdict : INELIGIBLE (Already present in data/ipo_master.csv (index 742))
+
+Candidate: EAAA India Alternatives (Listing Date: 2026-11-02)
+  Status        : FORWARD
+  Actual Gain   : 0.63
+  Audit Verdict : INELIGIBLE (Already present in data/ipo_master.csv (index 739))
+
+Candidate: Bombay Coated & Special Steels (Listing Date: 2026-11-05)
+  Status        : FORWARD
+  Actual Gain   : 10.98
+  Audit Verdict : ELIGIBLE (Eligible for promotion)
+
+Summary: 1 eligible candidate(s) found.
+Appended 1 row(s) to /private/tmp/retrain_sandbox/data/ipo_master.csv
+Logged 1 promotion event(s) to /private/tmp/retrain_sandbox/data/promotions.csv
+
+[Exit code: 0]
+
+--- Step: Execute Monthly Retraining, Shadow Registration & Promotion Engine ---
+Command: /opt/anaconda3/bin/python -m opi.retrain --execute
+==============================================================================
+  OPI AUTOMATED MONTHLY RETRAINING & PROMOTION RUNNER
+==============================================================================
+
+[Step 1] Retraining monthly shadow model on verified data...
+  Trained Model Version : v4.3.0-202611
+  Artifact Path         : model/challengers/v4.3.0-202611.joblib
+  SHA-256 Digest        : 735a126259871b37af11b2e2e2916d6b96802de2539777ed96ace4e59f930bb7
+  Training Window       : 2010-01-04 to 2026-11-05 (595 rows)
+  Active Champion       : v4.0.0-champion (UNMODIFIED)
+
+[Step 2] Evaluating promotion criteria for shadow models...
+  Candidate: v4.2.0-202611 vs Champion: v4.0.0-champion
+    Pairs: 0 | Decision: NOT_ENOUGH_PAIRS | Reason: Only 0 prospective paired predictions available (threshold >= 20)
+  Candidate: v4.3.0-202611 vs Champion: v4.0.0-champion
+    Pairs: 0 | Decision: NOT_ENOUGH_PAIRS | Reason: Only 0 prospective paired predictions available (threshold >= 20)
+
+[Step 3] Updating dashboard with new model registry and shadow count...
+  Dashboard successfully updated.
+
+[Step 4] Monthly retraining execution complete.
+
+[Exit code: 0]
+
+--- Step: Execute Walk-Forward Comparison Report ---
+Command: /opt/anaconda3/bin/python scripts/retrain_challenger.py --no-rolling --report docs/monthly_challenger_comparison.md
+==============================================================================
+  OPI RETRAINING GOVERNANCE: CHAMPION VS CHALLENGER EVALUATION
+==============================================================================
+Active Champion Version : v4.0.0-champion
+Static Split Train/Test : 595 / 149 rows
+
+------------------------------------------------------------------------------
+  EVALUATION RESULTS SUMMARY
+------------------------------------------------------------------------------
+Champion MAE                   : 9.68%
+Challenger MAE                 : 10.56%
+Delta(MAE) [Challenger - Champ]: +0.88%
+95% Paired Bootstrap Interval  : [+0.20%, +1.61%]
+Excludes Zero?                 : Yes
+Equal-Frequency ECE (Champ/Chall): 0.0695 / 0.0711 (Delta: +0.0016)
+Brier Score Loss (Champ/Chall) : 0.1393 / 0.1422
+ROC-AUC (Champ/Chall)          : 0.8793 / 0.8823
+80% Conformal Coverage (Champ) : 90.6% (half-width: 23.13%)
+80% Conformal Coverage (Chall) : 89.9%
+------------------------------------------------------------------------------
+
+Governance Policy Checklist (docs/retraining_policy.md Section 4):
+  1. Non-inferior Point Accuracy (CI_high <= +0.50%, Delta <= 0.0) : FAIL
+  2. Calibration ECE Safeguard (ECE_chall <= ECE_champ + 0.01)       : PASS
+  3. Brier Score Loss Parity                                        : PASS
+  4. Conformal 80% Coverage in [75%, 95%]                           : PASS
+
+Governance Recommendation:
+  [DO NOT PROMOTE] Challenger does not demonstrate non-inferiority over Champion.
+  Notice: Champion model remains active in model/registry.json. No files were modified.
+==============================================================================
+
+Challenger evaluation report written to docs/monthly_challenger_comparison.md
+/opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator OrdinalEncoder from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+/opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator FunctionTransformer from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+/opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator ColumnTransformer from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+/opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator _BinMapper from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+/opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator HistGradientBoostingRegressor from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+/opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator LabelEncoder from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+/opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator HistGradientBoostingClassifier from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+/opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator LogisticRegression from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+
+[Exit code: 0]
+
+--- Step: Run Test Suite ---
+Command: /opt/anaconda3/bin/python -m pytest -q
+........................................................................ [ 16%]
+........................................................................ [ 32%]
+........................................................................ [ 48%]
+........................................................................ [ 65%]
+.......................................................................s [ 81%]
+........................................................................ [ 97%]
+...........                                                              [100%]
+=============================== warnings summary ===============================
+tests/test_app.py: 5 warnings
+tests/test_ci.py: 1 warning
+tests/test_daily_agent.py: 6 warnings
+tests/test_forward_log.py: 1 warning
+tests/test_model_versioning.py: 1 warning
+tests/test_opi_pipeline.py: 4 warnings
+tests/test_part1_hardening.py: 1 warning
+tests/test_part5_quality.py: 1 warning
+tests/test_research_agent_schema.py: 2 warnings
+tests/test_retraining.py: 2 warnings
+tests/test_scoring_guard.py: 2 warnings
+tests/test_stage_preview.py: 2 warnings
+  /opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator OrdinalEncoder from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+  https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+    warnings.warn(
+
+tests/test_app.py: 5 warnings
+tests/test_ci.py: 1 warning
+tests/test_daily_agent.py: 6 warnings
+tests/test_forward_log.py: 1 warning
+tests/test_model_versioning.py: 1 warning
+tests/test_opi_pipeline.py: 4 warnings
+tests/test_part1_hardening.py: 1 warning
+tests/test_part5_quality.py: 1 warning
+tests/test_research_agent_schema.py: 2 warnings
+tests/test_retraining.py: 2 warnings
+tests/test_scoring_guard.py: 2 warnings
+tests/test_stage_preview.py: 2 warnings
+  /opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator FunctionTransformer from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+  https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+    warnings.warn(
+
+tests/test_app.py: 5 warnings
+tests/test_ci.py: 1 warning
+tests/test_daily_agent.py: 6 warnings
+tests/test_forward_log.py: 1 warning
+tests/test_model_versioning.py: 1 warning
+tests/test_opi_pipeline.py: 4 warnings
+tests/test_part1_hardening.py: 1 warning
+tests/test_part5_quality.py: 1 warning
+tests/test_research_agent_schema.py: 2 warnings
+tests/test_retraining.py: 2 warnings
+tests/test_scoring_guard.py: 2 warnings
+tests/test_stage_preview.py: 2 warnings
+  /opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator ColumnTransformer from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+  https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+    warnings.warn(
+
+tests/test_app.py: 5 warnings
+tests/test_ci.py: 1 warning
+tests/test_daily_agent.py: 6 warnings
+tests/test_forward_log.py: 1 warning
+tests/test_model_versioning.py: 1 warning
+tests/test_opi_pipeline.py: 4 warnings
+tests/test_part1_hardening.py: 1 warning
+tests/test_part5_quality.py: 1 warning
+tests/test_research_agent_schema.py: 2 warnings
+tests/test_retraining.py: 2 warnings
+tests/test_scoring_guard.py: 2 warnings
+tests/test_stage_preview.py: 2 warnings
+  /opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator _BinMapper from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+  https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+    warnings.warn(
+
+tests/test_app.py: 5 warnings
+tests/test_ci.py: 1 warning
+tests/test_daily_agent.py: 6 warnings
+tests/test_forward_log.py: 1 warning
+tests/test_model_versioning.py: 1 warning
+tests/test_opi_pipeline.py: 4 warnings
+tests/test_part1_hardening.py: 1 warning
+tests/test_part5_quality.py: 1 warning
+tests/test_research_agent_schema.py: 2 warnings
+tests/test_retraining.py: 2 warnings
+tests/test_scoring_guard.py: 2 warnings
+tests/test_stage_preview.py: 2 warnings
+  /opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator HistGradientBoostingRegressor from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+  https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+    warnings.warn(
+
+tests/test_app.py: 5 warnings
+tests/test_ci.py: 1 warning
+tests/test_daily_agent.py: 6 warnings
+tests/test_forward_log.py: 1 warning
+tests/test_model_versioning.py: 1 warning
+tests/test_opi_pipeline.py: 4 warnings
+tests/test_part1_hardening.py: 1 warning
+tests/test_part5_quality.py: 1 warning
+tests/test_research_agent_schema.py: 2 warnings
+tests/test_retraining.py: 2 warnings
+tests/test_scoring_guard.py: 2 warnings
+tests/test_stage_preview.py: 2 warnings
+  /opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator LabelEncoder from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+  https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+    warnings.warn(
+
+tests/test_app.py: 5 warnings
+tests/test_ci.py: 1 warning
+tests/test_daily_agent.py: 6 warnings
+tests/test_forward_log.py: 1 warning
+tests/test_model_versioning.py: 1 warning
+tests/test_opi_pipeline.py: 4 warnings
+tests/test_part1_hardening.py: 1 warning
+tests/test_part5_quality.py: 1 warning
+tests/test_research_agent_schema.py: 2 warnings
+tests/test_retraining.py: 2 warnings
+tests/test_scoring_guard.py: 2 warnings
+tests/test_stage_preview.py: 2 warnings
+  /opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator HistGradientBoostingClassifier from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+  https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+    warnings.warn(
+
+tests/test_app.py: 5 warnings
+tests/test_ci.py: 1 warning
+tests/test_daily_agent.py: 3 warnings
+tests/test_opi_pipeline.py: 4 warnings
+tests/test_part5_quality.py: 1 warning
+tests/test_research_agent_schema.py: 1 warning
+tests/test_retraining.py: 2 warnings
+tests/test_scoring_guard.py: 2 warnings
+tests/test_stage_preview.py: 2 warnings
+  /opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator LogisticRegression from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+  https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+    warnings.warn(
+
+tests/test_part5_quality.py::test_score_ipo_custom_artifact_half_width
+tests/test_scoring_guard.py::test_normal_input_has_no_range_flags
+  /private/tmp/retrain_sandbox/opi/score.py:157: Pandas4Warning: Constructing a Categorical with a dtype and values containing non-null entries not in that dtype's categories is deprecated and will raise in a future version.
+    X[c] = pd.Categorical(df[c].astype(str), categories=levels.get(c, [])).codes
+
+tests/test_retraining.py: 10 warnings
+  /private/tmp/retrain_sandbox/model/train.py:50: Pandas4Warning: Constructing a Categorical with a dtype and values containing non-null entries not in that dtype's categories is deprecated and will raise in a future version.
+    X[c] = pd.Categorical(df[c].astype(str), categories=levels[c]).codes
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+442 passed, 1 skipped, 229 warnings in 51.51s
+
+[Exit code: 0]
+
+--- Step: Run Independent Verification ---
+Command: /opt/anaconda3/bin/python scripts/verify_all.py
+[PASS] no absolute/local paths in docs or code                                              
+[PASS] no secret key material (OpenRouter, Gemini, Telegram) in code or docs                
+[PASS] pytest suite passes                                                                  442 passed, 1 skipped, 229 warnings in 52.22s
+[PASS] no duplicate (company, listing_date)                                                 0 duplicates
+[PASS] listing_gain_pct matches prices                                                      0 mismatches
+[PASS] label_good matches gain                                                              0 mismatches
+[PASS] date order open<=close<=listing                                                      0 rows
+[PASS] no extreme listing/issue price ratios (FPO-type errors)                              
+[PASS] gmp_pct in plausible range                                                           0 rows
+[PASS] no NaN/NaT in master critical columns                                                0 rows contain NaN/NaT
+[PASS] every excluded row has a source URL                                                  0 without URL
+[WARN] gmp_sourced.csv has rows                                                             0 rows (vacuous pass rejected; historical backfill reverted)
+[PASS] log statuses valid                                                                   0 invalid
+[PASS] FORWARD rows logged                                                                  13 rows
+[PASS] FORWARD rows scored before listing                                                   0 rows
+[PASS] FORWARD rows scored after bidding closed (final subscription)                        
+[PASS] FORWARD rows use final (not day-1/live) subscription                                 
+[PASS] probabilities within [0,1]                                                           
+[PASS] no duplicate FORWARD rows                                                            0
+[PASS] FORWARD scored_at matches first commit time (no backdating)                          
+[PASS] no actuals for unlisted IPOs                                                         
+[PASS] FORWARD feature snapshots carry source URLs                                          0 rows with only site names
+[PASS] final test rows <= FORWARD rows with actuals                                         0 rows vs 13
+[PASS] Phase 1: three required files                                                        
+[PASS] Phase 2: three required files                                                        
+[PASS] Phase 3: three required files                                                        
+[PASS] Phase 4: three required files                                                        
+[PASS] Phase 5: three required files                                                        
+[PASS] Phase 6: three required files                                                        
+[PASS] Phase 7: three required files                                                        
+[PASS] Phase 8: three required files                                                        
+[PASS] Phase 9: three required files                                                        
+[PASS] Phase 10: three required files                                                       
+[PASS] Phase 11: three required files                                                       
+[PASS] Phase 12: three required files                                                       
+[PASS] Phase 13: three required files                                                       
+[PASS] Phase 14: three required files                                                       
+[PASS] Phase 15: three required files                                                       
+[PASS] Phase 16: three required files                                                       
+[PASS] Phase 17: three required files                                                       
+[PASS] Phase 18: three required files                                                       
+[PASS] Phase 19: three required files                                                       
+[PASS] Phase 20: three required files                                                       
+[PASS] Phase 21: three required files                                                       
+[PASS] Phase 22: three required files                                                       
+[PASS] Phase 23: three required files                                                       
+[PASS] Phase 24: three required files                                                       
+[PASS] Phase 25: three required files                                                       
+[WARN] Phase 26: three required files                                                       phase in progress
+[PASS] defect register parsed                                                               132 defects, 3 open/partial
+[PASS] every FIXED defect has an existing regression test                                   
+[PASS] Phase 6: gate + preregistration committed before other work                          
+[PASS] Phase 7: gate + preregistration committed before other work                          
+[PASS] Phase 8: gate + preregistration committed before other work                          
+[PASS] Phase 9: gate + preregistration committed before other work                          
+[PASS] Phase 10: gate + preregistration committed before other work                         
+[PASS] Phase 11: gate + preregistration committed before other work                         
+[PASS] Phase 12: gate + preregistration committed before other work                         
+[PASS] Phase 13: gate + preregistration committed before other work                         
+[PASS] Phase 14: gate + preregistration committed before other work                         
+[PASS] Phase 15: gate + preregistration committed before other work                         
+[PASS] Phase 16: gate + preregistration committed before other work                         
+[PASS] Phase 17: gate + preregistration committed before other work                         
+[PASS] Phase 18: gate + preregistration committed before other work                         
+[PASS] Phase 19: gate + preregistration committed before other work                         
+[PASS] Phase 20: gate + preregistration committed before other work                         
+[PASS] Phase 21: gate + preregistration committed before other work                         
+[PASS] Phase 22: gate + preregistration committed before other work                         
+[PASS] Phase 23: gate + preregistration committed before other work                         
+[PASS] Phase 24: gate + preregistration committed before other work                         
+[PASS] Phase 25: gate + preregistration committed before other work                         
+[PASS] Phase 26: gate + preregistration committed before other work                         
+[PASS] Phase 7 headline metrics recompute from raw predictions                              
+[PASS] CI can obtain the model (tracked artifact or training step)                          
+[PASS] earlier-phase artifacts unchanged since phase26-gate-a (errata may only add lines)   
+[PASS] extreme GMP values (>100% or <-30%) have a snapshot or are NOT_RECORDED              
+[PASS] no mock research runs in data/research_runs                                          
+[PASS] no mock evidence files under data/evidence/                                          
+[PASS] grounding: HD Fire Protect Limited inputs appear in saved snapshots                  4 snapshot files
+[PASS] grounding: Fusion CX Limited inputs appear in saved snapshots                        4 snapshot files
+[PASS] grounding: Zetwerk Manufacturing Business Limited inputs appear in saved snapshots   5 snapshot files
+[PASS] grounding: Sahajanand Medical Technologies Limited inputs appear in saved snapshots  5 snapshot files
+[PASS] grounding: Tonbo Imaging India Limited inputs appear in saved snapshots              5 snapshot files
+[PASS] grounding: Bonfiglioli Transmissions Limited inputs appear in saved snapshots        5 snapshot files
+[PASS] grounding: Jio Platforms Limited inputs appear in saved snapshots                    5 snapshot files
+[PASS] grounding: Paras Healthcare Limited inputs appear in saved snapshots                 9 snapshot files
+[PASS] grounding: M.K.Sons Fine Jewels inputs appear in saved snapshots                     4 snapshot files
+[PASS] grounding: BLS Polymers inputs appear in saved snapshots                             4 snapshot files
+[PASS] grounding: SFC Environmental Technologies inputs appear in saved snapshots           4 snapshot files
+[PASS] grounding: EAAA India Alternatives inputs appear in saved snapshots                  4 snapshot files
+[PASS] grounding: Bombay Coated & Special Steels inputs appear in saved snapshots           5 snapshot files
+[PASS] alerts_sent.csv has no duplicate keys                                                0 duplicates
+[PASS] alerts_sent.csv rows have valid alert_type                                           0 invalid
+[PASS] no preview or alert row in prediction_log.csv                                        0 invalid rows
+[PASS] pytest passes on a fresh clone (no untracked/ignored files)                          434 passed, 1 skipped, 227 warnings in 43.26s
+
+SUMMARY: 93 pass, 2 warn, 0 fail
+
+[Exit code: 0]
+

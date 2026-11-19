@@ -59,6 +59,10 @@ PROMOTIONS_LOG_COLUMNS = [
     "reason",
 ]
 
+# docs/retraining_policy.md Section 3.3 and Section 4: Conformal coverage floor at 80% confidence
+POLICY_CONFORMAL_CALIBRATION_FLOOR: float = 0.75
+POLICY_CONFORMAL_COVERAGE_FLOOR: float = POLICY_CONFORMAL_CALIBRATION_FLOOR
+
 
 def paired_bootstrap_diff(
     y_true: np.ndarray,
@@ -229,10 +233,10 @@ def train_monthly_shadow_model(
     half_width_80 = round(float(np.quantile(cal_residuals, 0.80)), 2)
     cal_coverage = float(np.mean(cal_residuals <= half_width_80))
 
-    # Policy floor coverage check (min 70% coverage at 80% confidence)
-    if cal_coverage < 0.70:
+    # Policy floor coverage check (docs/retraining_policy.md: minimum required at 80% confidence)
+    if cal_coverage < POLICY_CONFORMAL_COVERAGE_FLOOR:
         raise ValueError(
-            f"Conformal calibration coverage {cal_coverage:.1%} violates policy floor (minimum 70% required at 80% confidence)."
+            f"Conformal calibration coverage {cal_coverage:.1%} violates policy floor (minimum {POLICY_CONFORMAL_COVERAGE_FLOOR:.0%} required at 80% confidence)."
         )
 
     # Load registry
@@ -365,6 +369,7 @@ def train_monthly_shadow_model(
         "train_rows": len(train_df),
         "training_window": training_window,
         "conformal_half_width_80": half_width_80,
+        "conformal_cal_coverage": round(cal_coverage, 4),
         "active_champion": current_champion,
     }
 
@@ -376,6 +381,7 @@ def evaluate_shadow_promotions(
     promotions_log_path: Optional[Path] = None,
     holdout_path: Optional[Path] = None,
     current_date: Optional[date] = None,
+    execute: bool = False,
 ) -> List[Dict[str, Any]]:
     """Evaluate registered shadow models for promotion against Section 6 (7) rules (D-108).
 
@@ -596,7 +602,7 @@ def evaluate_shadow_promotions(
         # H-20: Conformal coverage check on paired cohort
         half_w = float(mod_meta.get("conformal_half_width_80", 23.13))
         cov_cand = float(np.mean(np.abs(y_true - pred_cand) <= half_w))
-        coverage_ok = cov_cand >= 0.70
+        coverage_ok = cov_cand >= POLICY_CONFORMAL_COVERAGE_FLOOR
 
         cooldown_ok = True
         cooldown_reason = ""
@@ -616,23 +622,27 @@ def evaluate_shadow_promotions(
         )
 
         if passes_all:
-            decision = "PROMOTE"
-            reason = "All promotion criteria satisfied on prospective paired cohort."
-            # Elevate candidate to active_champion in registry
-            registry["models"][champ_at_eval_start]["champion"] = False
-            registry["models"][champ_at_eval_start]["role"] = "retired"
-            registry["models"][champ_at_eval_start]["retired_at"] = decided_at
+            if not execute:
+                decision = "KEEP"
+                reason = "Promotion criteria satisfied on prospective paired cohort, but --execute flag not provided (dry-run)."
+            else:
+                decision = "PROMOTE"
+                reason = "All promotion criteria satisfied on prospective paired cohort."
+                # Elevate candidate to active_champion in registry
+                registry["models"][champ_at_eval_start]["champion"] = False
+                registry["models"][champ_at_eval_start]["role"] = "retired"
+                registry["models"][champ_at_eval_start]["retired_at"] = decided_at
 
-            registry["models"][mod_name]["champion"] = True
-            registry["models"][mod_name]["role"] = "champion"
-            registry["active_champion"] = mod_name
+                registry["models"][mod_name]["champion"] = True
+                registry["models"][mod_name]["role"] = "champion"
+                registry["active_champion"] = mod_name
 
-            with open(r_path, "w", encoding="utf-8") as f:
-                json.dump(registry, f, indent=2)
-            
-            # H-20: Update last_promo_date and champ_version inside loop for subsequent candidates
-            last_promo_date = today
-            champ_version = mod_name
+                with open(r_path, "w", encoding="utf-8") as f:
+                    json.dump(registry, f, indent=2)
+                
+                # H-20: Update last_promo_date and champ_version inside loop for subsequent candidates
+                last_promo_date = today
+                champ_version = mod_name
         else:
             decision = "KEEP"
             reasons = []
@@ -645,7 +655,7 @@ def evaluate_shadow_promotions(
             if ece_delta > 0.01:
                 reasons.append(f"ECE delta {ece_delta:+.4f} > +0.01")
             if not coverage_ok:
-                reasons.append(f"Conformal coverage {cov_cand:.1%} < 70% policy floor")
+                reasons.append(f"Conformal coverage {cov_cand:.1%} < {POLICY_CONFORMAL_COVERAGE_FLOOR:.0%} policy floor")
             if not cooldown_ok:
                 reasons.append(cooldown_reason)
             reason = "; ".join(reasons)
@@ -665,14 +675,17 @@ def evaluate_shadow_promotions(
         }
         decisions.append(dec)
 
-    # Log decisions to promotions_log.csv
-    file_exists = promo_path.exists() and promo_path.stat().st_size > 0
-    with open(promo_path, "a", newline="", encoding="utf-8") as f:
-        writer = csv.writer(f)
-        if not file_exists:
-            writer.writerow(PROMOTIONS_LOG_COLUMNS)
-        for d in decisions:
-            writer.writerow([d[c] for c in PROMOTIONS_LOG_COLUMNS])
+    # Log decisions to promotions_log.csv only when execute=True and no integrity failure occurred
+    if execute and decisions:
+        has_sha_mismatch = any("SHA256" in d.get("reason", "") for d in decisions)
+        if not has_sha_mismatch:
+            file_exists = promo_path.exists() and promo_path.stat().st_size > 0
+            with open(promo_path, "a", newline="", encoding="utf-8") as f:
+                writer = csv.writer(f)
+                if not file_exists:
+                    writer.writerow(PROMOTIONS_LOG_COLUMNS)
+                for d in decisions:
+                    writer.writerow([d[c] for c in PROMOTIONS_LOG_COLUMNS])
 
     return decisions
 
@@ -705,7 +718,7 @@ def run_monthly_retrain_cli():
 
     # 2. Evaluate promotion rules
     print("\n[Step 2] Evaluating promotion criteria for shadow models...")
-    decisions = evaluate_shadow_promotions()
+    decisions = evaluate_shadow_promotions(execute=args.execute)
     if not decisions:
         print("  No shadow models eligible for prospective evaluation.")
     for d in decisions:

@@ -218,7 +218,7 @@ def test_monthly_retrain_trains_and_registers_shadow(tmp_path: Path):
     loaded_art = joblib.load(saved_art)
     assert "cal_clf" in loaded_art, "Artifact must contain cal_clf"
     assert isinstance(loaded_art["cal_clf"], PlattCalibrator), "cal_clf must be PlattCalibrator"
-    assert loaded_art["conformal_cal_coverage"] >= 0.70, "Calibration coverage must satisfy 70% policy floor"
+    assert loaded_art["conformal_cal_coverage"] >= 0.75, "Calibration coverage must satisfy 75% policy floor"
     assert loaded_art["conformal_half_width_80"] >= 15.0, "Out-of-sample conformal half-width must be realistic"
 
     # 3. Registry updated as shadow
@@ -304,3 +304,75 @@ def test_check_artifact_git_ignored_live():
     assert check_artifact_git_ignored("other/dummy.joblib") is True
     # model/challengers/*.joblib is explicitly allowed (!model/challengers/*.joblib)
     assert check_artifact_git_ignored("model/challengers/v4.2.0-202611.joblib") is False
+
+
+def test_conformal_calibration_floor_policy_constant():
+    """Part 3: POLICY_CONFORMAL_COVERAGE_FLOOR is 0.75 as defined in docs/retraining_policy.md."""
+    from opi.retrain import POLICY_CONFORMAL_CALIBRATION_FLOOR, POLICY_CONFORMAL_COVERAGE_FLOOR
+    assert POLICY_CONFORMAL_CALIBRATION_FLOOR == 0.75
+    assert POLICY_CONFORMAL_COVERAGE_FLOOR == 0.75
+
+
+def test_train_monthly_shadow_model_coverage_floor_74_75_80(tmp_path: Path, monkeypatch):
+    """Part 3: train_monthly_shadow_model rejects 74% calibration coverage and accepts 75% and 80%."""
+    import numpy as np
+    import opi.retrain
+
+    test_reg_path = tmp_path / "registry.json"
+    init_registry = {
+        "active_champion": "v4.0.0-champion",
+        "models": {
+            "v4.0.0-champion": {
+                "model_version": "v4.0.0-champion",
+                "artifact_path": "model/ipo_model_phase4.joblib",
+                "champion": True,
+                "role": "champion",
+                "training_window": "2010-01-01 to 2021-12-31"
+            }
+        }
+    }
+    test_reg_path.write_text(json.dumps(init_registry, indent=2), encoding="utf-8")
+    test_challengers_dir = tmp_path / "challengers"
+
+    # Test 74% coverage -> must raise ValueError
+    def mock_mean_74(arr):
+        return 0.74
+    monkeypatch.setattr(np, "mean", mock_mean_74)
+
+    with pytest.raises(ValueError, match="violates policy floor"):
+        train_monthly_shadow_model(
+            master_path=ROOT / "data" / "ipo_master.csv",
+            holdout_path=ROOT / "data" / "ipo_holdout_test.csv",
+            registry_path=test_reg_path,
+            challengers_dir=test_challengers_dir,
+            as_of_date=date(2026, 11, 1),
+        )
+
+    # Test 75% coverage -> must pass
+    def mock_mean_75(arr):
+        return 0.75
+    monkeypatch.setattr(np, "mean", mock_mean_75)
+
+    res_75 = train_monthly_shadow_model(
+        master_path=ROOT / "data" / "ipo_master.csv",
+        holdout_path=ROOT / "data" / "ipo_holdout_test.csv",
+        registry_path=test_reg_path,
+        challengers_dir=test_challengers_dir,
+        as_of_date=date(2026, 11, 1),
+    )
+    assert res_75["conformal_cal_coverage"] == 0.75
+
+    # Test 80% coverage -> must pass
+    def mock_mean_80(arr):
+        return 0.80
+    monkeypatch.setattr(np, "mean", mock_mean_80)
+
+    res_80 = train_monthly_shadow_model(
+        master_path=ROOT / "data" / "ipo_master.csv",
+        holdout_path=ROOT / "data" / "ipo_holdout_test.csv",
+        registry_path=test_reg_path,
+        challengers_dir=test_challengers_dir,
+        as_of_date=date(2026, 11, 1),
+    )
+    assert res_80["conformal_cal_coverage"] == 0.80
+
