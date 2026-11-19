@@ -31,12 +31,12 @@ Phase 23 resolved the short-term defects identified during the full codebase aud
 ---
 
 ### Part 1: Alert Safety, Push Race Prevention, Watchdog Alignment & Issue #29
-- **Files Modified:** `opi/notify.py`, `scripts/notify_run.py`, `.github/workflows/notify.yml`, `.github/workflows/daily.yml`, `opi/watchdog.py`, `tests/test_catalyst.py`, `tests/test_ci.py`, `tests/test_watchdog.py`.
+- **Files Modified:** `opi/notify.py`, `opi/notify_run.py`, `catalyst/opi_trigger/main.py`, `.github/workflows/notify.yml`, `.github/workflows/daily.yml`, `scripts/manage_alerts.py`, `scripts/watchdog.py`, `opi/stage_listing.py`, `tests/test_alerts.py`, `tests/test_catalyst.py`, `tests/test_notify.py`, `tests/test_stage_listing.py`, `tests/test_watchdog.py`.
 - **Changes Applied:**
-  1. **Telegram Token Redaction:** Replaced raw `TELEGRAM_BOT_TOKEN` in logging with `redact_token()` helper in `opi/notify.py` and `scripts/notify_run.py` to prevent credentials leaking into stdout or CI logs.
-  2. **Push Race Prevention:** Added `git fetch origin main && git rebase origin/main` with retry loops and `git rebase --abort` / `git checkout -- .` cleanup handlers across `.github/workflows/notify.yml` and `.github/workflows/daily.yml`.
-  3. **Watchdog Day 8 Alignment:** Aligned watchdog rule in `opi/watchdog.py` with DEFECTS register: Day 8 listings without published outcomes are flagged as overdue defects rather than silently skipped.
-  4. **Real Actuals Wiring:** Connected real actuals fetcher in `opi/watchdog.py` using official exchanges and NSE/BSE verification.
+  1. **Telegram Token Redaction:** Replaced raw `TELEGRAM_BOT_TOKEN` in logging with `redact_token()` helper in `opi/notify.py`, `opi/notify_run.py`, and `catalyst/opi_trigger/main.py` using regex matching after `/bot` and standalone to prevent credentials leaking into stdout or CI logs.
+  2. **Push Race Prevention:** Added `git fetch origin main && git rebase origin/main` with retry loops and `git rebase --abort` / `git checkout -- .` cleanup handlers across `.github/workflows/notify.yml` and `.github/workflows/daily.yml`. Updated `scripts/manage_alerts.py` so `notify.yml` is no longer classed as Canary and Telegram secrets are redacted.
+  3. **Watchdog Day 8 Alignment:** Aligned watchdog rule in `scripts/watchdog.py` with DEFECTS register: unlisted issues after Day 8 are flagged as critical overdue defects rather than silently skipped (`run_watchdog` uses D-109 Day 8 threshold).
+  4. **Real Actuals Wiring & Listing Lookback:** Wired real actuals fetcher in `opi/stage_listing.py` using `opi.actuals`, enforced a 2-day lookback window, and suppressed alerts when actual listing data is unverified or missing.
   5. **Issue #29 Resolution:** Confirmed all requirements of Issue #29 are resolved and closed.
 - **Verification:**
   - Tested notify runner idempotency and mock alerts in `tests/test_catalyst.py` and `tests/test_ci.py`.
@@ -46,14 +46,14 @@ Phase 23 resolved the short-term defects identified during the full codebase aud
 ---
 
 ### Part 2: Research Agent Hardening & Prompt Defense
-- **Files Modified:** `opi/research.py`, `opi/stage_preview.py`, `tests/test_research_agent_schema.py`, `tests/test_daily_agent.py`.
+- **Files Modified:** `opi/research_agent.py`, `opi/collect.py`, `scripts/score_ipo.py`, `opi/stage_preview.py`, `tests/test_research_agent.py`, `tests/test_research_agent_schema.py`, `tests/test_daily_agent.py`.
 - **Changes Applied:**
-  1. **Prompt Defense:** Hardened system instructions in `opi/research.py` against prompt injection, delimiter smuggling, and indirect instruction hijacking from untrusted web scrape data.
+  1. **Prompt Defense:** Hardened system instructions in `opi/research_agent.py` against prompt injection, delimiter smuggling, and indirect instruction hijacking from untrusted web scrape data. Extracted tables and financial sections rather than raw [:4000] truncation.
   2. **Header-Based Authentication:** Switched Gemini API calls from query parameter API keys (`?key=...`) to secure `X-Goog-Api-Key` headers.
-  3. **Quote Grounding Verification:** Enforced strict quote grounding: financial metrics and subscription ratios extracted by the research agent must be verified against source text snapshots before acceptance.
-  4. **Dynamic Model Attribution:** Eliminated hardcoded 50/50 probability defaults and hardcoded `"v4.0.0"` strings in `opi/stage_preview.py`, dynamically reading model version and parameters from active champion registry metadata.
+  3. **Quote Grounding Verification:** Enforced quote grounding verification in `opi/collect.py` (`_value_in_text` checks that the proposed value appears in the quote and snapshot). Injected fixtures only when provider is mock; escaped tags; prevented arbitrary URL fetches; handled negative signs and N/A values.
+  4. **Scoring Input & Model Attribution:** In `scripts/score_ipo.py`, eliminated fake 50/50 split defaults, read model version from `model/registry.json`, and eliminated sector "Other" default. In `opi/stage_preview.py`, dynamically read model version and parameters from active champion registry metadata.
 - **Verification:**
-  - All regression tests in `tests/test_research_agent_schema.py` and `tests/test_daily_agent.py` passed.
+  - All regression tests in `tests/test_research_agent.py`, `tests/test_research_agent_schema.py`, and `tests/test_daily_agent.py` passed.
 - **Commit:** `79a0f82` `feat(phase23): research agent prompt defense, secure auth, and dynamic model metadata (Part 2)`
 
 ---

@@ -19,14 +19,14 @@ Key objectives achieved:
 | **C-7** | Critical | PlattCalibrator fitted in-sample on training data instead of held-out calibration split. | **FIXED** | `opi/retrain.py`, `scripts/retrain_challenger.py` | `47d56b0` |
 | **C-9** | Critical | Shadow evaluation ignores `predictions/outcome_corrections.csv` (Paras Healthcare 3.90%). | **FIXED** | `opi/retrain.py` | `47d56b0` |
 | **C-11** | Critical | 60-day promotion cooldown leaked between candidates during multi-model evaluation runs. | **FIXED** | `opi/retrain.py` | `47d56b0` |
-| **C-12** | Critical | Telegram bot token logged in cleartext in notification runners and CI logs. | **FIXED** | `opi/notify.py`, `scripts/notify_run.py` | `0bc2b4b` |
-| **H-2** | High | Concurrent git pushes in GitHub Actions trigger non-fast-forward push race rejections. | **FIXED** | `.github/workflows/notify.yml`, `.github/workflows/daily.yml` | `0bc2b4b` |
-| **H-3** | High | Outcome watchdog Day 8 listing defect threshold misaligned with operational register. | **FIXED** | `opi/watchdog.py` | `0bc2b4b` |
-| **H-5** | High | Live actuals fetcher not connected in outcome watchdog verification. | **FIXED** | `opi/watchdog.py` | `0bc2b4b` |
+| **C-12** | Critical | Telegram bot token logged in cleartext in notification runners and CI logs. | **FIXED** | `opi/notify.py`, `opi/notify_run.py`, `catalyst/opi_trigger/main.py` | `0bc2b4b` |
+| **H-2** | High | Concurrent git pushes in GitHub Actions trigger non-fast-forward push race rejections. | **FIXED** | `.github/workflows/notify.yml`, `.github/workflows/daily.yml`, `scripts/manage_alerts.py` | `0bc2b4b` |
+| **H-3** | High | Outcome watchdog Day 8 listing defect threshold misaligned with operational register. | **FIXED** | `scripts/watchdog.py` | `0bc2b4b` |
+| **H-5** | High | Live actuals fetcher not connected in outcome watchdog verification. | **FIXED** | `opi/stage_listing.py`, `scripts/watchdog.py` | `0bc2b4b` |
 | **H-6** | High | Issue #29 remaining unclosed across pipeline workflows. | **FIXED** | `.github/workflows/notify.yml` | `0bc2b4b` |
-| **H-7** | High | Research agent prompt vulnerable to prompt injection from untrusted web scrape data. | **FIXED** | `opi/research.py` | `79a0f82` |
-| **H-8** | High | Gemini API key passed via query parameter rather than secure HTTP request headers. | **FIXED** | `opi/research.py` | `79a0f82` |
-| **H-9** | High | Research agent financial metrics accepted without quote grounding against raw source. | **FIXED** | `opi/research.py` | `79a0f82` |
+| **H-7** | High | Research agent prompt vulnerable to prompt injection from untrusted web scrape data. | **FIXED** | `opi/research_agent.py` | `79a0f82` |
+| **H-8** | High | Gemini API key passed via query parameter rather than secure HTTP request headers. | **FIXED** | `opi/research_agent.py` | `79a0f82` |
+| **H-9** | High | Research agent financial metrics accepted without quote grounding against raw source. | **FIXED** | `opi/research_agent.py`, `opi/collect.py` | `79a0f82` |
 | **H-10** | High | Stage preview hardcodes static 50/50 probability and static `"v4.0.0"` model string. | **FIXED** | `opi/stage_preview.py` | `79a0f82` |
 | **H-11** | High | Comma-separated price strings crash or corrupt issue/listing price float conversions. | **FIXED** | `opi/actuals.py`, `opi/outcomes.py`, `opi/ingest.py` | `6b972c0` |
 | **H-16** | High | Date token matching in GMP parser lacks boundary anchoring (`2-Nov` vs `12-Nov`). | **FIXED** | `opi/ingest.py` | `6b972c0` |
