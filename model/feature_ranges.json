@@ -51,7 +51,7 @@
     },
     "sub_qib": {
       "min": 0.0,
-      "max": 4435511.0,
+      "max": 298.5398,
       "p01": 0.0,
       "p99": 298.5398,
       "median": 15.62,
@@ -60,7 +60,7 @@
     },
     "sub_nii": {
       "min": 0.0,
-      "max": 3326634.0,
+      "max": 631.5178,
       "p01": 0.0652,
       "p99": 631.5178,
       "median": 15.73,
@@ -78,7 +78,7 @@
     },
     "sub_total": {
       "min": 0.0,
-      "max": 18804290.0,
+      "max": 219.1391,
       "p01": 0.8062,
       "p99": 219.1391,
       "median": 11.205,
@@ -113,11 +113,11 @@
       "missing_count": 372
     },
     "roce": {
-      "min": NaN,
-      "max": NaN,
-      "p01": NaN,
-      "p99": NaN,
-      "median": NaN,
+      "min": null,
+      "max": null,
+      "p01": null,
+      "p99": null,
+      "median": null,
       "count": 0,
       "missing_count": 731
     },
@@ -131,11 +131,11 @@
       "missing_count": 352
     },
     "revenue_growth_pct": {
-      "min": NaN,
-      "max": NaN,
-      "p01": NaN,
-      "p99": NaN,
-      "median": NaN,
+      "min": null,
+      "max": null,
+      "p01": null,
+      "p99": null,
+      "median": null,
       "count": 0,
       "missing_count": 731
     },

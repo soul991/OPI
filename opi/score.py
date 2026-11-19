@@ -80,9 +80,9 @@ def check_feature_ranges(
         if val is not None and pd.notna(val) and str(val).strip() not in ("", "None", "nan"):
             try:
                 num_val = float(val)
-                if num_val > meta["max"] and feat != "issue_size_cr":
+                if meta.get("max") is not None and num_val > meta["max"] and feat != "issue_size_cr":
                     flags.append(f"{feat.upper()}_ABOVE_TRAIN_MAX")
-                elif num_val < meta["min"]:
+                elif meta.get("min") is not None and num_val < meta["min"]:
                     flags.append(f"{feat.upper()}_BELOW_TRAIN_MIN")
             except (ValueError, TypeError):
                 pass

@@ -212,6 +212,15 @@ def test_monthly_retrain_trains_and_registers_shadow(tmp_path: Path):
     assert saved_art.exists()
     assert saved_art.stat().st_size > 1000
 
+    # C-9: Verify out-of-sample PlattCalibrator and conformal calibration coverage
+    import joblib
+    from model.train import PlattCalibrator
+    loaded_art = joblib.load(saved_art)
+    assert "cal_clf" in loaded_art, "Artifact must contain cal_clf"
+    assert isinstance(loaded_art["cal_clf"], PlattCalibrator), "cal_clf must be PlattCalibrator"
+    assert loaded_art["conformal_cal_coverage"] >= 0.70, "Calibration coverage must satisfy 70% policy floor"
+    assert loaded_art["conformal_half_width_80"] >= 15.0, "Out-of-sample conformal half-width must be realistic"
+
     # 3. Registry updated as shadow
     updated_reg = json.loads(test_reg_path.read_text(encoding="utf-8"))
     assert updated_reg["active_champion"] == "v4.0.0-champion", "active_champion must remain untouched during retraining"

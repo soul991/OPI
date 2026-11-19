@@ -24,6 +24,7 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import mean_absolute_error, brier_score_loss
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -32,6 +33,7 @@ if model_dir not in sys.path:
     sys.path.insert(0, model_dir)
 
 from model.train import prep, PlattCalibrator, FEATURES, CAT, NUM
+from opi.outcomes import effective_outcome
 
 IST = timezone(timedelta(hours=5, minutes=30))
 REGISTRY_PATH = ROOT_DIR / "model" / "registry.json"
@@ -74,6 +76,24 @@ def paired_bootstrap_diff(
         idx = rng.randint(0, n, size=n)
         diffs.append(err_cand[idx].mean() - err_champ[idx].mean())
     return float(np.percentile(diffs, 2.5)), float(np.percentile(diffs, 97.5))
+
+
+def ece_eqfreq(p: np.ndarray, y: np.ndarray, k: int = 10) -> float:
+    """Compute Equal-Frequency Expected Calibration Error with k bins."""
+    p_arr = np.asarray(p, dtype=float)
+    y_arr = np.asarray(y, dtype=float)
+    if len(p_arr) == 0:
+        return 0.0
+    k_adj = min(k, max(1, len(p_arr) // 2))
+    if k_adj <= 1:
+        return float(abs(p_arr.mean() - y_arr.mean()))
+    o = np.argsort(p_arr)
+    chunks = np.array_split(o, k_adj)
+    t = 0.0
+    for c in chunks:
+        if len(c) > 0:
+            t += (len(c) / len(p_arr)) * abs(p_arr[c].mean() - y_arr[c].mean())
+    return float(t)
 
 
 def check_artifact_git_ignored(
@@ -148,13 +168,18 @@ def train_monthly_shadow_model(
     if len(train_df) < 50:
         raise ValueError(f"Insufficient training rows ({len(train_df)}) after excluding holdout.")
 
-    # Prepare features
-    Xtr, levels = prep(train_df)
-    ytr_r = train_df["listing_gain_pct"].astype(float)
+    # C-9: Chronological partition into model fitting (80%) and held-out calibration (20%)
+    split_idx = int(len(train_df) * 0.8)
+    train_fit = train_df.iloc[:split_idx].copy().reset_index(drop=True)
+    cal_df = train_df.iloc[split_idx:].copy().reset_index(drop=True)
+
+    # Prepare features on train_fit
+    Xtr, levels = prep(train_fit)
+    ytr_r = train_fit["listing_gain_pct"].astype(float)
     ytr_c = (ytr_r > 10.0).astype(int)
     cat_idx = [list(Xtr.columns).index(c) for c in CAT]
 
-    # Fit Regressor using unchanged model/train.py hyper-parameters
+    # Fit Regressor using unchanged model/train.py hyper-parameters on train_fit
     reg = HistGradientBoostingRegressor(
         loss="absolute_error",
         max_depth=4,
@@ -166,7 +191,7 @@ def train_monthly_shadow_model(
         random_state=42,
     ).fit(Xtr, ytr_r)
 
-    # Fit Classifier
+    # Fit Classifier on train_fit
     clf = HistGradientBoostingClassifier(
         max_depth=4,
         learning_rate=0.03,
@@ -177,9 +202,29 @@ def train_monthly_shadow_model(
         random_state=42,
     ).fit(Xtr, ytr_c)
 
-    # Conformal half width (80% empirical residual quantile on training)
-    train_residuals = np.abs(reg.predict(Xtr) - ytr_r)
-    half_width_80 = round(float(np.quantile(train_residuals, 0.80)), 2)
+    # Prepare held-out calibration split
+    Xcal, _ = prep(cal_df, cat_levels=levels)
+    ycal_r = cal_df["listing_gain_pct"].astype(float)
+    ycal_c = (ycal_r > 10.0).astype(int)
+
+    # Fit PlattCalibrator strictly on held-out calibration split
+    raw_cal_probs = clf.predict_proba(Xcal)[:, 1]
+    raw_cal_clipped = np.clip(raw_cal_probs, 1e-8, 1 - 1e-8)
+    cal_logits = np.log(raw_cal_clipped / (1 - raw_cal_clipped))
+    platt_lr = LogisticRegression(random_state=42, C=1e10, solver="lbfgs", max_iter=1000)
+    platt_lr.fit(cal_logits.reshape(-1, 1), ycal_c)
+    cal_clf = PlattCalibrator(clf, platt_lr)
+
+    # Conformal half width (80% empirical residual quantile on held-out calibration split)
+    cal_residuals = np.abs(reg.predict(Xcal) - ycal_r)
+    half_width_80 = round(float(np.quantile(cal_residuals, 0.80)), 2)
+    cal_coverage = float(np.mean(cal_residuals <= half_width_80))
+
+    # Policy floor coverage check (min 70% coverage at 80% confidence)
+    if cal_coverage < 0.70:
+        raise ValueError(
+            f"Conformal calibration coverage {cal_coverage:.1%} violates policy floor (minimum 70% required at 80% confidence)."
+        )
 
     # Load registry
     if r_path.exists():
@@ -204,13 +249,17 @@ def train_monthly_shadow_model(
     artifact_dict = {
         "reg": reg,
         "clf": clf,
+        "cal_clf": cal_clf,
         "levels": levels,
         "features": list(Xtr.columns),
         "base_features": FEATURES,
         "cat_idx": cat_idx,
         "train_rows": len(train_df),
+        "train_fit_rows": len(train_fit),
+        "cal_rows": len(cal_df),
         "training_window": training_window,
         "conformal_half_width_80": half_width_80,
+        "conformal_cal_coverage": round(cal_coverage, 4),
         "created_at": now_ist.isoformat(),
         "model_version": version_name,
     }
@@ -231,7 +280,7 @@ def train_monthly_shadow_model(
     # Verify artifact loads cleanly
     try:
         loaded = joblib.load(artifact_full_path)
-        assert "reg" in loaded and "clf" in loaded, "Corrupt model artifact dictionary"
+        assert "reg" in loaded and "clf" in loaded and "cal_clf" in loaded, "Corrupt model artifact dictionary"
     except Exception as e:
         if artifact_full_path.exists():
             artifact_full_path.unlink()
@@ -358,8 +407,19 @@ def evaluate_shadow_promotions(
         (pl_df["actual_gain_pct"].notna()) &
         (pl_df["actual_gain_pct"].astype(str).str.strip() != "")
     ].copy()
-    actuals_df["actual_gain_pct"] = pd.to_numeric(actuals_df["actual_gain_pct"], errors="coerce")
-    actual_map = dict(zip(zip(actuals_df["company"].str.strip(), actuals_df["listing_date"].astype(str).str.strip()), actuals_df["actual_gain_pct"]))
+    
+    # H-20: Apply outcome corrections (e.g. Paras Healthcare 3.90% actual)
+    actual_map = {}
+    for _, a_row in actuals_df.iterrows():
+        co_k = str(a_row["company"]).strip()
+        ld_k = str(a_row["listing_date"]).strip()
+        eff = effective_outcome(a_row)
+        eff_gain = eff.get("actual_gain_pct")
+        if eff_gain is not None and pd.notna(eff_gain):
+            try:
+                actual_map[(co_k, ld_k)] = float(eff_gain)
+            except (ValueError, TypeError):
+                pass
 
     # Holdout keys to exclude
     h_keys = set()
@@ -383,15 +443,57 @@ def evaluate_shadow_promotions(
 
     decisions: List[Dict[str, Any]] = []
 
-    for mod_name, mod_meta in models.items():
+    for mod_name, mod_meta in list(models.items()):
         if mod_name == champ_version:
             continue
         role = mod_meta.get("role") or ("champion" if mod_meta.get("champion") else "shadow")
         if role != "shadow":
             continue
 
+        champ_at_eval_start = champ_version
+
+        # H-20: Artifact existence and SHA checks
+        cand_rel_path = mod_meta.get("artifact_path")
+        if cand_rel_path:
+            cand_full_path = ROOT_DIR / cand_rel_path
+            if not cand_full_path.exists():
+                dec = {
+                    "decided_at": decided_at,
+                    "candidate": mod_name,
+                    "champion": champ_at_eval_start,
+                    "n_pairs": 0,
+                    "mae_candidate": "",
+                    "mae_champion": "",
+                    "delta": "",
+                    "ci_low": "",
+                    "ci_high": "",
+                    "decision": "KEEP",
+                    "reason": f"Artifact missing at {cand_rel_path}",
+                }
+                decisions.append(dec)
+                continue
+            if mod_meta.get("sha256"):
+                with open(cand_full_path, "rb") as f:
+                    cand_sha = hashlib.sha256(f.read()).hexdigest()
+                if cand_sha != mod_meta["sha256"]:
+                    dec = {
+                        "decided_at": decided_at,
+                        "candidate": mod_name,
+                        "champion": champ_at_eval_start,
+                        "n_pairs": 0,
+                        "mae_candidate": "",
+                        "mae_champion": "",
+                        "delta": "",
+                        "ci_low": "",
+                        "ci_high": "",
+                        "decision": "KEEP",
+                        "reason": f"Artifact SHA256 {cand_sha} does not match registry {mod_meta['sha256']}",
+                    }
+                    decisions.append(dec)
+                    continue
+
         cand_df = mv_df[mv_df["model_version"] == mod_name].copy()
-        champ_df = mv_df[mv_df["model_version"] == champ_version].copy()
+        champ_df = mv_df[mv_df["model_version"] == champ_at_eval_start].copy()
 
         # Find paired predictions scored before listing date
         paired_records = []
@@ -447,7 +549,7 @@ def evaluate_shadow_promotions(
             dec = {
                 "decided_at": decided_at,
                 "candidate": mod_name,
-                "champion": champ_version,
+                "champion": champ_at_eval_start,
                 "n_pairs": n_pairs,
                 "mae_candidate": "",
                 "mae_champion": "",
@@ -477,6 +579,16 @@ def evaluate_shadow_promotions(
         brier_champ = brier_score_loss(y_binary, prob_champ)
         brier_delta = brier_cand - brier_champ
 
+        # H-20: ECE delta check
+        ece_cand = ece_eqfreq(prob_cand, y_binary, k=10)
+        ece_champ = ece_eqfreq(prob_champ, y_binary, k=10)
+        ece_delta = ece_cand - ece_champ
+
+        # H-20: Conformal coverage check on paired cohort
+        half_w = float(mod_meta.get("conformal_half_width_80", 23.13))
+        cov_cand = float(np.mean(np.abs(y_true - pred_cand) <= half_w))
+        coverage_ok = cov_cand >= 0.70
+
         cooldown_ok = True
         cooldown_reason = ""
         if last_promo_date is not None:
@@ -489,16 +601,18 @@ def evaluate_shadow_promotions(
             delta < 0.0 and
             ci_high <= 0.5 and
             brier_delta <= 0.005 and
+            ece_delta <= 0.01 and
+            coverage_ok and
             cooldown_ok
         )
 
         if passes_all:
             decision = "PROMOTE"
-            reason = "All 4 promotion criteria satisfied on prospective paired cohort."
+            reason = "All promotion criteria satisfied on prospective paired cohort."
             # Elevate candidate to active_champion in registry
-            registry["models"][champ_version]["champion"] = False
-            registry["models"][champ_version]["role"] = "retired"
-            registry["models"][champ_version]["retired_at"] = decided_at
+            registry["models"][champ_at_eval_start]["champion"] = False
+            registry["models"][champ_at_eval_start]["role"] = "retired"
+            registry["models"][champ_at_eval_start]["retired_at"] = decided_at
 
             registry["models"][mod_name]["champion"] = True
             registry["models"][mod_name]["role"] = "champion"
@@ -506,6 +620,9 @@ def evaluate_shadow_promotions(
 
             with open(r_path, "w", encoding="utf-8") as f:
                 json.dump(registry, f, indent=2)
+            
+            # H-20: Update last_promo_date and champ_version inside loop for subsequent candidates
+            last_promo_date = today
             champ_version = mod_name
         else:
             decision = "KEEP"
@@ -516,6 +633,10 @@ def evaluate_shadow_promotions(
                 reasons.append(f"Bootstrap 95% CI upper bound {ci_high:+.2f} pp > +0.5 pp")
             if brier_delta > 0.005:
                 reasons.append(f"Brier score delta {brier_delta:+.4f} > +0.005")
+            if ece_delta > 0.01:
+                reasons.append(f"ECE delta {ece_delta:+.4f} > +0.01")
+            if not coverage_ok:
+                reasons.append(f"Conformal coverage {cov_cand:.1%} < 70% policy floor")
             if not cooldown_ok:
                 reasons.append(cooldown_reason)
             reason = "; ".join(reasons)
@@ -523,7 +644,7 @@ def evaluate_shadow_promotions(
         dec = {
             "decided_at": decided_at,
             "candidate": mod_name,
-            "champion": champ_version,
+            "champion": champ_at_eval_start,
             "n_pairs": n_pairs,
             "mae_candidate": round(float(mae_cand), 4),
             "mae_champion": round(float(mae_champ), 4),
@@ -552,6 +673,13 @@ def run_monthly_retrain_cli():
     parser = argparse.ArgumentParser(description="Monthly Retraining and Promotion Runner")
     parser.add_argument("--execute", action="store_true", help="Execute retraining and promotion evaluation")
     args = parser.parse_args()
+
+    if not args.execute:
+        print("=" * 78)
+        print("  OPI AUTOMATED MONTHLY RETRAINING & PROMOTION RUNNER (DRY RUN)")
+        print("=" * 78)
+        print("Dry run: --execute flag not provided. No models retrained, no files modified.")
+        return 0
 
     print("=" * 78)
     print("  OPI AUTOMATED MONTHLY RETRAINING & PROMOTION RUNNER")

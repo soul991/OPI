@@ -36,7 +36,8 @@ model_dir = str(ROOT_DIR / "model")
 if model_dir not in sys.path:
     sys.path.insert(0, model_dir)
 
-from opi.score import load_champion_model, prep_features_for_scoring
+from opi.score import load_champion_model
+from model.train import prep, PlattCalibrator, FEATURES, CAT, NUM
 
 
 def ece_eqfreq(p, y, k=10):
@@ -112,37 +113,56 @@ def run_challenger_comparison(data_path: Path, rolling: bool = True, report_path
             if len(test_df) == 0 or len(train_df) < 50:
                 continue
 
-            # Feature matrices for Challenger
-            X_tr, tr_levels = prep_features_for_scoring(train_df)
-            y_tr_gain = train_df["actual_gain"].values
-            y_tr_class = train_df["actual_class"].values
+            # H-21: Align Challenger architecture with champion (30 features, time-based split, out-of-sample calibration)
+            cal_split = int(len(train_df) * 0.8)
+            tr_sub = train_df.iloc[:cal_split].copy().reset_index(drop=True)
+            cal_sub = train_df.iloc[cal_split:].copy().reset_index(drop=True)
 
-            X_te, _ = prep_features_for_scoring(test_df, tr_levels)
+            X_tr, tr_levels = prep(tr_sub)
+            y_tr_gain = tr_sub["actual_gain"].values
+            y_tr_class = tr_sub["actual_class"].values
+            cat_idx = [list(X_tr.columns).index(c) for c in CAT]
+
+            chall_reg = HistGradientBoostingRegressor(
+                loss="absolute_error",
+                max_depth=4,
+                learning_rate=0.03,
+                max_iter=350,
+                min_samples_leaf=15,
+                l2_regularization=0.1,
+                categorical_features=cat_idx,
+                random_state=42,
+            ).fit(X_tr, y_tr_gain)
+
+            chall_clf = HistGradientBoostingClassifier(
+                max_depth=4,
+                learning_rate=0.03,
+                max_iter=300,
+                min_samples_leaf=15,
+                l2_regularization=0.5,
+                categorical_features=cat_idx,
+                random_state=42,
+            ).fit(X_tr, y_tr_class)
+
+            # Held-out calibration on cal_sub
+            X_cal, _ = prep(cal_sub, cat_levels=tr_levels)
+            y_cal_class = cal_sub["actual_class"].values
+            raw_cal_probs = chall_clf.predict_proba(X_cal)[:, 1]
+            raw_cal_clipped = np.clip(raw_cal_probs, 1e-8, 1 - 1e-8)
+            cal_logits = np.log(raw_cal_clipped / (1 - raw_cal_clipped))
+            cal_log = LogisticRegression(random_state=42, C=1e10, solver="lbfgs", max_iter=1000)
+            cal_log.fit(cal_logits.reshape(-1, 1), y_cal_class)
+            cal_chall_clf = PlattCalibrator(chall_clf, cal_log)
+
+            # Challenger predictions on test_df
+            X_te, _ = prep(test_df, cat_levels=tr_levels)
             y_te_gain = test_df["actual_gain"].values
             y_te_class = test_df["actual_class"].values
-
-            # Filter columns with at least 2 distinct non-null values for HistGradientBoosting binning
-            valid_cols = [c for c in X_tr.columns if X_tr[c].dropna().nunique() >= 2]
-            X_tr_f = X_tr[valid_cols]
-            X_te_f = X_te[valid_cols]
-
-            # Train Challenger regressor + classifier on train_df
-            chall_reg = HistGradientBoostingRegressor(max_iter=200, min_samples_leaf=20, random_state=42)
-            chall_reg.fit(X_tr_f, y_tr_gain)
-
-            chall_clf = HistGradientBoostingClassifier(max_iter=100, min_samples_leaf=20, random_state=42)
-            chall_clf.fit(X_tr_f, y_tr_class)
-
-            raw_tr_probs = chall_clf.predict_proba(X_tr_f)[:, 1]
-            cal_log = LogisticRegression()
-            cal_log.fit(raw_tr_probs.reshape(-1, 1), y_tr_class)
-
-            pred_chall_gain = chall_reg.predict(X_te_f)
-            raw_te_probs = chall_clf.predict_proba(X_te_f)[:, 1]
-            pred_chall_prob = cal_log.predict_proba(raw_te_probs.reshape(-1, 1))[:, 1]
+            pred_chall_gain = chall_reg.predict(X_te)
+            pred_chall_prob = cal_chall_clf.predict_proba(X_te)[:, 1]
 
             # Champion predictions on test_df
-            X_te_champ, _ = prep_features_for_scoring(test_df, champ_levels)
+            X_te_champ, _ = prep(test_df, cat_levels=champ_levels)
             pred_champ_g = champ_reg.predict(X_te_champ)
             champ_probs = champ_clf.predict_proba(X_te_champ)
             pred_champ_p = champ_probs[:, 1] if len(champ_probs[0]) > 1 else champ_probs[:, 0]
@@ -164,34 +184,60 @@ def run_challenger_comparison(data_path: Path, rolling: bool = True, report_path
 
     else:
         split_idx = int(len(df) * 0.8)
-        df_train = df.iloc[:split_idx].copy()
-        df_test = df.iloc[split_idx:].copy()
+        df_train = df.iloc[:split_idx].copy().reset_index(drop=True)
+        df_test = df.iloc[split_idx:].copy().reset_index(drop=True)
         print(f"Static Split Train/Test : {len(df_train)} / {len(df_test)} rows")
 
-        X_train, levels = prep_features_for_scoring(df_train)
-        y_train_gain = df_train["actual_gain"].values
-        y_train_class = df_train["actual_class"].values
+        # H-21: Chronological out-of-sample calibration split on df_train
+        cal_split = int(len(df_train) * 0.8)
+        tr_sub = df_train.iloc[:cal_split].copy().reset_index(drop=True)
+        cal_sub = df_train.iloc[cal_split:].copy().reset_index(drop=True)
 
-        X_test, _ = prep_features_for_scoring(df_test, levels)
+        X_train, levels = prep(tr_sub)
+        y_train_gain = tr_sub["actual_gain"].values
+        y_train_class = tr_sub["actual_class"].values
+        cat_idx = [list(X_train.columns).index(c) for c in CAT]
+
+        reg_challenger = HistGradientBoostingRegressor(
+            loss="absolute_error",
+            max_depth=4,
+            learning_rate=0.03,
+            max_iter=350,
+            min_samples_leaf=15,
+            l2_regularization=0.1,
+            categorical_features=cat_idx,
+            random_state=42,
+        ).fit(X_train, y_train_gain)
+
+        base_clf = HistGradientBoostingClassifier(
+            max_depth=4,
+            learning_rate=0.03,
+            max_iter=300,
+            min_samples_leaf=15,
+            l2_regularization=0.5,
+            categorical_features=cat_idx,
+            random_state=42,
+        ).fit(X_train, y_train_class)
+
+        X_cal, _ = prep(cal_sub, cat_levels=levels)
+        y_cal_class = cal_sub["actual_class"].values
+        raw_cal_probs = base_clf.predict_proba(X_cal)[:, 1]
+        raw_cal_clipped = np.clip(raw_cal_probs, 1e-8, 1 - 1e-8)
+        cal_logits = np.log(raw_cal_clipped / (1 - raw_cal_clipped))
+        cal_log = LogisticRegression(random_state=42, C=1e10, solver="lbfgs", max_iter=1000)
+        cal_log.fit(cal_logits.reshape(-1, 1), y_cal_class)
+        cal_chall_clf = PlattCalibrator(base_clf, cal_log)
+
+        X_test, _ = prep(df_test, cat_levels=levels)
         y_test_gain = df_test["actual_gain"].values
         y_test_class = df_test["actual_class"].values
 
-        reg_challenger = HistGradientBoostingRegressor(max_iter=200, min_samples_leaf=20, random_state=42)
-        reg_challenger.fit(X_train, y_train_gain)
-
-        base_clf = HistGradientBoostingClassifier(max_iter=100, min_samples_leaf=20, random_state=42)
-        base_clf.fit(X_train, y_train_class)
-        raw_train_probs = base_clf.predict_proba(X_train)[:, 1]
-        cal_log = LogisticRegression()
-        cal_log.fit(raw_train_probs.reshape(-1, 1), y_train_class)
-
         pred_challenger_gain = reg_challenger.predict(X_test)
-        raw_test_probs = base_clf.predict_proba(X_test)[:, 1]
-        pred_challenger_prob = cal_log.predict_proba(raw_test_probs.reshape(-1, 1))[:, 1]
+        pred_challenger_prob = cal_chall_clf.predict_proba(X_test)[:, 1]
 
         champ_reg = champ_art["reg"]
         champ_clf = champ_art.get("cal_clf") or champ_art.get("clf")
-        X_test_champ, _ = prep_features_for_scoring(df_test, champ_art.get("levels"))
+        X_test_champ, _ = prep(df_test, cat_levels=champ_art.get("levels"))
         pred_champ_gain = champ_reg.predict(X_test_champ)
         champ_probs = champ_clf.predict_proba(X_test_champ)
         pred_champ_prob = champ_probs[:, 1] if len(champ_probs[0]) > 1 else champ_probs[:, 0]

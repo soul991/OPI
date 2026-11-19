@@ -8,15 +8,17 @@
     "v4.0.0-champion": {
       "model_version": "v4.0.0-champion",
       "artifact_path": "model/ipo_model_phase4.joblib",
-      "training_window": "2010-01-01 to 2021-12-31",
+      "training_window": "2010-01-04 to 2025-05-28",
       "created_at": "2026-10-15T00:00:00Z",
       "champion": true,
+      "role": "champion",
       "sha256": "335dd32d3ab3127de378316d64690b1a9bd6c2e8377859671916b1347e9b9069",
       "calibrated_probability_range": {
         "min": 0.091,
         "max": 0.882
       },
       "features": [
+        "issue_price",
         "issue_size_cr",
         "fresh_issue_pct",
         "ofs_pct",
@@ -25,11 +27,16 @@
         "sub_nii",
         "sub_retail",
         "sub_total",
+        "pe_ratio",
+        "peer_median_pe",
+        "debt_equity",
+        "gmp_pct",
         "nifty_30d_return",
         "india_vix",
         "recent_ipo_avg_gain",
         "sector",
         "exchange",
+        "pe_vs_peer",
         "sub_retail_vs_qib",
         "sub_hni_vs_retail",
         "log_issue_size",
@@ -39,7 +46,6 @@
         "log_sub_nii",
         "log_sub_retail",
         "qib_demand_share",
-        "gmp_pct",
         "gmp_vs_recent_avg",
         "gmp_x_sub"
       ],
