@@ -364,21 +364,26 @@ def check_unlogged_closing_ipos(
 
         if days_to_listing < 0:
             # Already listed without forward scoring -> MISSED_FORWARD
-            record_missed_forward(
+            newly_recorded = record_missed_forward(
                 company=comp,
                 close_date=raw_cd or "N/A",
                 listing_date=raw_ld,
                 reason=f"Listed on {raw_ld} without forward prediction recorded",
                 missed_path=target_missed,
             )
-            urgent_issues.append({
-                "company": comp,
-                "close_date": raw_cd,
-                "listing_date": raw_ld,
-                "days_to_listing": days_to_listing,
-                "type": "MISSED_FORWARD",
-                "message": f"{comp} listed on {raw_ld} ({abs(days_to_listing)} days ago) without forward prediction; recorded as MISSED_FORWARD.",
-            })
+            if newly_recorded:
+                urgent_issues.append({
+                    "company": comp,
+                    "close_date": raw_cd,
+                    "listing_date": raw_ld,
+                    "days_to_listing": days_to_listing,
+                    "type": "MISSED_FORWARD",
+                    "message": f"{comp} listed on {raw_ld} ({abs(days_to_listing)} days ago) without forward prediction; recorded as MISSED_FORWARD.",
+                })
+            else:
+                warnings.append(
+                    f"[WARN] {comp} listed on {raw_ld} ({abs(days_to_listing)} days ago) without forward prediction; already recorded as MISSED_FORWARD."
+                )
         elif days_to_listing <= threshold_days:
             # Urgent: listing within threshold_days and no forward row
             urgent_issues.append({
@@ -610,7 +615,12 @@ def run_overdue_and_coverage_check(
         print(f"  [D-109 NOTICE] {len(overdue_d)} outcome(s) pending review (3-7 days overdue); dashboard banner active, workflow continues.")
 
     # Check unlogged closing IPO coverage
-    ok_e, msg_e, urgent_e = check_unlogged_closing_ipos(candidates=candidates, log_path=log_path, missed_path=missed_path)
+    ok_e, msg_e, urgent_e = check_unlogged_closing_ipos(
+        candidates=candidates,
+        log_path=log_path,
+        missed_path=missed_path,
+        current_date=current_date,
+    )
     print(f"Check [Unlogged Closing IPO Coverage]: {'PASS' if ok_e else 'FAIL'}")
     print(f"  {msg_e}\n")
     if not ok_e:

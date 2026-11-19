@@ -574,3 +574,99 @@ def test_run_watchdog_respects_d109_day8_threshold(tmp_path):
         assert res_8d == 1, "run_watchdog must FAIL on 8+ days overdue outcomes per D-109"
 
 
+def test_already_recorded_missed_forward_does_not_fail_watchdog(tmp_path):
+    """D-124: If an unlogged listed IPO is already in missed_forward.csv, it must warn, not fail."""
+    from scripts.watchdog import check_unlogged_closing_ipos
+    log_csv = tmp_path / "synthetic_log.csv"
+    log_csv.write_text("company,listing_date,status\n", encoding="utf-8")
+    missed_csv = tmp_path / "missed.csv"
+    today = dt.date(2026, 11, 2)
+
+    cands = [
+        {
+            "company": "Past Listed Co",
+            "close_date": "2026-10-25",
+            "listing_date": "2026-10-28",
+            "status": "LISTED",
+        }
+    ]
+
+    # Run 1: First time discovered -> recorded as MISSED_FORWARD, triggers urgent alert
+    ok1, msg1, urgent1 = check_unlogged_closing_ipos(
+        candidates=cands, log_path=log_csv, missed_path=missed_csv, current_date=today
+    )
+    assert ok1 is False
+    assert len(urgent1) == 1
+    assert urgent1[0]["type"] == "MISSED_FORWARD"
+
+    # Run 2: Next run / next day -> already recorded in missed_forward.csv, must NOT fail
+    ok2, msg2, urgent2 = check_unlogged_closing_ipos(
+        candidates=cands, log_path=log_csv, missed_path=missed_csv, current_date=today
+    )
+    assert ok2 is True
+    assert len(urgent2) == 0
+    assert "[WARN]" in msg2
+    assert "already recorded as MISSED_FORWARD" in msg2
+
+
+def test_run_overdue_and_coverage_check_passes_current_date(tmp_path):
+    """D-124: run_overdue_and_coverage_check passes current_date to check_unlogged_closing_ipos."""
+    from scripts.watchdog import run_overdue_and_coverage_check
+
+    log_file = tmp_path / "pred_log.csv"
+    log_file.write_text("company,listing_date,status,actual_gain_pct\n", encoding="utf-8")
+    missed_file = tmp_path / "missed.csv"
+    eval_date = dt.date(2026, 11, 10)
+
+    # Candidate listed on 2026-11-09 (1 day before eval_date, but days in past relative to today)
+    # If current_date is properly passed, days_to_listing is -1 -> newly recorded as MISSED_FORWARD and fails
+    cands = [
+        {
+            "company": "Relative Date IPO",
+            "close_date": "2026-11-05",
+            "listing_date": "2026-11-09",
+            "status": "LISTED",
+        }
+    ]
+
+    ret = run_overdue_and_coverage_check(
+        log_path=log_file,
+        candidates=cands,
+        missed_path=missed_file,
+        current_date=eval_date,
+    )
+    assert ret == 1
+    assert missed_file.exists()
+
+
+def test_record_schedule_lag_before_6am():
+    """D-123: compute_schedule_lag handles runs started before 06:00 UTC without pd.Timedelta error."""
+    from scripts.record_schedule_lag import compute_schedule_lag
+
+    fake_runs = [
+        {
+            "databaseId": 12345678,
+            "createdAt": "2026-11-19T05:25:00Z",
+            "startedAt": "2026-11-19T05:30:00Z",
+            "status": "completed",
+            "conclusion": "success",
+        }
+    ]
+
+    records = compute_schedule_lag(runs=fake_runs)
+    assert len(records) == 1
+    # Intended should be previous day 14:00 UTC
+    assert records[0]["intended_cron_utc"] == "2026-11-18 14:00 UTC"
+    assert records[0]["started_at_utc"] == "2026-11-19 05:30:00 UTC"
+    assert records[0]["lag_hours"] == 15.5
+
+
+def test_record_schedule_lag_empty_runs():
+    """D-123: generate_markdown handles empty runs without ZeroDivisionError."""
+    from scripts.record_schedule_lag import generate_markdown
+
+    md = generate_markdown([])
+    assert "No scheduled runs found" in md
+
+
+

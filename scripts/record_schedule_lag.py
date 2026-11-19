@@ -1,30 +1,32 @@
 #!/usr/bin/env python3
 """D-051: Record GitHub Actions schedule lag for the last 10 scheduled runs."""
 
+import argparse
 import json
 import subprocess
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def compute_schedule_lag():
-    cmd = [
-        "gh",
-        "run",
-        "list",
-        "--workflow",
-        "daily.yml",
-        "--event",
-        "schedule",
-        "--json",
-        "databaseId,createdAt,startedAt,status,conclusion",
-        "--limit",
-        "10",
-    ]
-    res = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=True)
-    runs = json.loads(res.stdout)
+def compute_schedule_lag(runs=None):
+    if runs is None:
+        cmd = [
+            "gh",
+            "run",
+            "list",
+            "--workflow",
+            "daily.yml",
+            "--event",
+            "schedule",
+            "--json",
+            "databaseId,createdAt,startedAt,status,conclusion",
+            "--limit",
+            "10",
+        ]
+        res = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=True)
+        runs = json.loads(res.stdout)
 
     records = []
     for r in runs:
@@ -60,7 +62,7 @@ def compute_schedule_lag():
                 0,
                 0,
                 tzinfo=timezone.utc,
-            ) - pd.Timedelta(days=1)
+            ) - timedelta(days=1)
 
         lag_seconds = (dt_started - intended).total_seconds()
         lag_hours = lag_seconds / 3600.0
@@ -102,6 +104,20 @@ def generate_markdown(records):
         ),
         "|---|:---:|:---:|:---:|:---:|:---:|",
     ]
+
+    if not records:
+        lines.append("| None | N/A | N/A | N/A | N/A | N/A |")
+        lines.extend(
+            [
+                "",
+                "---",
+                "",
+                "## 2. Statistical Findings & Freshness SLA",
+                "",
+                "- **No scheduled runs found** to compute lag metrics.",
+            ]
+        )
+        return "\n".join(lines)
 
     for r in records:
         status_badge = (
@@ -153,8 +169,17 @@ def generate_markdown(records):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Record GitHub Actions schedule lag")
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=ROOT / "docs" / "actions_schedule_lag.md",
+        help="Output markdown file path (defaults to docs/actions_schedule_lag.md)",
+    )
+    args = parser.parse_args()
+
     recs = compute_schedule_lag()
     md = generate_markdown(recs)
-    out_file = ROOT / "phases/Phase 12/actions_schedule_lag.md"
-    out_file.write_text(md, encoding="utf-8")
-    print(f"Successfully generated {out_file}")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(md, encoding="utf-8")
+    print(f"Successfully generated {args.output}")
