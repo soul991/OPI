@@ -190,20 +190,26 @@ def run_listing_stage(
 
         success = send_telegram(message_text, dry_run=dry_run)
         if success:
-            record_alert_sent(
-                company=comp,
-                close_date=close_date,
-                listing_date=listing_date,
-                alert_type="listing",
-                stage="listing",
-                text=message_text,
-                run_id=run_id,
-                csv_path=alerts_csv,
-            )
-            sent_listing_alerts.append(
-                {"company": comp, "listing_date": listing_date, "actual_gain_pct": actual_gain}
-            )
-            logger.info(f"Listing alert delivered for {comp}.")
+            if not dry_run:
+                record_alert_sent(
+                    company=comp,
+                    close_date=close_date,
+                    listing_date=listing_date,
+                    alert_type="listing",
+                    stage="listing",
+                    text=message_text,
+                    run_id=run_id,
+                    csv_path=alerts_csv,
+                )
+                sent_listing_alerts.append(
+                    {"company": comp, "listing_date": listing_date, "actual_gain_pct": actual_gain}
+                )
+                logger.info(f"Listing alert delivered for {comp}.")
+            else:
+                sent_listing_alerts.append(
+                    {"company": comp, "listing_date": listing_date, "actual_gain_pct": actual_gain, "status": "DRY_RUN"}
+                )
+                logger.info(f"[DRY RUN] Listing alert simulated for {comp}.")
         else:
             logger.error(f"Failed to deliver listing alert for {comp}.")
 

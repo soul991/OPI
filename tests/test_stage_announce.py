@@ -114,3 +114,23 @@ def test_announce_with_fixture(mock_send, tmp_path):
         # Any sent candidate must have an announce record
         for item in sent:
             assert already_sent(item["company"], item["close_date"], "announce", csv_path=alerts_csv)
+
+
+def test_announce_dry_run_does_not_write_state(tmp_path):
+    alerts_csv = tmp_path / "alerts.csv"
+
+    candidates = [
+        {
+            "company": "DryRun Announce Corp",
+            "open_date": "2026-12-01",
+            "close_date": "2026-12-03",
+            "listing_date": "2026-12-10",
+            "status": "UPCOMING",
+            "type": "Mainboard",
+        }
+    ]
+
+    sent = run_announce_stage(candidates=candidates, alerts_csv=alerts_csv, dry_run=True)
+    assert len(sent) == 1
+    assert sent[0]["status"] == "DRY_RUN"
+    assert not already_sent("DryRun Announce Corp", "2026-12-03", "announce", csv_path=alerts_csv)

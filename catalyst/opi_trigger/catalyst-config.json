@@ -1,6 +1,10 @@
 {
-  "name": "opi_trigger",
-  "type": "cron",
-  "stack": "python",
-  "memory": 256
+  "deployment": {
+    "name": "opi_trigger",
+    "type": "cron",
+    "stack": "python3.10"
+  },
+  "execution": {
+    "main": "main.py"
+  }
 }

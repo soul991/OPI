@@ -116,12 +116,13 @@ def test_preview_stage_logs_to_preview_log_only(mock_send, tmp_path):
     ]
 
     # Run preview for today == 2026-11-20
-    sent = run_preview_stage(
-        candidates=candidates,
-        alerts_csv=alerts_csv,
-        preview_csv=preview_csv,
-        as_of_date="2026-11-20",
-    )
+    with patch("scripts.score_ipo.get_market_data", return_value=(2.0, 14.0, 10.0)):
+        sent = run_preview_stage(
+            candidates=candidates,
+            alerts_csv=alerts_csv,
+            preview_csv=preview_csv,
+            as_of_date="2026-11-20",
+        )
     assert len(sent) == 1
     assert sent[0]["company"] == "Gamma Technologies Limited"
     assert sent[0]["suggestion"] == "APPLY"
@@ -161,3 +162,119 @@ def test_preview_vs_forward_smoke():
     )
     assert res.returncode == 0
     assert "OPI PREVIEW vs FORWARD ESTIMATE ACCURACY" in res.stdout
+
+
+def test_preview_stage_dry_run_does_not_write_state(tmp_path):
+    alerts_csv = tmp_path / "alerts.csv"
+    preview_csv = tmp_path / "preview_log.csv"
+
+    candidates = [
+        {
+            "company": "DryRun Preview Corp",
+            "open_date": "2026-11-18",
+            "close_date": "2026-11-20",
+            "listing_date": "2026-11-27",
+            "status": "BIDDING_OPEN",
+            "type": "Mainboard",
+            "issue_price": "250",
+            "lot_size": "60",
+            "sub_total": 5.0,
+            "gmp_pct": 18.0,
+        }
+    ]
+
+    with patch("scripts.score_ipo.get_market_data", return_value=(2.0, 14.0, 10.0)):
+        sent = run_preview_stage(
+            candidates=candidates,
+            alerts_csv=alerts_csv,
+            preview_csv=preview_csv,
+            as_of_date="2026-11-20",
+            dry_run=True,
+        )
+    assert len(sent) == 1
+    assert sent[0]["status"] == "DRY_RUN"
+    assert not preview_csv.exists(), "preview_log.csv must NOT be written when dry_run=True"
+    assert not already_sent("DryRun Preview Corp", "2026-11-20", "preview", csv_path=alerts_csv)
+
+
+def test_preview_stage_tbd_gmp_and_missing_inputs_regime_c(tmp_path):
+    alerts_csv = tmp_path / "alerts.csv"
+    preview_csv = tmp_path / "preview_log.csv"
+
+    candidates = [
+        {
+            "company": "Missing Inputs Limited",
+            "open_date": "2026-11-18",
+            "close_date": "2026-11-20",
+            "listing_date": "2026-11-27",
+            "status": "BIDDING_OPEN",
+            "type": "Mainboard",
+            "issue_price": "TBD",
+            "lot_size": "",
+            "sub_total": None,
+            "gmp_pct": "TBD",
+        }
+    ]
+
+    with patch("opi.stage_preview.send_telegram", return_value=True) as mock_send:
+        sent = run_preview_stage(
+            candidates=candidates,
+            alerts_csv=alerts_csv,
+            preview_csv=preview_csv,
+            as_of_date="2026-11-20",
+            dry_run=False,
+        )
+        assert len(sent) == 1
+        assert sent[0]["company"] == "Missing Inputs Limited"
+        assert sent[0]["suggestion"] == "NO SUGGESTION"
+
+        # Check preview log recorded NO SUGGESTION and no dummy values
+        assert preview_csv.exists()
+        df = pd.read_csv(preview_csv)
+        assert len(df) == 1
+        assert df.iloc[0]["suggestion"] == "NO SUGGESTION"
+        # issue_price was TBD, not replaced with 100
+        assert str(df.iloc[0]["issue_price"]) == "TBD"
+
+
+def test_get_n_listed_dynamic(tmp_path):
+    from opi.stage_preview import get_n_listed
+
+    dummy_log = tmp_path / "prediction_log.csv"
+    df = pd.DataFrame(
+        [
+            {"status": "FORWARD", "actual_gain_pct": "12.5"},
+            {"status": "FORWARD", "actual_gain_pct": "0.0"},
+            {"status": "FORWARD", "actual_gain_pct": "-5.2"},
+            {"status": "FORWARD", "actual_gain_pct": ""},
+            {"status": "FORWARD", "actual_gain_pct": "NaN"},
+            {"status": "UPCOMING", "actual_gain_pct": "10.0"},
+        ]
+    )
+    df.to_csv(dummy_log, index=False)
+    n = get_n_listed(dummy_log)
+    assert n == 3
+
+    msg = format_preview_message(
+        company="Dynamic Test",
+        close_date="2026-11-20",
+        listing_date="2026-11-25",
+        issue_price="100",
+        lot_size="50",
+        sub_qib=1.0,
+        sub_nii=1.0,
+        sub_retail=1.0,
+        sub_total=1.0,
+        sub_as_of="11:45 IST",
+        gmp_pct=10.0,
+        gmp_source="Source",
+        gmp_as_of="2026-11-20 11:30 IST",
+        pred_gain=10.0,
+        prob_gt10=0.6,
+        pi_lower=0.0,
+        pi_upper=20.0,
+        suggestion="APPLY",
+        suggestion_basis="Test",
+        n_listed=n,
+    )
+    assert "n listed = 3 of 30" in msg

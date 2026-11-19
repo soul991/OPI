@@ -167,7 +167,27 @@ def test_handler_with_cron_details_mock():
         res = handler(cron_mock, context_mock)
         assert res["success"] is True
         assert res["stage"] == "preview"
-        context_mock.closeWithSuccess.assert_called_once()
+        context_mock.close_with_success.assert_called_once()
+
+
+def test_handler_with_cron_details_mock_failure():
+    class MockCronDetails:
+        def get_cron_param(self, k):
+            return "preview" if k == "stage" else "true"
+
+    cron_mock = MockCronDetails()
+    context_mock = MagicMock()
+    fail_resp = urllib.error.HTTPError(
+        url="http://mock", code=500, msg="Server Error", hdrs={}, fp=MagicMock(read=lambda: b"Server error")
+    )
+
+    with patch("urllib.request.urlopen", side_effect=[fail_resp, fail_resp, fail_resp]), \
+         patch("time.sleep"), \
+         patch("catalyst.opi_trigger.main.send_telegram_fallback"), \
+         patch.dict(os.environ, {"GITHUB_DISPATCH_TOKEN": "dummy_token"}, clear=True):
+        res = handler(cron_mock, context_mock)
+        assert res["success"] is False
+        context_mock.close_with_failure.assert_called_once()
 
 
 def test_handler_with_basicio_mock():

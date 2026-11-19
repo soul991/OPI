@@ -52,7 +52,9 @@ def ensure_alerts_file(csv_path: Optional[Path] = None) -> Path:
 
 def load_sent_keys(csv_path: Optional[Path] = None) -> Set[Tuple[str, str, str]]:
     """Return set of normalized (company_slug/name, close_date, alert_type) tuples."""
-    target_path = ensure_alerts_file(csv_path)
+    target_path = Path(csv_path) if csv_path else DEFAULT_ALERTS_CSV
+    if not target_path.exists():
+        return set()
     try:
         df = pd.read_csv(target_path, dtype=str).fillna("")
         keys = set()

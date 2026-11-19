@@ -129,3 +129,43 @@ def test_listing_alert_pending_outcome_suppressed(mock_send, tmp_path):
     assert len(sent) == 0
     assert mock_send.call_count == 0
     assert not already_sent("Pending Listing Limited", "2026-11-12", "listing", csv_path=alerts_csv)
+
+
+def test_listing_dry_run_does_not_write_state(tmp_path):
+    alerts_csv = tmp_path / "alerts.csv"
+    pred_csv = tmp_path / "prediction_log.csv"
+    prev_csv = tmp_path / "preview_log.csv"
+
+    features_json = json.dumps({"issue_price": 200.0, "lot_size": 75, "gmp_pct": 15.0})
+
+    df = pd.DataFrame(
+        [
+            {
+                "scored_at": "2026-11-15 19:30:00",
+                "company": "DryRun Listing Limited",
+                "open_date": "2026-11-10",
+                "close_date": "2026-11-12",
+                "listing_date": "2026-11-18",
+                "features_snapshot_json": features_json,
+                "pred_gain_pct": 12.0,
+                "pred_prob_gt10": 0.65,
+                "gmp_pct_at_scoring": 15.0,
+                "actual_gain_pct": 18.0,
+                "status": "FORWARD",
+                "notes": "Verified",
+                "model_version": "v4.0.0-champion",
+            }
+        ]
+    )
+    df.to_csv(pred_csv, index=False)
+
+    sent = run_listing_stage(
+        today_ist="2026-11-18",
+        alerts_csv=alerts_csv,
+        prediction_log_path=pred_csv,
+        preview_log_path=prev_csv,
+        dry_run=True,
+    )
+    assert len(sent) == 1
+    assert sent[0]["status"] == "DRY_RUN"
+    assert not already_sent("DryRun Listing Limited", "2026-11-12", "listing", csv_path=alerts_csv)

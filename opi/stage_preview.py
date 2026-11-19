@@ -88,6 +88,19 @@ def compute_suggestion(
     return "NO SUGGESTION", "Insufficient data to compute recommendation"
 
 
+def get_n_listed(log_path: Optional[Path] = None) -> int:
+    """Compute count of completed forward predictions (n_listed) dynamically from prediction_log.csv."""
+    target_log = Path(log_path) if log_path else ROOT_DIR / "predictions" / "prediction_log.csv"
+    if not target_log.exists():
+        return 0
+    try:
+        df = pd.read_csv(target_log, dtype=str, keep_default_na=False)
+        fwd = df[df["status"] == "FORWARD"]
+        return int(pd.to_numeric(fwd["actual_gain_pct"], errors="coerce").notna().sum())
+    except Exception:
+        return 0
+
+
 def format_preview_message(
     company: str,
     close_date: str,
@@ -108,9 +121,11 @@ def format_preview_message(
     pi_upper: Optional[float],
     suggestion: str,
     suggestion_basis: str,
-    n_listed: int = 13,
+    n_listed: Optional[int] = None,
 ) -> str:
     """Format standardized Telegram Preview alert matching preregistration."""
+    if n_listed is None:
+        n_listed = get_n_listed()
     # Min bid amount
     min_bid = "TBD"
     try:
@@ -202,7 +217,7 @@ def run_preview_stage(
     5. Deliver alert and record in alerts_sent.csv.
     """
     today_str = as_of_date or get_today_ist()
-    target_preview_csv = ensure_preview_log_file(preview_csv)
+    target_preview_csv = Path(preview_csv) if preview_csv else DEFAULT_PREVIEW_CSV
 
     if candidates is None:
         raw_candidates = discover_ipos(as_of_date=today_str)
@@ -240,56 +255,128 @@ def run_preview_stage(
             logger.warning(f"Unexpected prediction mode '{mode}' for preview candidate {company}: {reasons}")
 
         # Extract features
-        issue_price = cand.get("issue_price") or "TBD"
-        lot_size = cand.get("lot_size") or "TBD"
-        sub_qib = cand.get("sub_qib")
-        sub_nii = cand.get("sub_nii")
-        sub_retail = cand.get("sub_retail")
-        sub_total = cand.get("sub_total")
-        sub_as_of = cand.get("sub_as_of") or datetime.now(IST).strftime("%H:%M IST")
+        overview_url = cand.get("overview_url")
+        sub_url = cand.get("sub_url")
+        gmp_url = cand.get("gmp_url")
+        if not gmp_url and overview_url:
+            try:
+                from opi.gmp import discover_gmp_url
+                gmp_url = discover_gmp_url(company, allow_network=True)
+            except Exception:
+                pass
 
-        gmp_pct = cand.get("gmp_pct")
-        gmp_source = cand.get("gmp_source") or cand.get("source_url") or "Market"
-        gmp_as_of = cand.get("gmp_as_of") or datetime.now(IST).strftime("%Y-%m-%d %H:%M IST")
+        parsed = {}
+        if overview_url and sub_url:
+            try:
+                from opi.ingest import ingest_ipo_data
+                parsed = ingest_ipo_data(
+                    company=company,
+                    overview_url=overview_url,
+                    sub_url=sub_url,
+                    gmp_url=gmp_url,
+                )
+            except Exception as ing_err:
+                logger.warning(f"Live ingestion failed for {company}: {ing_err}")
 
-        # Execute model scoring if subscription is present
+        # Extract features (prefer parsed live data, fallback to cand values)
+        issue_price = cand.get("issue_price") or parsed.get("issue_price") or "TBD"
+        lot_size = cand.get("lot_size") or parsed.get("lot_size") or "TBD"
+        sub_qib = cand.get("sub_qib") if cand.get("sub_qib") is not None else parsed.get("sub_qib")
+        sub_nii = cand.get("sub_nii") if cand.get("sub_nii") is not None else parsed.get("sub_nii")
+        sub_retail = cand.get("sub_retail") if cand.get("sub_retail") is not None else parsed.get("sub_retail")
+        sub_total = cand.get("sub_total") if cand.get("sub_total") is not None else parsed.get("sub_total")
+        sub_as_of = cand.get("sub_as_of") or parsed.get("sub_as_of") or datetime.now(IST).strftime("%H:%M IST")
+
+        raw_gmp = cand.get("gmp_pct") if cand.get("gmp_pct") is not None else parsed.get("gmp_pct")
+        gmp_source = cand.get("gmp_source") or parsed.get("gmp_source") or cand.get("source_url") or "Market"
+        gmp_as_of = cand.get("gmp_as_of") or parsed.get("gmp_as_of") or datetime.now(IST).strftime("%Y-%m-%d %H:%M IST")
+
+        # Safely parse gmp_pct (empty or 'TBD' must not raise ValueError)
+        gmp_pct = None
+        if raw_gmp is not None and not pd.isna(raw_gmp):
+            raw_gmp_clean = str(raw_gmp).strip().rstrip("%").replace("+", "")
+            if raw_gmp_clean and raw_gmp_clean.upper() not in ("TBD", "NONE", "UNKNOWN", "N/A", "—", "-"):
+                try:
+                    gmp_pct = float(raw_gmp_clean)
+                except (ValueError, TypeError):
+                    gmp_pct = None
+
+        # Execute model scoring strictly if required inputs are present
         pred_gain = None
         prob_gt10 = None
         pi_lower = None
         pi_upper = None
         features_json = "{}"
 
-        # If we have numeric features, score with champion model
-        try:
-            score_df = pd.DataFrame(
-                [
-                    {
-                        "company": company,
-                        "issue_price": float(issue_price) if str(issue_price).replace(".", "").isdigit() else 100.0,
-                        "lot_size": float(lot_size) if str(lot_size).isdigit() else 50.0,
-                        "sub_qib": float(sub_qib) if sub_qib is not None else 1.0,
-                        "sub_nii": float(sub_nii) if sub_nii is not None else 1.0,
-                        "sub_retail": float(sub_retail) if sub_retail is not None else 1.0,
-                        "sub_total": float(sub_total) if sub_total is not None else 1.0,
-                        "gmp_pct": float(gmp_pct) if gmp_pct is not None else None,
-                    }
-                ]
-            )
-            score_res = score_ipo(score_df)
-            pred_gain = score_res.get("predicted_gain_pct")
-            prob_gt10 = score_res.get("prob_gt10")
-            ci = score_res.get("conformal_interval_80", [None, None])
-            pi_lower, pi_upper = ci[0], ci[1]
-            features_json = json.dumps(score_df.iloc[0].to_dict())
-        except Exception as e:
-            logger.warning(f"Could not compute model score for {company}: {e}")
+        def _to_float(v):
+            try:
+                return float(str(v).replace("₹", "").replace(",", "").strip())
+            except (ValueError, TypeError):
+                return None
+
+        ip_num = _to_float(issue_price)
+        lot_num = _to_float(lot_size)
+        sub_tot_num = _to_float(sub_total)
+
+        if ip_num is not None and lot_num is not None and sub_tot_num is not None:
+            # Fetch macro market features
+            nifty_30d = 2.0
+            vix_val = 14.0
+            recent_avg = 10.0
+            try:
+                from scripts.score_ipo import get_market_data
+                nifty_30d, vix_val, recent_avg = get_market_data(close_date)
+            except Exception as me_err:
+                logger.debug(f"Market macro fetch fallback for preview: {me_err}")
+
+            issue_size_cr = cand.get("issue_size_cr") or parsed.get("issue_size_cr")
+            size_num = _to_float(issue_size_cr) or 500.0
+            fresh_pct = _to_float(cand.get("fresh_issue_pct") or parsed.get("fresh_issue_pct")) or 50.0
+            ofs_pct = _to_float(cand.get("ofs_pct") or parsed.get("ofs_pct")) or 50.0
+
+            score_features = {
+                "company": company,
+                "exchange": cand.get("exchange", "BOTH"),
+                "open_date": cand.get("open_date", close_date),
+                "close_date": close_date,
+                "listing_date": listing_date or "2099-01-01",
+                "issue_price": ip_num,
+                "issue_size_cr": size_num,
+                "fresh_issue_pct": fresh_pct,
+                "ofs_pct": ofs_pct,
+                "lot_size": lot_num,
+                "sub_qib": _to_float(sub_qib) or 0.0,
+                "sub_nii": _to_float(sub_nii) or 0.0,
+                "sub_retail": _to_float(sub_retail) or 0.0,
+                "sub_total": sub_tot_num,
+                "pe_ratio": None,
+                "peer_median_pe": None,
+                "debt_equity": None,
+                "gmp_pct": gmp_pct,
+                "gmp_as_of_date": close_date,
+                "nifty_30d_return": nifty_30d,
+                "india_vix": vix_val,
+                "recent_ipo_avg_gain": recent_avg,
+            }
+
+            try:
+                score_res = score_ipo(score_features)
+                pred_gain = score_res.get("predicted_gain_pct")
+                prob_gt10 = score_res.get("prob_gt10")
+                ci = score_res.get("conformal_interval_80", [None, None])
+                pi_lower, pi_upper = ci[0], ci[1]
+                features_json = json.dumps(score_features)
+            except Exception as e:
+                logger.warning(f"Could not compute model score for {company}: {e}")
 
         # Compute recommendation rule
         suggestion, suggestion_basis = compute_suggestion(
-            gmp_pct=float(gmp_pct) if gmp_pct is not None else None,
+            gmp_pct=gmp_pct,
             pred_gain=pred_gain,
             prob_gt10=prob_gt10,
         )
+
+        dynamic_n_listed = get_n_listed(preview_csv.parent / "prediction_log.csv" if preview_csv else None)
 
         # Format message
         message_text = format_preview_message(
@@ -303,7 +390,7 @@ def run_preview_stage(
             sub_retail=sub_retail,
             sub_total=sub_total,
             sub_as_of=sub_as_of,
-            gmp_pct=float(gmp_pct) if gmp_pct is not None else None,
+            gmp_pct=gmp_pct,
             gmp_source=gmp_source,
             gmp_as_of=gmp_as_of,
             pred_gain=pred_gain,
@@ -312,55 +399,61 @@ def run_preview_stage(
             pi_upper=pi_upper,
             suggestion=suggestion,
             suggestion_basis=suggestion_basis,
+            n_listed=dynamic_n_listed,
         )
 
         # Deliver message
         success = send_telegram(message_text, dry_run=dry_run)
         if success:
-            # Append strictly to preview_log.csv
-            sent_at = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
-            row_data = {
-                "scored_at_ist": sent_at,
-                "company": company,
-                "open_date": str(cand.get("open_date", "")),
-                "close_date": close_date,
-                "listing_date": listing_date,
-                "issue_price": str(issue_price),
-                "lot_size": str(lot_size),
-                "sub_qib": str(sub_qib) if sub_qib is not None else "",
-                "sub_nii": str(sub_nii) if sub_nii is not None else "",
-                "sub_retail": str(sub_retail) if sub_retail is not None else "",
-                "sub_total": str(sub_total) if sub_total is not None else "",
-                "gmp_pct": str(gmp_pct) if gmp_pct is not None else "",
-                "gmp_source": str(gmp_source),
-                "gmp_as_of": str(gmp_as_of),
-                "pred_gain_pct": str(pred_gain) if pred_gain is not None else "",
-                "pred_prob_gt10": str(prob_gt10) if prob_gt10 is not None else "",
-                "pi_lower": str(pi_lower) if pi_lower is not None else "",
-                "pi_upper": str(pi_upper) if pi_upper is not None else "",
-                "suggestion": suggestion,
-                "suggestion_basis": suggestion_basis,
-                "features_snapshot_json": features_json,
-                "run_id": str(run_id or os.environ.get("GITHUB_RUN_ID", "local")),
-            }
-            pd.DataFrame([row_data]).to_csv(
-                target_preview_csv, mode="a", header=not target_preview_csv.exists(), index=False
-            )
+            if not dry_run:
+                # Append strictly to preview_log.csv
+                target_preview_csv = ensure_preview_log_file(target_preview_csv)
+                sent_at = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
+                row_data = {
+                    "scored_at_ist": sent_at,
+                    "company": company,
+                    "open_date": str(cand.get("open_date", "")),
+                    "close_date": close_date,
+                    "listing_date": listing_date,
+                    "issue_price": str(issue_price),
+                    "lot_size": str(lot_size),
+                    "sub_qib": str(sub_qib) if sub_qib is not None else "",
+                    "sub_nii": str(sub_nii) if sub_nii is not None else "",
+                    "sub_retail": str(sub_retail) if sub_retail is not None else "",
+                    "sub_total": str(sub_total) if sub_total is not None else "",
+                    "gmp_pct": str(gmp_pct) if gmp_pct is not None else "",
+                    "gmp_source": str(gmp_source),
+                    "gmp_as_of": str(gmp_as_of),
+                    "pred_gain_pct": str(pred_gain) if pred_gain is not None else "",
+                    "pred_prob_gt10": str(prob_gt10) if prob_gt10 is not None else "",
+                    "pi_lower": str(pi_lower) if pi_lower is not None else "",
+                    "pi_upper": str(pi_upper) if pi_upper is not None else "",
+                    "suggestion": suggestion,
+                    "suggestion_basis": suggestion_basis,
+                    "features_snapshot_json": features_json,
+                    "run_id": str(run_id or os.environ.get("GITHUB_RUN_ID", "local")),
+                }
+                pd.DataFrame([row_data]).to_csv(
+                    target_preview_csv, mode="a", header=not target_preview_csv.exists(), index=False
+                )
 
-            # Record alert in alerts_sent.csv
-            record_alert_sent(
-                company=company,
-                close_date=close_date,
-                listing_date=listing_date,
-                alert_type="preview",
-                stage="preview",
-                text=message_text,
-                run_id=run_id,
-                csv_path=alerts_csv,
-            )
+                # Record alert in alerts_sent.csv
+                record_alert_sent(
+                    company=company,
+                    close_date=close_date,
+                    listing_date=listing_date,
+                    alert_type="preview",
+                    stage="preview",
+                    text=message_text,
+                    run_id=run_id,
+                    csv_path=alerts_csv,
+                )
 
-            sent_previews.append({"company": company, "close_date": close_date, "suggestion": suggestion})
-            logger.info(f"Preview alert delivered for {company}.")
+                sent_previews.append({"company": company, "close_date": close_date, "suggestion": suggestion, "status": "SENT"})
+                logger.info(f"Preview alert delivered for {company}.")
+            else:
+                sent_previews.append({"company": company, "close_date": close_date, "suggestion": suggestion, "status": "DRY_RUN"})
+                logger.info(f"[DRY RUN] Preview alert simulated for {company}.")
         else:
             logger.error(f"Failed to deliver preview alert for {company}.")
 

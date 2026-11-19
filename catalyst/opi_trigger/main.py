@@ -264,7 +264,7 @@ def handler(*args, **kwargs) -> dict:
             if dr_val is not None and isinstance(dr_val, (str, bool)):
                 dry_run = str(dr_val).lower() in ("true", "1", "yes")
 
-        if hasattr(arg, "closeWithSuccess"):
+        if hasattr(arg, "close_with_success") or hasattr(arg, "closeWithSuccess"):
             context = arg
 
     # Environment variable overrides
@@ -283,12 +283,18 @@ def handler(*args, **kwargs) -> dict:
         except Exception:
             pass
 
-    # Context closing if provided
+    # Context closing if provided (Python SDK close_with_success/close_with_failure)
     if context:
-        if result["success"] and hasattr(context, "closeWithSuccess"):
-            context.closeWithSuccess()
-        elif not result["success"] and hasattr(context, "closeWithFailure"):
-            context.closeWithFailure()
+        if result["success"]:
+            if hasattr(context, "close_with_success"):
+                context.close_with_success()
+            elif hasattr(context, "closeWithSuccess"):
+                context.closeWithSuccess()
+        else:
+            if hasattr(context, "close_with_failure"):
+                context.close_with_failure()
+            elif hasattr(context, "closeWithFailure"):
+                context.closeWithFailure()
 
     return result
 

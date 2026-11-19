@@ -96,18 +96,22 @@ def run_announce_stage(
 
         success = send_telegram(message_text, dry_run=dry_run)
         if success:
-            record_alert_sent(
-                company=company,
-                close_date=close_date,
-                listing_date=listing_date,
-                alert_type="announce",
-                stage="announce",
-                text=message_text,
-                run_id=run_id,
-                csv_path=alerts_csv,
-            )
-            sent_alerts.append({"company": company, "close_date": close_date, "status": "SENT"})
-            logger.info(f"Announce alert delivered for {company}.")
+            if not dry_run:
+                record_alert_sent(
+                    company=company,
+                    close_date=close_date,
+                    listing_date=listing_date,
+                    alert_type="announce",
+                    stage="announce",
+                    text=message_text,
+                    run_id=run_id,
+                    csv_path=alerts_csv,
+                )
+                sent_alerts.append({"company": company, "close_date": close_date, "status": "SENT"})
+                logger.info(f"Announce alert delivered for {company}.")
+            else:
+                sent_alerts.append({"company": company, "close_date": close_date, "status": "DRY_RUN"})
+                logger.info(f"[DRY RUN] Announce alert simulated for {company}.")
         else:
             logger.error(f"Failed to deliver announce alert for {company}.")
 

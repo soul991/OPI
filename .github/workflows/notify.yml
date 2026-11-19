@@ -76,16 +76,6 @@ jobs:
             python model/train.py
           fi
 
-      - name: Execute Stage Notification Runner
-        id: run_notify_stage
-        run: |
-          STAGE_ARG="${{ github.event.inputs.stage }}"
-          DRY_ARG=""
-          if [ "${{ github.event.inputs.dry_run }}" = "true" ] || [ "${{ github.event.inputs.dry_run }}" = true ]; then
-            DRY_ARG="--dry-run"
-          fi
-          python -m opi.notify_run --stage "$STAGE_ARG" $DRY_ARG
-
       - name: Run Pytest
         id: run_pytest
         run: |
@@ -96,29 +86,50 @@ jobs:
         run: |
           python scripts/verify_all.py --no-tests
 
+      - name: Execute Stage Notification Runner
+        id: run_notify_stage
+        run: |
+          STAGE_ARG="${{ github.event.inputs.stage }}"
+          DRY_ARG=""
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ] || [ "${{ github.event.inputs.dry_run }}" = true ]; then
+            DRY_ARG="--dry-run"
+          fi
+          python -m opi.notify_run --stage "$STAGE_ARG" $DRY_ARG
+
       - name: Commit and Push State Updates
         id: commit_push
+        if: ${{ github.event.inputs.dry_run != 'true' && github.event.inputs.dry_run != true }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           
           # Stage data files only
-          git add predictions/alerts_sent.csv predictions/preview_log.csv 2>/dev/null || true
+          git add predictions/alerts_sent.csv
+          git add predictions/preview_log.csv
           git add data/evidence/ 2>/dev/null || true
 
           if git diff --staged --quiet; then
             echo "No state updates to commit."
           else
             git commit -m "chore(auto): update alert state and preview logs [stage: ${{ github.event.inputs.stage }}] [skip ci]"
+            git checkout -- . 2>/dev/null || true
+            git clean -fd 2>/dev/null || true
+            SUCCESS=0
             for attempt in 1 2 3; do
               if git pull --rebase origin main && git push origin main; then
                 echo "Successfully pushed alert state updates."
+                SUCCESS=1
                 break
               else
                 echo "Push conflict, retrying rebase (attempt $attempt)..."
+                git rebase --abort 2>/dev/null || true
                 sleep 2
               fi
             done
+            if [ $SUCCESS -ne 1 ]; then
+              echo "Push failed after all retry attempts."
+              exit 1
+            fi
           fi
 
       - name: Auto-close open failure alerts on success

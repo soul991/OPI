@@ -221,3 +221,19 @@ def test_daily_workflow_commits_data_gated_on_verify_all_success():
     assert daily.index("id: run_tests") < daily.index("id: verify_all") < daily.index("id: run_daily") < daily.index("id: commit_and_push") < daily.index("id: alert_on_failure")
     assert "steps.verify_all.outcome == 'success'" in daily
     assert 'failed_step_reason.txt"' not in daily
+
+
+def test_notify_workflow_configuration():
+    """Phase 22: notify.yml runs verification before sending alerts, handles state files and retries safely."""
+    notify = (ROOT_DIR / ".github" / "workflows" / "notify.yml").read_text(encoding="utf-8")
+    # Pytest and verify_all must run BEFORE Telegram send stage runner
+    assert notify.index("id: run_pytest") < notify.index("id: run_verify") < notify.index("id: run_notify_stage") < notify.index("id: commit_push")
+    # Independent git add calls for state files without silent suppression
+    assert "git add predictions/alerts_sent.csv" in notify
+    assert "git add predictions/preview_log.csv" in notify
+    assert "predictions/preview_log.csv 2>/dev/null || true" not in notify
+    # Push retry loop must abort rebase and fail if retries exhausted
+    assert "git rebase --abort" in notify
+    assert "exit 1" in notify
+    # Dry run gating on commit_push
+    assert "github.event.inputs.dry_run != 'true'" in notify
