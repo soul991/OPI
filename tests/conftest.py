@@ -2,30 +2,31 @@
 
 Guarantees:
 1. OPI_ENV is set to "test" for all test runs.
-2. Unmocked live network requests (requests.get/post, urllib.request.urlopen)
-   are intercepted and prevented from making real internet calls.
+2. Unmocked live network requests (requests.get/post/request, urllib.request.urlopen)
+   are intercepted and raise RuntimeError with a clear message naming the URL.
+3. Socket connections (socket.create_connection) and subprocess calls to curl and gh
+   are intercepted and raise RuntimeError.
 """
 
 from __future__ import annotations
 
-import io
 import os
-import unittest.mock as mock
+import socket
+import subprocess
+from pathlib import Path
 import pytest
 
 
-class MockOfflineResponse:
-    """Offline stub response for unmocked network calls during unit tests."""
-    def __init__(self, status_code: int = 404, text: str = "", content: bytes = b""):
-        self.status_code = status_code
-        self.text = text
-        self.content = content or text.encode("utf-8")
-        self.headers = {}
-        self.ok = status_code < 400
-
-    def json(self):
-        import json
-        return json.loads(self.text) if self.text else {}
+def _is_blocked_cmd(cmd) -> str | None:
+    if isinstance(cmd, (list, tuple)) and cmd:
+        prog = Path(str(cmd[0])).name.lower()
+        if prog in ("curl", "gh"):
+            return prog
+    elif isinstance(cmd, str):
+        tokens = cmd.strip().split()
+        if tokens and Path(tokens[0]).name.lower() in ("curl", "gh"):
+            return Path(tokens[0]).name.lower()
+    return None
 
 
 @pytest.fixture(autouse=True)
@@ -35,39 +36,82 @@ def enforce_test_env_and_network_quarantine(monkeypatch):
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "1234567890:AAFakeTelegramTokenForUnitTestingPurposesOnly123")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "123456789")
 
-    # Guard requests.get and requests.post if not already patched
-    orig_requests_get = None
-    orig_requests_post = None
+    # 1. Guard requests
     try:
         import requests
-        orig_requests_get = requests.get
-        orig_requests_post = requests.post
 
         def safe_requests_get(url, *args, **kwargs):
-            # If the caller is a test that already patched or if it is mock/offline
-            return MockOfflineResponse(status_code=404, text="<html><body>Offline test stub</body></html>")
+            raise RuntimeError(f"Unmocked outbound network call intercepted: requests.get({url})")
 
         def safe_requests_post(url, *args, **kwargs):
-            return MockOfflineResponse(status_code=404, text="{}")
+            raise RuntimeError(f"Unmocked outbound network call intercepted: requests.post({url})")
 
-        # Only patch if currently pointing to the real library functions
-        if getattr(requests.get, "__module__", "") == "requests.api":
-            monkeypatch.setattr(requests, "get", safe_requests_get)
-        if getattr(requests.post, "__module__", "") == "requests.api":
-            monkeypatch.setattr(requests, "post", safe_requests_post)
+        def safe_requests_request(method, url, *args, **kwargs):
+            raise RuntimeError(f"Unmocked outbound network call intercepted: requests.request({method}, {url})")
+
+        monkeypatch.setattr(requests, "get", safe_requests_get)
+        monkeypatch.setattr(requests, "post", safe_requests_post)
+        monkeypatch.setattr(requests, "request", safe_requests_request)
     except ImportError:
         pass
 
+    # 2. Guard urllib.request
     try:
         import urllib.request
+
         def safe_urlopen(req, *args, **kwargs):
-            m = mock.MagicMock()
-            m.read.return_value = b'{"ok": true}'
-            m.status = 200
-            m.__enter__.return_value = m
-            m.__exit__.return_value = False
-            return m
-        if getattr(urllib.request.urlopen, "__module__", "") == "urllib.request":
-            monkeypatch.setattr(urllib.request, "urlopen", safe_urlopen)
+            target = req.full_url if hasattr(req, "full_url") else str(req)
+            raise RuntimeError(f"Unmocked outbound network call intercepted: urllib.request.urlopen({target})")
+
+        monkeypatch.setattr(urllib.request, "urlopen", safe_urlopen)
     except ImportError:
         pass
+
+    # 3. Guard socket.create_connection
+    def safe_create_connection(address, *args, **kwargs):
+        raise RuntimeError(f"Unmocked socket connection intercepted: socket.create_connection({address})")
+
+    monkeypatch.setattr(socket, "create_connection", safe_create_connection)
+
+    # 4. Guard subprocess calls to curl and gh
+    orig_run = subprocess.run
+    orig_popen = subprocess.Popen
+    orig_call = subprocess.call
+    orig_check_call = subprocess.check_call
+    orig_check_output = subprocess.check_output
+
+    def safe_subprocess_run(cmd, *args, **kwargs):
+        prog = _is_blocked_cmd(cmd)
+        if prog:
+            raise RuntimeError(f"Subprocess call to '{prog}' blocked in tests: {cmd}")
+        return orig_run(cmd, *args, **kwargs)
+
+    def safe_subprocess_popen(cmd, *args, **kwargs):
+        prog = _is_blocked_cmd(cmd)
+        if prog:
+            raise RuntimeError(f"Subprocess call to '{prog}' blocked in tests: {cmd}")
+        return orig_popen(cmd, *args, **kwargs)
+
+    def safe_subprocess_call(cmd, *args, **kwargs):
+        prog = _is_blocked_cmd(cmd)
+        if prog:
+            raise RuntimeError(f"Subprocess call to '{prog}' blocked in tests: {cmd}")
+        return orig_call(cmd, *args, **kwargs)
+
+    def safe_subprocess_check_call(cmd, *args, **kwargs):
+        prog = _is_blocked_cmd(cmd)
+        if prog:
+            raise RuntimeError(f"Subprocess call to '{prog}' blocked in tests: {cmd}")
+        return orig_check_call(cmd, *args, **kwargs)
+
+    def safe_subprocess_check_output(cmd, *args, **kwargs):
+        prog = _is_blocked_cmd(cmd)
+        if prog:
+            raise RuntimeError(f"Subprocess call to '{prog}' blocked in tests: {cmd}")
+        return orig_check_output(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", safe_subprocess_run)
+    monkeypatch.setattr(subprocess, "Popen", safe_subprocess_popen)
+    monkeypatch.setattr(subprocess, "call", safe_subprocess_call)
+    monkeypatch.setattr(subprocess, "check_call", safe_subprocess_check_call)
+    monkeypatch.setattr(subprocess, "check_output", safe_subprocess_check_output)

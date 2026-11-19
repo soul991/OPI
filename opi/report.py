@@ -171,24 +171,24 @@ def parse_defects_summary() -> Dict[str, Any]:
     return counts
 
 
-def get_last_cloud_run_time(workflow: str = "daily.yml") -> str:
+def get_last_cloud_run_time(workflow: str = "daily.yml", runner=None) -> str:
     """Retrieve timestamp of the most recent GitHub Actions run for a workflow."""
     import os, subprocess
-    if os.environ.get("OPI_ENV") != "test":
-        try:
-            res = subprocess.run(
-                ["gh", "run", "list", "--workflow", workflow, "--limit", "1", "--json", "createdAt"],
-                cwd=str(ROOT_DIR),
-                capture_output=True,
-                text=True,
-                timeout=5
-            )
-            if res.returncode == 0:
-                data = json.loads(res.stdout)
-                if data and "createdAt" in data[0]:
-                    return data[0]["createdAt"]
-        except Exception:
-            pass
+    run_cmd = runner or subprocess.run
+    try:
+        res = run_cmd(
+            ["gh", "run", "list", "--workflow", workflow, "--limit", "1", "--json", "createdAt"],
+            cwd=str(ROOT_DIR),
+            capture_output=True,
+            text=True,
+            timeout=5
+        )
+        if res.returncode == 0:
+            data = json.loads(res.stdout)
+            if data and "createdAt" in data[0]:
+                return data[0]["createdAt"]
+    except Exception:
+        pass
 
     if workflow == "daily.yml":
         for status_path in (

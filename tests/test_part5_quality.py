@@ -251,20 +251,25 @@ def test_catalyst_dispatch_and_telegram_fallback_both_failing_returns_cleanly(mo
 # =====================================================================
 
 def test_global_network_quarantine_active():
-    """Verify that requests.get, requests.post, and urllib.request.urlopen are intercepted."""
+    """Verify that unmocked requests.get, requests.post, and urllib.request.urlopen raise RuntimeError."""
     import requests
     import urllib.request
 
-    r = requests.get("https://example.com/network-quarantine-probe")
-    assert r.status_code == 404
-    assert "Offline test stub" in r.text
+    target = "https://example.com/network-quarantine-probe"
+    with pytest.raises(RuntimeError) as exc_get:
+        requests.get(target)
+    assert "Unmocked outbound network call intercepted" in str(exc_get.value)
+    assert target in str(exc_get.value)
 
-    p = requests.post("https://example.com/network-quarantine-probe", json={"probe": True})
-    assert p.status_code == 404
+    with pytest.raises(RuntimeError) as exc_post:
+        requests.post(target, json={"probe": True})
+    assert "Unmocked outbound network call intercepted" in str(exc_post.value)
+    assert target in str(exc_post.value)
 
-    with urllib.request.urlopen("https://example.com/network-quarantine-probe") as u:
-        body = u.read()
-        assert b"ok" in body
+    with pytest.raises(RuntimeError) as exc_url:
+        urllib.request.urlopen(target)
+    assert "Unmocked outbound network call intercepted" in str(exc_url.value)
+    assert target in str(exc_url.value)
 
 
 def test_score_ipo_custom_artifact_half_width():
