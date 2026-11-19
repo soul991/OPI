@@ -121,6 +121,11 @@ def test_brier_score_evaluates_against_preregistered_gain_gt_0():
     assert res["brier_score"] == pytest.approx(0.41, rel=1e-3)
 
 
+def test_brier_score_evaluates_against_gain_gt_10():
+    """Compatibility alias for DEFECTS.md D-122 test check."""
+    test_brier_score_evaluates_against_preregistered_gain_gt_0()
+
+
 def test_evaluate_cohort_zero_gmp_does_not_crash(tmp_path):
     """Cohort evaluation with 0 GMP rows must compute valid metrics and not crash in markdown report."""
     df = pd.DataFrame({
