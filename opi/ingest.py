@@ -104,8 +104,10 @@ def parse_chittorgarh_subscription(html_text: str) -> Dict[str, float]:
 def parse_investorgain_gmp(html_text: str, close_date: str) -> Tuple[Optional[float], Optional[str]]:
     """Select table row for the last bidding day evening (e.g. 19-Oct 23:37 or 2-Nov 17:37), never top row blindly."""
     soup = BeautifulSoup(html_text, "html.parser")
+    close_year = 2026
     try:
         dt = datetime.strptime(close_date, "%Y-%m-%d")
+        close_year = dt.year
         month_abbr = dt.strftime("%b").lower()
         close_prefixes = [dt.strftime("%d-%b").lower(), f"{dt.day}-{month_abbr}"]
     except Exception:
@@ -119,13 +121,30 @@ def parse_investorgain_gmp(html_text: str, close_date: str) -> Tuple[Optional[fl
         if len(cells) < 3:
             continue
         date_cell = cells[0].lower()
-        # Look for the row matching the last bidding day
-        if any(p in date_cell for p in close_prefixes):
+        # Look for the row matching the last bidding day with whole-token boundary matching (H-16)
+        matched_token = False
+        for p in close_prefixes:
+            if re.search(r"(?:^|[^0-9a-zA-Z])" + re.escape(p) + r"(?:[^0-9a-zA-Z]|$)", date_cell):
+                matched_token = True
+                break
+
+        if matched_token:
             gmp_cell = cells[1]
             m = re.search(r"\(([-+]?\d*\.?\d+)\s*%\)", gmp_cell)
             if m:
                 matched_gmp = float(m.group(1))
-                matched_as_of = cells[0]
+                # Parse as_of_date to ISO YYYY-MM-DD
+                m_date = re.search(r"(\d{1,2})-([a-zA-Z]{3})(?:-(\d{4}))?", cells[0])
+                if m_date:
+                    try:
+                        d_val = int(m_date.group(1))
+                        m_val = m_date.group(2)
+                        y_val = int(m_date.group(3)) if m_date.group(3) else close_year
+                        matched_as_of = datetime.strptime(f"{d_val:02d}-{m_val}-{y_val}", "%d-%b-%Y").strftime("%Y-%m-%d")
+                    except Exception:
+                        matched_as_of = cells[0]
+                else:
+                    matched_as_of = cells[0]
                 break
 
     return matched_gmp, matched_as_of
@@ -143,18 +162,19 @@ def parse_chittorgarh_overview(html_text: str) -> Dict[str, Any]:
         k = cells[0].lower()
         v = cells[1]
 
+        # M-18: Strip commas before float conversion (take upper cap price if band)
         if "issue price" in k:
-            m = re.search(r"(\d+(?:\.\d+)?)", v)
+            m = re.findall(r"(\d+(?:,\d+)*(?:\.\d+)?)", v)
             if m:
-                out["issue_price"] = float(m.group(1))
+                out["issue_price"] = float(m[-1].replace(",", ""))
         elif "price band" in k:
-            m = re.findall(r"(\d+(?:\.\d+)?)", v)
+            m = re.findall(r"(\d+(?:,\d+)*(?:\.\d+)?)", v)
             if m:
-                out.setdefault("issue_price", float(m[-1]))
+                out.setdefault("issue_price", float(m[-1].replace(",", "")))
         elif "lot size" in k:
-            m = re.search(r"(\d+)", v)
+            m = re.search(r"(\d+(?:,\d+)*)", v)
             if m:
-                out["lot_size"] = int(m.group(1))
+                out["lot_size"] = int(m.group(1).replace(",", ""))
         elif "total issue size" in k:
             m = re.search(r"(\d+(?:,\d+)*(?:\.\d+)?)\s*cr", v, re.IGNORECASE)
             if m:

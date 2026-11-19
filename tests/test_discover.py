@@ -126,3 +126,38 @@ def test_discovery_independent_of_master_membership():
 
     jio = next(c for c in cands_isolated if c["company"] == "Jio Platforms Limited")
     assert jio["status"] == "BIDDING_OPEN", f"Expected BIDDING_OPEN, got {jio['status']}"
+
+
+def test_dec_jan_year_rollover():
+    """H-15: Year rollover across Dec/Jan (e.g. 29 Dec - 2 Jan) must not invert date order."""
+    html = """
+    <table>
+      <tr><th>Issuer</th><th>Type</th><th>Status</th><th>Dates</th></tr>
+      <tr>
+        <td><a href="/ipo/new-year-corp-ipo/9999/">New Year Corp Limited</a></td>
+        <td>Mainline</td>
+        <td>O</td>
+        <td>29 Dec - 2 Jan</td>
+      </tr>
+    </table>
+    """
+    cands = discover_ipos(source_html=html, as_of_date="2026-12-30", master_lookup={}, confirm_overview=False)
+    assert len(cands) == 1
+    assert cands[0]["open_date"] == "2026-12-29"
+    assert cands[0]["close_date"] == "2027-01-02"
+    assert cands[0]["status"] == "BIDDING_OPEN"
+    ny_cand = cands[0]
+    assert ny_cand["open_date"] == "2026-12-29"
+    assert ny_cand["close_date"] == "2027-01-02"
+
+
+def test_production_fetch_does_not_fallback_to_fixture(monkeypatch):
+    """H-15: Production discovery fetch must not fallback to test fixtures when offline/failing."""
+    import requests
+    from opi.discover import discover_ipos
+
+    monkeypatch.delenv("OPI_ENV", raising=False)
+    monkeypatch.setattr(requests, "get", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("Network offline")))
+
+    cands = discover_ipos(source_html=None, as_of_date="2026-11-19")
+    assert cands == [], "Production fetch must return empty list on failure, not test fixture data"

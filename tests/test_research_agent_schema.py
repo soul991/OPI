@@ -138,3 +138,16 @@ def test_research_agent_failure_raises_alert(tmp_path, monkeypatch, capsys):
     alert_rows = df_rl[(df_rl["action"] == "ALERT") & (df_rl["status"] == "RESEARCH_AGENT_ALERT")]
     assert len(alert_rows) >= 1
     assert "Alert Test Corp" in alert_rows["company"].values
+
+
+def test_schema_to_model_features_preserves_nan_splits_and_no_fabrication():
+    """H-19: Schema does not fabricate 0.0 for missing fresh_issue_pct/ofs_pct or default sector/exchange."""
+    schema = IPOCandidateSchema(
+        company="Unpopulated Corp",
+    )
+    features = schema.to_model_features()
+    assert features["fresh_issue_pct"] is None
+    assert features["ofs_pct"] is None
+    assert features["sector"] is None
+    assert features["exchange"] is None
+

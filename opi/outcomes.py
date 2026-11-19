@@ -281,26 +281,26 @@ def fetch_tier2b_independent_sources(
     m_row = re.search(r"<tr>\s*<td>Open</td>(.*?)</tr>", text_a, re.DOTALL | re.IGNORECASE)
     if m_row:
         clean_row = re.sub(r"<[^>]+>", " ", m_row.group(1))
-        m_val = re.search(r"([0-9]+(?:\.[0-9]+)?)", clean_row)
+        m_val = re.search(r"([0-9,]+(?:\.[0-9]+)?)", clean_row)
         if m_val:
-            price_a = float(m_val.group(1))
+            price_a = float(m_val.group(1).replace(",", ""))
     if price_a is None:
         clean_a = re.sub(r"<[^>]+>", " ", text_a)
-        m_open = re.search(r"Open\s*(?:₹|&#8377;)?\s*([0-9]+(?:\.[0-9]+)?)", clean_a, re.IGNORECASE)
+        m_open = re.search(r"Open\s*(?:₹|&#8377;)?\s*([0-9,]+(?:\.[0-9]+)?)", clean_a, re.IGNORECASE)
         if m_open:
-            price_a = float(m_open.group(1))
+            price_a = float(m_open.group(1).replace(",", ""))
 
     # Extract price from Source B (e.g. Groww listing article)
     price_b: Optional[float] = None
     clean_b = re.sub(r"<[^>]+>", " ", text_b)
-    m_list = re.search(r"(?:listed at|shares listed at|opening price of)\s*(?:₹|&#8377;|Rs\.?)?\s*([0-9]+(?:\.[0-9]+)?)", clean_b, re.IGNORECASE)
+    m_list = re.search(r"(?:listed at|shares listed at|opening price of)\s*(?:₹|&#8377;|Rs\.?)?\s*([0-9,]+(?:\.[0-9]+)?)", clean_b, re.IGNORECASE)
     if m_list:
-        price_b = float(m_list.group(1))
+        price_b = float(m_list.group(1).replace(",", ""))
     else:
         # Fallback to general price match
-        m_gen = re.search(r"₹\s*([0-9]+(?:\.[0-9]+)?)\s*apiece", clean_b, re.IGNORECASE)
+        m_gen = re.search(r"₹\s*([0-9,]+(?:\.[0-9]+)?)\s*apiece", clean_b, re.IGNORECASE)
         if m_gen:
-            price_b = float(m_gen.group(1))
+            price_b = float(m_gen.group(1).replace(",", ""))
 
     if price_a is None:
         return None, raw_a, price_b, raw_b, "Could not extract price from Source A"

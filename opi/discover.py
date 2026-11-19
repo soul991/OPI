@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from datetime import datetime, date
@@ -354,8 +355,13 @@ def parse_discovery_html(
             mon1 = m1.strip() or m2.strip()
             mon2 = m2.strip()
             try:
-                close_dt = datetime.strptime(f"{d2} {mon2} {cur_year}", "%d %b %Y").date()
                 open_dt = datetime.strptime(f"{d1} {mon1} {cur_year}", "%d %b %Y").date()
+                close_dt = datetime.strptime(f"{d2} {mon2} {cur_year}", "%d %b %Y").date()
+                # H-15: Year rollover across Dec/Jan (e.g. 29 Dec - 2 Jan)
+                if open_dt > close_dt and open_dt.month == 12 and close_dt.month == 1:
+                    close_dt = datetime.strptime(f"{d2} {mon2} {cur_year + 1}", "%d %b %Y").date()
+                elif open_dt > close_dt and ref_date.month == 1 and open_dt.month == 12:
+                    open_dt = datetime.strptime(f"{d1} {mon1} {cur_year - 1}", "%d %b %Y").date()
             except Exception:
                 continue
 
@@ -472,16 +478,17 @@ def discover_ipos(
     except Exception as e:
         print(f"Warning: Live discovery fetch failed: {e}")
 
-    # Fallback to local test fixture if offline / in test
-    fixture_path = ROOT_DIR / "tests" / "fixtures" / "discovery_page.html"
-    if fixture_path.exists():
-        print("Using discovery fixture as offline fallback.")
-        return parse_discovery_html(
-            fixture_path.read_text(encoding="utf-8"),
-            as_of_date=as_of_date,
-            confirm_overview=confirm_overview,
-            master_lookup=master_lookup,
-        )
+    # H-15: Fallback to local test fixture strictly in test environment
+    if os.getenv("OPI_ENV") == "test":
+        fixture_path = ROOT_DIR / "tests" / "fixtures" / "discovery_page.html"
+        if fixture_path.exists():
+            print("Using discovery fixture as test environment fallback.")
+            return parse_discovery_html(
+                fixture_path.read_text(encoding="utf-8"),
+                as_of_date=as_of_date,
+                confirm_overview=confirm_overview,
+                master_lookup=master_lookup,
+            )
 
     return []
 

@@ -1,9 +1,11 @@
 """Validation module for IPO features, timing constraints, and data leakage checks."""
 
 import re
-from datetime import datetime, date, time
+from datetime import datetime, date, time, timezone, timedelta
 from typing import Dict, Any, List, Tuple, Optional
 import pandas as pd
+
+IST = timezone(timedelta(hours=5, minutes=30))
 
 REQUIRED_NUMERIC_FIELDS = [
     "issue_size_cr", "lot_size", "sub_qib", "sub_nii", "sub_retail", "sub_total"
@@ -29,7 +31,11 @@ def validate_timing_and_leakage(
     try:
         close_dt = pd.to_datetime(close_date_str).date()
         listing_dt = pd.to_datetime(listing_date_str).date()
-        scored_dt = pd.to_datetime(scored_at_str)
+        parsed_dt = pd.to_datetime(scored_at_str)
+        if parsed_dt.tzinfo is None:
+            scored_dt = parsed_dt.tz_localize(IST)
+        else:
+            scored_dt = parsed_dt.tz_convert(IST)
     except Exception as e:
         return False, [f"Date parsing error: {e}"]
 
@@ -41,14 +47,14 @@ def validate_timing_and_leakage(
     if scored_dt.date() >= listing_dt:
         issues.append(f"Scored at timestamp ({scored_dt}) must be strictly before listing date ({listing_dt})")
 
-    # 3. Scored after bidding closed (18:00 on close date)
-    bidding_close_cutoff = datetime.combine(close_dt, time(18, 0))
-    if scored_dt < bidding_close_cutoff:
+    # 3. Scored after bidding closed (18:00 on close date) (H-14: IST timezone comparison)
+    bidding_close_cutoff = datetime.combine(close_dt, time(18, 0), tzinfo=IST)
+    if scored_dt.to_pydatetime() < bidding_close_cutoff:
         issues.append(f"Scored at ({scored_dt}) is before bidding closed at 18:00 IST on {close_dt}")
 
-    # 4. Interim / live bidding flag
+    # 4. Interim / live bidding flag (M-14: word boundary check; avoid matching 'delivery')
     if notes:
-        if re.search(r"\bday\s*[12]\b|live\s+bidding", str(notes), re.IGNORECASE):
+        if re.search(r"\b(?:day\s*[12]|live\s+bidding|live\s+subscription)\b", str(notes), re.IGNORECASE):
             issues.append(f"Interim/live subscription detected in notes ('{notes}'); only final subscription permitted")
 
     # 5. GMP leakage check
@@ -104,14 +110,15 @@ def validate_mainboard_eligibility(features: Dict[str, Any]) -> Tuple[bool, List
     notes = str(features.get("notes", "")).lower()
     exchange = str(features.get("exchange", "")).upper()
     
-    # 1. Reject explicit SME / FPO keywords
+    # 1. Reject explicit SME / FPO keywords with whole-word boundaries (M-14)
     for keyword in ["sme", "fpo", "rights issue", "invit", "reit"]:
-        if keyword in company.split() or f"({keyword})" in company:
+        pattern = r"\b" + re.escape(keyword) + r"\b"
+        if re.search(pattern, company, re.IGNORECASE) or f"({keyword})" in company:
             issues.append(f"Company name contains '{keyword}', indicating non-mainboard issue")
-        if keyword in notes:
+        if re.search(pattern, notes, re.IGNORECASE):
             issues.append(f"Notes indicate non-mainboard issue category: '{keyword}'")
 
-    if "sme" in exchange.lower():
+    if re.search(r"\bsme\b", exchange, re.IGNORECASE):
         issues.append(f"Exchange '{exchange}' indicates SME segment")
 
     # 2. Mainboard minimum capital / issue size check

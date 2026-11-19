@@ -321,12 +321,12 @@ def parse_source_value_metadata(
                         price = float(m_badge.group(1).replace(",", ""))
                     else:
                         m_txt = re.search(
-                            r"(?:listed at|shares listed at|opening price of|open|listed on (?:nse|bse) at)\s*(?:₹|&#8377;|Rs\.?)?\s*([0-9]+(?:\.[0-9]+)?)",
+                            r"(?:listed at|shares listed at|opening price of|open|listed on (?:nse|bse) at)\s*(?:₹|&#8377;|Rs\.?)?\s*([0-9,]+(?:\.[0-9]+)?)",
                             text,
                             re.IGNORECASE,
                         )
                         if m_txt:
-                            price = float(m_txt.group(1))
+                            price = float(m_txt.group(1).replace(",", ""))
 
         if price is not None:
             price_patterns = [
@@ -1209,12 +1209,12 @@ def record_actual_from_tier2b(
         raw_b = mock_source_b_text.encode("utf-8")
         clean_b = re.sub(r"<[^>]+>", " ", mock_source_b_text)
         m_b = re.search(
-            r"(?:listed at|shares listed at|opening price of|open|listed on (?:nse|bse) at)\s*(?:₹|&#8377;|Rs\.?)?\s*([0-9]+(?:\.[0-9]+)?)",
+            r"(?:listed at|shares listed at|opening price of|open|listed on (?:nse|bse) at)\s*(?:₹|&#8377;|Rs\.?)?\s*([0-9,]+(?:\.[0-9]+)?)",
             clean_b,
             re.IGNORECASE,
         )
         if m_b:
-            price_b = float(m_b.group(1))
+            price_b = float(m_b.group(1).replace(",", ""))
         url_b = url_b or "https://groww.in/blog/mock-ipo-listing-news"
     else:
         if url_b:
@@ -1224,12 +1224,12 @@ def record_actual_from_tier2b(
                     raw_b = r_b.content
                     clean_b = re.sub(r"<[^>]+>", " ", r_b.text)
                     m_b = re.search(
-                        r"(?:listed at|shares listed at|opening price of|open|listed on (?:nse|bse) at)\s*(?:₹|&#8377;|Rs\.?)?\s*([0-9]+(?:\.[0-9]+)?)",
+                        r"(?:listed at|shares listed at|opening price of|open|listed on (?:nse|bse) at)\s*(?:₹|&#8377;|Rs\.?)?\s*([0-9,]+(?:\.[0-9]+)?)",
                         clean_b,
                         re.IGNORECASE,
                     )
                     if m_b:
-                        price_b = float(m_b.group(1))
+                        price_b = float(m_b.group(1).replace(",", ""))
             except Exception:
                 pass
 

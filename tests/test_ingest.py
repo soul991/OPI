@@ -72,3 +72,46 @@ def test_market_data_saved_raw_with_hash(tmp_path):
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     assert meta["source"] == "yfinance"
     assert meta["sha256"] == sha
+
+
+def test_parse_chittorgarh_overview_comma_prices():
+    """M-18: Verify comma prices like '₹1,119 to ₹1,358' are parsed to float 1358.0, not truncated."""
+    from opi.ingest import parse_chittorgarh_overview
+
+    html_band = """
+    <table>
+      <tr><td>Issue Price</td><td>₹1,119 to ₹1,358 per share</td></tr>
+      <tr><td>Lot Size</td><td>1,250 Shares</td></tr>
+      <tr><td>Total Issue Size</td><td>1,450.50 Cr</td></tr>
+    </table>
+    """
+    out_band = parse_chittorgarh_overview(html_band)
+    assert out_band["issue_price"] == 1358.0
+    assert out_band["lot_size"] == 1250
+    assert out_band["issue_size_cr"] == 1450.50
+
+    html_single = """
+    <table>
+      <tr><td>Issue Price</td><td>₹1,119 per equity share</td></tr>
+    </table>
+    """
+    out_single = parse_chittorgarh_overview(html_single)
+    assert out_single["issue_price"] == 1119.0
+
+
+def test_parse_investorgain_gmp_anchors_date_tokens():
+    """H-16: Ensure 2-Nov does not match 12-Nov, and as_of_date is formatted YYYY-MM-DD."""
+    from opi.ingest import parse_investorgain_gmp
+
+    html = """
+    <table>
+      <tr><th>Date</th><th>GMP</th><th>Rating</th></tr>
+      <tr><td>12-Nov 23:30</td><td>₹50 (25.0%)</td><td>Fire</td></tr>
+      <tr><td>2-Nov 17:30</td><td>₹30 (15.0%)</td><td>Fire</td></tr>
+      <tr><td>1-Nov 17:30</td><td>₹20 (10.0%)</td><td>Neutral</td></tr>
+    </table>
+    """
+    # Close date 2026-11-02 should anchor to 2-Nov (15%), NOT 12-Nov (25%)
+    gmp, as_of = parse_investorgain_gmp(html, "2026-11-02")
+    assert gmp == 15.0
+    assert as_of == "2026-11-02"

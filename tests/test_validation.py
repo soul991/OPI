@@ -257,3 +257,38 @@ def test_score_ipo_validation_gate_prevents_logging_and_writes_run_log(tmp_path,
     assert len(rej_rows) == 1
     assert "Small Cap SME Corp" in rej_rows.iloc[0]["company"]
 
+
+def test_validation_cosmetics_and_delivery_not_flagged():
+    """M-14: Word boundary checks must not flag 'cosmetics' as SME or 'delivery' as live bidding."""
+    # 1. Cosmetics company and notes
+    cand = {
+        "company": "Luxe Cosmetics India Limited",
+        "issue_size_cr": 450.0,
+        "exchange": "BOTH",
+        "notes": "Leading cosmetics and beauty care retail brand"
+    }
+    ok_main, issues = validate_mainboard_eligibility(cand)
+    assert ok_main is True, f"Cosmetics must not trigger SME rejection: {issues}"
+
+    # 2. Delivery in notes
+    ok_timing, issues_timing = validate_timing_and_leakage(
+        close_date_str="2026-11-10",
+        listing_date_str="2026-11-15",
+        scored_at_str="2026-11-10 19:30:00",
+        notes="Fast delivery network with nationwide supply chain",
+    )
+    assert ok_timing is True, f"Delivery must not trigger live bidding rejection: {issues_timing}"
+
+
+def test_validation_ist_timezone_aware_datetime():
+    """H-14: validate_timing_and_leakage must compare IST timezone-aware datetimes without TypeError."""
+    ok, issues = validate_timing_and_leakage(
+        close_date_str="2026-11-10",
+        listing_date_str="2026-11-15",
+        scored_at_str="2026-11-10T19:30:00+05:30",
+        notes="Final subscription verified",
+        gmp_as_of_date_str="2026-11-10",
+    )
+    assert ok is True, f"Timezone-aware comparison failed: {issues}"
+    assert len(issues) == 0
+
