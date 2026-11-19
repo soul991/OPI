@@ -1,5 +1,14 @@
 #!/usr/bin/env python3
-"""Score a new IPO with calibrated probability, 80% conformal prediction interval, and regime routing.
+"""[LEGACY / DEPRECATED] model/predict.py
+
+DEPRECATION NOTICE:
+This script is a historical CLI prediction entrypoint preserved for audit provenance.
+The active production scoring pipeline is `opi/score.py` (and `scripts/score_ipo.py`),
+orchestrated by `opi/run_daily.py`.
+Do not use this script for active forward predictions.
+
+Historical documentation:
+Score a new IPO with calibrated probability, 80% conformal prediction interval, and regime routing.
 
 Usage:
     python model/predict.py [new_ipo.csv]

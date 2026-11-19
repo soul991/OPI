@@ -23,3 +23,5 @@ data/raw/
 !.env.example
 saved_pages/
 watchdog_output.txt
+.build/
+.pytest_cache/

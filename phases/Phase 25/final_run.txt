@@ -1,0 +1,274 @@
+=========================================
+PHASE 25 FINAL VERIFICATION RUN
+Timestamp: 2026-11-19T14:50:38Z
+Git HEAD: 983466025ef57afd495177ec283cb067d092e60e
+=========================================
+
+--- 1. PYTEST OUTPUT ---
+........................................................................ [ 16%]
+........................................................................ [ 33%]
+........................................................................ [ 50%]
+........................................................................ [ 67%]
+..........................................................s............. [ 84%]
+....................................................................     [100%]
+=============================== warnings summary ===============================
+tests/test_app.py: 5 warnings
+tests/test_ci.py: 1 warning
+tests/test_daily_agent.py: 6 warnings
+tests/test_forward_log.py: 1 warning
+tests/test_model_versioning.py: 1 warning
+tests/test_opi_pipeline.py: 4 warnings
+tests/test_part1_hardening.py: 1 warning
+tests/test_research_agent_schema.py: 2 warnings
+tests/test_retraining.py: 2 warnings
+tests/test_scoring_guard.py: 2 warnings
+tests/test_stage_preview.py: 2 warnings
+  /opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator OrdinalEncoder from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+  https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+    warnings.warn(
+
+tests/test_app.py: 5 warnings
+tests/test_ci.py: 1 warning
+tests/test_daily_agent.py: 6 warnings
+tests/test_forward_log.py: 1 warning
+tests/test_model_versioning.py: 1 warning
+tests/test_opi_pipeline.py: 4 warnings
+tests/test_part1_hardening.py: 1 warning
+tests/test_research_agent_schema.py: 2 warnings
+tests/test_retraining.py: 2 warnings
+tests/test_scoring_guard.py: 2 warnings
+tests/test_stage_preview.py: 2 warnings
+  /opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator FunctionTransformer from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+  https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+    warnings.warn(
+
+tests/test_app.py: 5 warnings
+tests/test_ci.py: 1 warning
+tests/test_daily_agent.py: 6 warnings
+tests/test_forward_log.py: 1 warning
+tests/test_model_versioning.py: 1 warning
+tests/test_opi_pipeline.py: 4 warnings
+tests/test_part1_hardening.py: 1 warning
+tests/test_research_agent_schema.py: 2 warnings
+tests/test_retraining.py: 2 warnings
+tests/test_scoring_guard.py: 2 warnings
+tests/test_stage_preview.py: 2 warnings
+  /opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator ColumnTransformer from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+  https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+    warnings.warn(
+
+tests/test_app.py: 5 warnings
+tests/test_ci.py: 1 warning
+tests/test_daily_agent.py: 6 warnings
+tests/test_forward_log.py: 1 warning
+tests/test_model_versioning.py: 1 warning
+tests/test_opi_pipeline.py: 4 warnings
+tests/test_part1_hardening.py: 1 warning
+tests/test_research_agent_schema.py: 2 warnings
+tests/test_retraining.py: 2 warnings
+tests/test_scoring_guard.py: 2 warnings
+tests/test_stage_preview.py: 2 warnings
+  /opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator _BinMapper from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+  https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+    warnings.warn(
+
+tests/test_app.py: 5 warnings
+tests/test_ci.py: 1 warning
+tests/test_daily_agent.py: 6 warnings
+tests/test_forward_log.py: 1 warning
+tests/test_model_versioning.py: 1 warning
+tests/test_opi_pipeline.py: 4 warnings
+tests/test_part1_hardening.py: 1 warning
+tests/test_research_agent_schema.py: 2 warnings
+tests/test_retraining.py: 2 warnings
+tests/test_scoring_guard.py: 2 warnings
+tests/test_stage_preview.py: 2 warnings
+  /opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator HistGradientBoostingRegressor from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+  https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+    warnings.warn(
+
+tests/test_app.py: 5 warnings
+tests/test_ci.py: 1 warning
+tests/test_daily_agent.py: 6 warnings
+tests/test_forward_log.py: 1 warning
+tests/test_model_versioning.py: 1 warning
+tests/test_opi_pipeline.py: 4 warnings
+tests/test_part1_hardening.py: 1 warning
+tests/test_research_agent_schema.py: 2 warnings
+tests/test_retraining.py: 2 warnings
+tests/test_scoring_guard.py: 2 warnings
+tests/test_stage_preview.py: 2 warnings
+  /opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator LabelEncoder from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+  https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+    warnings.warn(
+
+tests/test_app.py: 5 warnings
+tests/test_ci.py: 1 warning
+tests/test_daily_agent.py: 6 warnings
+tests/test_forward_log.py: 1 warning
+tests/test_model_versioning.py: 1 warning
+tests/test_opi_pipeline.py: 4 warnings
+tests/test_part1_hardening.py: 1 warning
+tests/test_research_agent_schema.py: 2 warnings
+tests/test_retraining.py: 2 warnings
+tests/test_scoring_guard.py: 2 warnings
+tests/test_stage_preview.py: 2 warnings
+  /opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator HistGradientBoostingClassifier from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+  https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+    warnings.warn(
+
+tests/test_app.py: 5 warnings
+tests/test_ci.py: 1 warning
+tests/test_daily_agent.py: 3 warnings
+tests/test_opi_pipeline.py: 4 warnings
+tests/test_research_agent_schema.py: 1 warning
+tests/test_retraining.py: 2 warnings
+tests/test_scoring_guard.py: 2 warnings
+tests/test_stage_preview.py: 2 warnings
+  /opt/anaconda3/lib/python3.14/site-packages/sklearn/base.py:525: InconsistentVersionWarning: Trying to unpickle estimator LogisticRegression from version 1.9.1 when using version 1.9.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+  https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+    warnings.warn(
+
+tests/test_retraining.py::test_retrain_challenger_returns_governance_metrics
+tests/test_retraining.py::test_retrain_challenger_returns_governance_metrics
+tests/test_retraining.py::test_retrain_challenger_generates_markdown_report
+tests/test_retraining.py::test_retrain_challenger_generates_markdown_report
+tests/test_retraining.py::test_monthly_retrain_trains_and_registers_shadow
+tests/test_retraining.py::test_retrain_refuses_registration_when_artifact_is_git_ignored
+tests/test_retraining.py::test_retrain_refuses_registration_when_artifact_is_missing
+  /Users/istakahamed06/Documents/OPI/model/train.py:50: Pandas4Warning: Constructing a Categorical with a dtype and values containing non-null entries not in that dtype's categories is deprecated and will raise in a future version.
+    X[c] = pd.Categorical(df[c].astype(str), categories=levels[c]).codes
+
+tests/test_scoring_guard.py::test_normal_input_has_no_range_flags
+  /Users/istakahamed06/Documents/OPI/opi/score.py:157: Pandas4Warning: Constructing a Categorical with a dtype and values containing non-null entries not in that dtype's categories is deprecated and will raise in a future version.
+    X[c] = pd.Categorical(df[c].astype(str), categories=levels.get(c, [])).codes
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+427 passed, 1 skipped, 217 warnings in 41.47s
+
+--- 2. VERIFY_ALL OUTPUT ---
+[PASS] no absolute/local paths in docs or code                                              
+[PASS] no secret key material (OpenRouter, Gemini, Telegram) in code or docs                
+[PASS] pytest suite passes                                                                  427 passed, 1 skipped, 217 warnings in 42.05s
+[PASS] no duplicate (company, listing_date)                                                 0 duplicates
+[PASS] listing_gain_pct matches prices                                                      0 mismatches
+[PASS] label_good matches gain                                                              0 mismatches
+[PASS] date order open<=close<=listing                                                      0 rows
+[PASS] no extreme listing/issue price ratios (FPO-type errors)                              
+[PASS] gmp_pct in plausible range                                                           0 rows
+[PASS] no NaN/NaT in master critical columns                                                0 rows contain NaN/NaT
+[PASS] every excluded row has a source URL                                                  0 without URL
+[WARN] gmp_sourced.csv has rows                                                             0 rows (vacuous pass rejected; historical backfill reverted)
+[PASS] log statuses valid                                                                   0 invalid
+[PASS] FORWARD rows logged                                                                  13 rows
+[PASS] FORWARD rows scored before listing                                                   0 rows
+[PASS] FORWARD rows scored after bidding closed (final subscription)                        
+[PASS] FORWARD rows use final (not day-1/live) subscription                                 
+[PASS] probabilities within [0,1]                                                           
+[PASS] no duplicate FORWARD rows                                                            0
+[PASS] FORWARD scored_at matches first commit time (no backdating)                          
+[PASS] no actuals for unlisted IPOs                                                         
+[PASS] FORWARD feature snapshots carry source URLs                                          0 rows with only site names
+[PASS] final test rows <= FORWARD rows with actuals                                         0 rows vs 13
+[PASS] Phase 1: three required files                                                        
+[PASS] Phase 2: three required files                                                        
+[PASS] Phase 3: three required files                                                        
+[PASS] Phase 4: three required files                                                        
+[PASS] Phase 5: three required files                                                        
+[PASS] Phase 6: three required files                                                        
+[PASS] Phase 7: three required files                                                        
+[PASS] Phase 8: three required files                                                        
+[PASS] Phase 9: three required files                                                        
+[PASS] Phase 10: three required files                                                       
+[PASS] Phase 11: three required files                                                       
+[PASS] Phase 12: three required files                                                       
+[PASS] Phase 13: three required files                                                       
+[PASS] Phase 14: three required files                                                       
+[PASS] Phase 15: three required files                                                       
+[PASS] Phase 16: three required files                                                       
+[PASS] Phase 17: three required files                                                       
+[PASS] Phase 18: three required files                                                       
+[PASS] Phase 19: three required files                                                       
+[PASS] Phase 20: three required files                                                       
+[PASS] Phase 21: three required files                                                       
+[PASS] Phase 22: three required files                                                       
+[PASS] Phase 23: three required files                                                       
+[PASS] Phase 24: three required files                                                       
+[PASS] Phase 25: three required files                                                       
+[PASS] defect register parsed                                                               132 defects, 3 open/partial
+[PASS] every FIXED defect has an existing regression test                                   
+[PASS] Phase 25 verdict 'None unfixed' consistent with defect register                      
+[PASS] Phase 6: gate + preregistration committed before other work                          
+[PASS] Phase 7: gate + preregistration committed before other work                          
+[PASS] Phase 8: gate + preregistration committed before other work                          
+[PASS] Phase 9: gate + preregistration committed before other work                          
+[PASS] Phase 10: gate + preregistration committed before other work                         
+[PASS] Phase 11: gate + preregistration committed before other work                         
+[PASS] Phase 12: gate + preregistration committed before other work                         
+[PASS] Phase 13: gate + preregistration committed before other work                         
+[PASS] Phase 14: gate + preregistration committed before other work                         
+[PASS] Phase 15: gate + preregistration committed before other work                         
+[PASS] Phase 16: gate + preregistration committed before other work                         
+[PASS] Phase 17: gate + preregistration committed before other work                         
+[PASS] Phase 18: gate + preregistration committed before other work                         
+[PASS] Phase 19: gate + preregistration committed before other work                         
+[PASS] Phase 20: gate + preregistration committed before other work                         
+[PASS] Phase 21: gate + preregistration committed before other work                         
+[PASS] Phase 22: gate + preregistration committed before other work                         
+[PASS] Phase 23: gate + preregistration committed before other work                         
+[PASS] Phase 24: gate + preregistration committed before other work                         
+[PASS] Phase 25: gate + preregistration committed before other work                         
+[PASS] Phase 7 headline metrics recompute from raw predictions                              
+[PASS] CI can obtain the model (tracked artifact or training step)                          
+[PASS] earlier-phase artifacts unchanged since phase25-gate-a (errata may only add lines)   
+[PASS] extreme GMP values (>100% or <-30%) have a snapshot or are NOT_RECORDED              
+[PASS] no mock research runs in data/research_runs                                          
+[PASS] no mock evidence files under data/evidence/                                          
+[PASS] grounding: HD Fire Protect Limited inputs appear in saved snapshots                  4 snapshot files
+[PASS] grounding: Fusion CX Limited inputs appear in saved snapshots                        4 snapshot files
+[PASS] grounding: Zetwerk Manufacturing Business Limited inputs appear in saved snapshots   5 snapshot files
+[PASS] grounding: Sahajanand Medical Technologies Limited inputs appear in saved snapshots  5 snapshot files
+[PASS] grounding: Tonbo Imaging India Limited inputs appear in saved snapshots              5 snapshot files
+[PASS] grounding: Bonfiglioli Transmissions Limited inputs appear in saved snapshots        5 snapshot files
+[PASS] grounding: Jio Platforms Limited inputs appear in saved snapshots                    5 snapshot files
+[PASS] grounding: Paras Healthcare Limited inputs appear in saved snapshots                 9 snapshot files
+[PASS] grounding: M.K.Sons Fine Jewels inputs appear in saved snapshots                     4 snapshot files
+[PASS] grounding: BLS Polymers inputs appear in saved snapshots                             4 snapshot files
+[PASS] grounding: SFC Environmental Technologies inputs appear in saved snapshots           4 snapshot files
+[PASS] grounding: EAAA India Alternatives inputs appear in saved snapshots                  4 snapshot files
+[PASS] grounding: Bombay Coated & Special Steels inputs appear in saved snapshots           5 snapshot files
+[PASS] alerts_sent.csv has no duplicate keys                                                0 duplicates
+[PASS] alerts_sent.csv rows have valid alert_type                                           0 invalid
+[PASS] no preview or alert row in prediction_log.csv                                        0 invalid rows
+[PASS] pytest passes on a fresh clone (no untracked/ignored files)                          427 passed, 1 skipped, 218 warnings in 41.20s
+
+SUMMARY: 93 pass, 1 warn, 0 fail
+
+--- 3. GIT STATUS ---
+On branch main
+Your branch is ahead of 'origin/main' by 7 commits.
+  (use "git push" to publish your local commits)
+
+Changes to be committed:
+  (use "git restore --staged <file>..." to unstage)
+	renamed:    scripts/build_clean_master.py -> scripts/legacy/build_clean_master.py
+	renamed:    scripts/phase4_fix_sectors.py -> scripts/legacy/phase4_fix_sectors.py
+	renamed:    scripts/phase5_extract_fundamentals.py -> scripts/legacy/phase5_extract_fundamentals.py
+
+Changes not staged for commit:
+  (use "git add <file>..." to update what will be committed)
+  (use "git restore <file>..." to discard changes in working directory)
+	modified:   .gitignore
+	modified:   DEFECTS.md
+	modified:   model/evaluate_holdout.py
+	modified:   model/predict.py
+	modified:   model/train.py
+
+Untracked files:
+  (use "git add <file>..." to include in what will be committed)
+	phases/Phase 25/2_building_and_execution.md
+	phases/Phase 25/3_outcome_and_verdict.md
+	phases/Phase 25/final_run.txt
+	phases/Phase 25/report.md
+	scripts/legacy/README.md
+

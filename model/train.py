@@ -1,5 +1,14 @@
 #!/usr/bin/env python3
-"""Train the IPO listing-gain model on a strictly partitioned training set.
+"""[LEGACY / DEPRECATED] model/train.py
+
+DEPRECATION NOTICE:
+This script is a historical training entrypoint preserved for audit provenance and reproducibility.
+The active production retraining pipeline is `opi/retrain.py` (orchestrated by
+GitHub Actions `.github/workflows/monthly_retrain.yml`). Active forward scoring is `opi/score.py`.
+Do not use this script for active production retraining.
+
+Historical documentation:
+Train the IPO listing-gain model on a strictly partitioned training set.
 Usage: python model/train.py data/ipo_master.csv
 
 Separates an out-of-sample holdout test dataset (never used in training) to evaluate
