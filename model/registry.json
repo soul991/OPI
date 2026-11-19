@@ -51,7 +51,7 @@
       ],
       "calibration": "platt_logistic",
       "conformal_half_width_80": 23.13,
-      "description": "Production HistGradientBoostingRegressor + calibrated HistGradientBoostingClassifier trained on pre-2022 issues with Platt scaling"
+      "description": "Production HistGradientBoostingRegressor + calibrated HistGradientBoostingClassifier trained on 2010-01-04 to 2025-05-28 issues with Platt scaling"
     },
     "v4.1.0-202611": {
       "model_version": "v4.1.0-202611",

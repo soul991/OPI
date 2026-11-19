@@ -53,3 +53,33 @@ Baseline assessment of repository state at `origin/main` (`59ea55d`) prior to Ph
   - Added `tests/test_ci.py::test_no_workflow_cron_uses_minute_zero_or_thirty`.
   - Verified reverse failure: Reverting `daily.yml` to minute 0 immediately fails test with exit code 1.
 
+---
+
+### Part 5 Verification: Test Network Quarantine
+- **Network Quarantine Hardened**:
+  - `tests/conftest.py` upgraded: silent `MockOfflineResponse` replaced with explicit `RuntimeError` naming the requested URL for `requests.get`, `requests.post`, `requests.request`, and `urllib.request.urlopen`.
+  - Added interception for raw sockets: `socket.create_connection` raises `RuntimeError` naming the destination address.
+  - Added subprocess interceptor: commands invoking `curl` or `gh` raise `RuntimeError` naming the blocked binary.
+- **`opi/report.py` Decoupled from `OPI_ENV`**:
+  - Removed `if os.environ.get("OPI_ENV") != "test":` bypass from `get_last_cloud_run_time()`.
+  - Injected optional `runner` parameter (defaulting to `subprocess.run`). When unmocked in tests, the subprocess interceptor safely blocks `gh`, allowing the fallback reader to operate without test environment pollution.
+- **Dedicated Guard Suite**:
+  - Added `tests/test_network_guard.py` verifying that unmocked calls to `requests.get`, `requests.post`, `urllib.request.urlopen`, `socket.create_connection`, `curl`, and `gh` all raise explicit `RuntimeError` with destination details.
+  - Verified reverse failure: Reverting `conftest.py` causes `tests/test_network_guard.py` to immediately fail with exit code 1.
+
+---
+
+### Part 6 Verification: Small Checks & Dependency Lockfile
+- **Pinned GitHub Action SHAs Validated via GitHub API**:
+  - `actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683`: Commit message `Prepare 4.2.2 Release`, verified matching `refs/tags/v4.2.2`.
+  - `actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065`: Commit message `Bump ts-jest from 29.1.2 to 29.3.2`, verified matching `refs/tags/v5.6.0`.
+  - `actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02`: Commit message `Merge pull request #685...`, verified matching `refs/tags/v4.6.2`.
+- **Registry Description Text Synchronized**:
+  - Updated `model/registry.json` champion description to: `"Production HistGradientBoostingRegressor + calibrated HistGradientBoostingClassifier trained on 2010-01-04 to 2025-05-28 issues with Platt scaling"`.
+  - Champion metadata invariant preserved: `sha256` (`335dd32d...`), `artifact_path` (`model/ipo_model_phase4.joblib`), and `champion: true` remain 100% byte-identical.
+- **Clean Python 3.11 Venv Installation & Full Pytest Pass**:
+  - Clean Python 3.11 venv initialized at `/tmp/py311_venv`.
+  - Installed lockfile: `pip install -r requirements.lock` exited with code 0.
+  - Full test suite execution: `/tmp/py311_venv/bin/pytest -q` resulted in `449 passed, 1 skipped, 13 warnings in 26.46s` (exit code 0).
+
+
