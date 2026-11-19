@@ -83,4 +83,5 @@ This addendum supersedes the "no automatic retraining or promotion in CI" restri
    - Cooldown period: At least 60 days have elapsed since the prior model promotion.
 4. **Promotion Logging**: Every evaluation cycle (including `NOT_ENOUGH_PAIRS`, `KEEP`, and `PROMOTE`) is logged to `model/promotions_log.csv`. On `PROMOTE`, the candidate is elevated to `active_champion` in `model/registry.json` and the prior champion is marked `retired`.
 5. **Direct CI Push**: When monthly retraining, shadow registration, promotion evaluation, unit tests (`pytest`), and independent verification (`verify_all.py`) all pass cleanly, `github-actions[bot]` commits and pushes directly to `main` without opening pull requests. If any verification fails, nothing is pushed and an alert issue is raised.
+6. **Execution Gate**: Evaluation of prospective promotion in `opi/retrain.py` defaults to dry-run evaluation mode (`audit`). Promotion execution (modifying `model/registry.json` active champion) strictly requires the `--execute` CLI flag passed by the authorized workflow step.
 

@@ -130,7 +130,7 @@ When 30 genuine forward IPOs have listed with verified exchange actuals:
    - **95% Bootstrap Confidence Interval**:
      - If the interval is strictly positive ($> 0$), the model statistically outperformed GMP.
      - If the interval includes zero, the model is **statistically indistinguishable** from GMP.
-   - **90% Conformal Coverage Rate**: Expected nominal coverage is 90% (evaluated with Wilson 95% CI).
+   - **80% Conformal Coverage Rate**: Expected nominal coverage is 80% (evaluated with Wilson 95% CI; empirical acceptance band $[75.0\%, 95.0\%]$).
 
 ---
 
