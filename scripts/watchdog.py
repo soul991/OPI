@@ -474,6 +474,7 @@ def execute_keepalive_if_needed(dry_run: bool = False) -> Tuple[bool, str]:
             cwd=str(ROOT_DIR),
             check=True,
         )
+        subprocess.run(["git", "pull", "--rebase"], cwd=str(ROOT_DIR), check=True)
         subprocess.run(["git", "push"], cwd=str(ROOT_DIR), check=True)
         return True, f"Keepalive commit generated and pushed ({days_since_commit:.1f} days since previous commit)."
     except Exception as e:
@@ -523,13 +524,18 @@ def run_watchdog(
             failures.append(f"OpenRouter Model Unavailability: {msg_c}")
             failing_check_names.append("check (c) openrouter free models")
 
-    # Check (d): Missing listing outcomes (>2 days post-listing)
+    # Check (d): Missing listing outcomes (D-109: 3-7 days notice, Day 8+ hard failure)
     ok_d, msg_d, overdue_d = check_missing_outcomes()
-    print(f"Check (d) [Missing Listing Outcomes]: {'PASS' if ok_d else 'FAIL'}")
+    critical_overdue = [o for o in overdue_d if o.get("days_overdue", 0) > 7]
+    is_pass_d = (not critical_overdue)
+    print(f"Check (d) [Missing Listing Outcomes]: {'PASS' if is_pass_d else 'FAIL'}")
     print(f"  {msg_d}\n")
-    if not ok_d:
-        failures.append(f"Missing Listing Outcomes: {msg_d}")
+    if critical_overdue:
+        crit_msg = "\n".join(f"  - {o['company']} (listed {o['listing_date']}, {o['days_overdue']} days ago)" for o in critical_overdue)
+        failures.append(f"Critical Missing Listing Outcomes (> 7 days):\n{crit_msg}")
         failing_check_names.append("check (d) missing outcomes")
+    elif overdue_d:
+        print(f"  [D-109 NOTICE] {len(overdue_d)} outcome(s) pending review (3-7 days overdue); workflow continues.\n")
 
     # Check (e): Unlogged closing IPO coverage (D-080)
     if skip_network_for_testing:

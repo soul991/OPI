@@ -12,6 +12,7 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 from scripts.manage_alerts import (
     sanitize_text,
     get_target_repo,
+    get_workflow_label,
     list_open_alert_issues,
     handle_failure,
     handle_success,
@@ -31,6 +32,30 @@ def test_sanitize_text_redacts_keys():
     assert prefix not in sanitized
     assert "[REDACTED_API_KEY]" in sanitized
     assert "[REDACTED_GH_TOKEN]" in sanitized
+
+
+def test_sanitize_text_redacts_telegram_secrets(monkeypatch):
+    """H-2: Telegram bot token and chat ID must be redacted from alert text and issue comments."""
+    fake_token = "1234567890:AAFakeTelegramTokenForUnitTestingPurposesOnly123"
+    fake_chat = "2006803662"
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", fake_token)
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", fake_chat)
+
+    text = f"Failed post to https://api.telegram.org/bot{fake_token}/sendMessage with chat_id={fake_chat}"
+    sanitized = sanitize_text(text)
+    assert fake_token not in sanitized
+    assert fake_chat not in sanitized
+    assert "[REDACTED" in sanitized
+
+
+def test_workflow_labels_isolated():
+    """H-2: Workflows must be categorized into distinct labels to prevent cross-workflow issue closing."""
+    assert get_workflow_label("notify.yml") == "Notify"
+    assert get_workflow_label("canary.yml") == "Canary"
+    assert get_workflow_label("monthly_retrain.yml") == "Monthly Retrain"
+    assert get_workflow_label("daily.yml") == "Daily"
+    assert get_workflow_label("watchdog.yml") == "Watchdog"
+    assert get_workflow_label("probe_sources.yml") == "Probe Sources"
 
 
 def test_sanitize_text_redacts_env_secrets(monkeypatch):

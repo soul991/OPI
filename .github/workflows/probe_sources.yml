@@ -6,6 +6,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: opi-predictions-writer
+  cancel-in-progress: false
+
 jobs:
   probe:
     runs-on: ubuntu-24.04
@@ -44,5 +48,6 @@ jobs:
             echo "No changes to source_probe_runner.md"
           else
             git commit -m "chore(probe): commit cloud runner probe output [skip ci]"
+            git pull --rebase origin main
             git push
           fi

@@ -70,6 +70,14 @@ def test_sanitize_text_redacts_tokens():
     assert "[REDACTED" in sanitized
 
 
+def test_catalyst_sanitize_url_token_without_explicit_token():
+    """H-5: Verify regex matches tokens inside URLs like /bot<token>/ without explicit list."""
+    url = "https://api.telegram.org/bot987654321:AAFakeTestToken1234567890abcdefghijkl/sendMessage?chat_id=123"
+    sanitized = sanitize_text(url)
+    assert "987654321:AAFakeTestToken1234567890abcdefghijkl" not in sanitized
+    assert "bot[REDACTED_TOKEN]/sendMessage" in sanitized
+
+
 def _make_mock_response(status=204):
     resp = MagicMock()
     resp.status = status

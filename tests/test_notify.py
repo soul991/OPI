@@ -36,6 +36,14 @@ def test_sanitize_text_pattern_match():
     assert "***REDACTED_BOT_TOKEN***" in sanitized
 
 
+def test_sanitize_telegram_url_without_explicit_token():
+    """H-5: Redaction pattern must match tokens inside URLs like /bot<digits>:<token>/ without explicit list."""
+    url = "https://api.telegram.org/bot987654321:AAFakeTestToken1234567890abcdefghijkl/sendMessage?chat_id=123"
+    sanitized = sanitize_text(url)
+    assert "987654321:AAFakeTestToken1234567890abcdefghijkl" not in sanitized
+    assert "bot***REDACTED_BOT_TOKEN***/sendMessage" in sanitized
+
+
 def test_split_message_short():
     short = "Hello Telegram!"
     assert split_message(short, limit=100) == ["Hello Telegram!"]

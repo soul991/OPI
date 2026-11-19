@@ -34,11 +34,13 @@ def sanitize_text(text: str) -> str:
     # Mask GitHub personal access tokens
     text = re.sub(r"gh[pousr]_[A-Za-z0-9_]{20,}", "[REDACTED_GH_TOKEN]", text)
     text = re.sub(r"github_pat_[A-Za-z0-9_]{20,}", "[REDACTED_GH_TOKEN]", text)
+    # Mask Telegram bot tokens (both standalone and in URLs)
+    text = re.sub(r"(?<=/bot)\d{8,12}:[A-Za-z0-9_-]{30,50}\b|\b\d{8,12}:[A-Za-z0-9_-]{30,50}\b", "[REDACTED_TELEGRAM_TOKEN]", text)
 
     # Mask known environment secret values if present
-    for secret_env in ("OPENROUTER_API_KEY", "GH_TOKEN", "GITHUB_TOKEN"):
+    for secret_env in ("OPENROUTER_API_KEY", "GH_TOKEN", "GITHUB_TOKEN", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"):
         val = os.environ.get(secret_env)
-        if val and len(val) >= 8:
+        if val and len(val) >= 4:
             text = text.replace(val, "[REDACTED_SECRET]")
 
     return text
@@ -52,6 +54,25 @@ def get_target_repo(repo_arg: Optional[str] = None) -> str:
     if env_repo and env_repo.strip():
         return env_repo.strip()
     return DEFAULT_REPO
+
+
+def get_workflow_label(workflow_name: str) -> str:
+    """Classify workflow into a distinct human label for issue titles (H-2)."""
+    name = (workflow_name or "").lower().strip()
+    if "daily" in name:
+        return "Daily"
+    if "watchdog" in name:
+        return "Watchdog"
+    if "notify" in name:
+        return "Notify"
+    if "retrain" in name or "monthly" in name:
+        return "Monthly Retrain"
+    if "canary" in name:
+        return "Canary"
+    if "probe" in name:
+        return "Probe Sources"
+    clean_name = workflow_name.replace(".yml", "").replace(".yaml", "").replace("_", " ").title()
+    return clean_name or "Workflow"
 
 
 def run_gh_command(args: List[str], env: Optional[Dict[str, str]] = None) -> subprocess.CompletedProcess:
@@ -128,7 +149,7 @@ def handle_failure(
     run_url: Optional[str] = None,
 ) -> int:
     """Open a new failure alert issue or append comment to existing open streak issue."""
-    wf_label = "Daily" if "daily" in workflow_name.lower() else ("Watchdog" if "watchdog" in workflow_name.lower() else "Canary")
+    wf_label = get_workflow_label(workflow_name)
     title_prefix = f"{wf_label} run failed:"
 
     resolved_run_url = run_url or (f"https://github.com/{repo}/actions/runs/{run_id}" if run_id else "N/A")
@@ -210,7 +231,7 @@ def handle_success(
     run_id: str,
 ) -> int:
     """Automatically close any open alert issues for this workflow upon a green run."""
-    wf_label = "Daily" if "daily" in workflow_name.lower() else ("Watchdog" if "watchdog" in workflow_name.lower() else "Canary")
+    wf_label = get_workflow_label(workflow_name)
     title_prefix = f"{wf_label} run failed:"
 
     open_issues = list_open_alert_issues(repo, title_prefix)

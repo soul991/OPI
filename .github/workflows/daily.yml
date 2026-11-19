@@ -97,6 +97,7 @@ jobs:
             echo "No new forward predictions or actuals to commit."
           else
             git commit -m "chore(auto): daily forward test predictions and dashboard update" 2>&1 | tee step_output.txt
+            git pull --rebase origin main 2>&1 | tee -a step_output.txt
             git push 2>&1 | tee -a step_output.txt
             if git diff-tree --no-commit-id --name-only -r HEAD | grep -q "^dashboard/"; then
               echo "Dashboard modified in push; requesting GitHub Pages deployment..."

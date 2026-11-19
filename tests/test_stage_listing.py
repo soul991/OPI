@@ -125,6 +125,7 @@ def test_listing_alert_pending_outcome_suppressed(mock_send, tmp_path):
         today_ist="2026-11-18",
         alerts_csv=alerts_csv,
         prediction_log_path=pred_csv,
+        run_log_path=tmp_path / "run_log.csv",
     )
     assert len(sent) == 0
     assert mock_send.call_count == 0
@@ -169,3 +170,88 @@ def test_listing_dry_run_does_not_write_state(tmp_path):
     assert len(sent) == 1
     assert sent[0]["status"] == "DRY_RUN"
     assert not already_sent("DryRun Listing Limited", "2026-11-12", "listing", csv_path=alerts_csv)
+
+
+@patch("opi.stage_listing.send_telegram", return_value=True)
+def test_listing_alert_old_ipo_suppressed(mock_send, tmp_path):
+    """H-8: Old IPOs listed > 2 days ago must not trigger listing alerts."""
+    alerts_csv = tmp_path / "alerts.csv"
+    ensure_alerts_file(alerts_csv)
+    pred_csv = tmp_path / "prediction_log.csv"
+
+    features_json = json.dumps({"issue_price": 200.0, "lot_size": 75})
+
+    # Listed 10 days ago (2026-11-08 vs today 2026-11-18)
+    df = pd.DataFrame(
+        [
+            {
+                "scored_at": "2026-11-05 19:30:00",
+                "company": "Old Listing Corp",
+                "open_date": "2026-11-01",
+                "close_date": "2026-11-03",
+                "listing_date": "2026-11-08",
+                "features_snapshot_json": features_json,
+                "pred_gain_pct": 10.0,
+                "pred_prob_gt10": 0.55,
+                "gmp_pct_at_scoring": 12.0,
+                "actual_gain_pct": 15.0,
+                "status": "FORWARD",
+                "notes": "Verified",
+                "model_version": "v4.0.0-champion",
+            }
+        ]
+    )
+    df.to_csv(pred_csv, index=False)
+
+    sent = run_listing_stage(
+        today_ist="2026-11-18",
+        alerts_csv=alerts_csv,
+        prediction_log_path=pred_csv,
+        run_log_path=tmp_path / "run_log.csv",
+    )
+    assert len(sent) == 0, "Old IPOs beyond the 2-day lookback window must be suppressed"
+    assert mock_send.call_count == 0
+
+
+@patch("opi.stage_listing.send_telegram", return_value=True)
+def test_listing_alert_missing_data_suppressed(mock_send, tmp_path):
+    """H-8: IPOs with missing issue_price or lot_size must not alert and should log reason."""
+    alerts_csv = tmp_path / "alerts.csv"
+    ensure_alerts_file(alerts_csv)
+    pred_csv = tmp_path / "prediction_log.csv"
+    run_log_csv = tmp_path / "run_log.csv"
+
+    # Missing lot_size and issue_price
+    df = pd.DataFrame(
+        [
+            {
+                "scored_at": "2026-11-15 19:30:00",
+                "company": "Missing Data Corp",
+                "open_date": "2026-11-10",
+                "close_date": "2026-11-12",
+                "listing_date": "2026-11-18",
+                "features_snapshot_json": "{}",
+                "pred_gain_pct": 10.0,
+                "pred_prob_gt10": 0.55,
+                "gmp_pct_at_scoring": 12.0,
+                "actual_gain_pct": 15.0,
+                "status": "FORWARD",
+                "notes": "Verified",
+                "model_version": "v4.0.0-champion",
+            }
+        ]
+    )
+    df.to_csv(pred_csv, index=False)
+
+    sent = run_listing_stage(
+        today_ist="2026-11-18",
+        alerts_csv=alerts_csv,
+        prediction_log_path=pred_csv,
+        run_log_path=run_log_csv,
+    )
+    assert len(sent) == 0, "IPOs with missing price or lot size data must not alert"
+    assert mock_send.call_count == 0
+    assert run_log_csv.exists()
+    log_content = run_log_csv.read_text(encoding="utf-8")
+    assert "SKIPPED_MISSING_DATA" in log_content
+

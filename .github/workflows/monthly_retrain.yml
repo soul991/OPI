@@ -11,6 +11,10 @@ permissions:
   issues: write
   pages: write
 
+concurrency:
+  group: opi-predictions-writer
+  cancel-in-progress: false
+
 jobs:
   monthly-retrain:
     runs-on: ubuntu-24.04
@@ -78,6 +82,7 @@ jobs:
             echo "No changes staged. Working tree is clean; nothing to push."
           else
             git commit -m "retrain(auto): monthly shadow model retraining and promotion evaluation"
+            git pull --rebase origin main
             git push origin main
             echo "Successfully pushed retrained shadow model and promotion log directly to main."
             if git diff-tree --no-commit-id --name-only -r HEAD | grep -q "^dashboard/"; then
@@ -86,13 +91,23 @@ jobs:
             fi
           fi
 
-      - name: Alert on Failure (D-091, D-107)
+      - name: Auto-close open failure alerts on success
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python scripts/manage_alerts.py --on-success --run-id "${{ github.run_id }}" --workflow-name "monthly_retrain.yml" || true
+
+      - name: Alert on Failure (D-091, D-107, M-1)
         if: failure()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh issue create --title "ALERT: Monthly retraining workflow failed on main" \
-                          --body "The scheduled monthly retraining run \`${{ github.run_id }}\` failed.\n\nCheck workflow execution logs for details: https://github.com/soul991/OPI/actions/runs/${{ github.run_id }}" || true
+          python scripts/manage_alerts.py --on-failure \
+            --run-id "${{ github.run_id }}" \
+            --workflow-name "monthly_retrain.yml" \
+            --failed-step "Monthly Retraining Execution" \
+            --reason "The scheduled monthly retraining run ${{ github.run_id }} failed. Check workflow logs: https://github.com/soul991/OPI/actions/runs/${{ github.run_id }}" || true
 
       - name: Archive Challenger Evaluation Report
         uses: actions/upload-artifact@v4

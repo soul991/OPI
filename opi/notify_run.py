@@ -12,6 +12,7 @@ from typing import List, Dict, Any
 from opi.stage_announce import run_announce_stage
 from opi.stage_preview import run_preview_stage
 from opi.stage_listing import run_listing_stage
+from opi.notify import sanitize_text
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("opi.notify_run")
@@ -55,7 +56,8 @@ def main(argv: list[str] | None = None) -> int:
 
         return 0
     except Exception as exc:
-        logger.error(f"Error during stage {stage}: {exc}", exc_info=True)
+        clean_exc = sanitize_text(str(exc))
+        logger.error(f"Error during stage {stage}: {clean_exc}")
         return 1
 
 

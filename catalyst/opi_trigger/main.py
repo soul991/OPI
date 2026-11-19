@@ -35,7 +35,7 @@ GITHUB_API_URL = f"https://api.github.com/repos/{REPO}/actions/workflows/{WORKFL
 TELEGRAM_API_URL_TEMPLATE = "https://api.telegram.org/bot{token}/sendMessage"
 
 TOKEN_PATTERNS = [
-    re.compile(r"\b\d{8,12}:[A-Za-z0-9_-]{30,50}\b"),
+    re.compile(r"(?<=/bot)\d{8,12}:[A-Za-z0-9_-]{30,50}\b|\b\d{8,12}:[A-Za-z0-9_-]{30,50}\b"),
     re.compile(r"\bghp_[A-Za-z0-9_]{36,255}\b"),
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{50,255}\b"),
 ]

@@ -544,3 +544,33 @@ def test_overdue_outcomes_alert_thresholds(tmp_path):
     ret_8d = run_overdue_and_coverage_check(log_path=log_file, candidates=[], missed_path=tmp_path / "m2.csv", current_date=cur_date)
     assert ret_8d == 1, "8 days overdue outcome must fail the workflow"
 
+
+def test_run_watchdog_respects_d109_day8_threshold(tmp_path):
+    """H-6: run_watchdog must allow 3-7 day overdue outcomes and only hard-fail on Day 8+."""
+    from scripts.watchdog import run_watchdog
+
+    # 1. 3-day overdue: check_missing_outcomes returns overdue_d with days_overdue=3
+    mock_overdue_3d = [{"company": "Three Day Corp", "listing_date": "2026-11-07", "days_overdue": 3}]
+    with patch("scripts.watchdog.ROOT_DIR", tmp_path), \
+         patch("scripts.watchdog.check_scheduled_run_freshness", return_value=(True, "OK")), \
+         patch("scripts.watchdog.check_dashboard_freshness", return_value=(True, "OK")), \
+         patch("scripts.watchdog.check_missing_outcomes", return_value=(False, "3 days overdue", mock_overdue_3d)), \
+         patch("scripts.watchdog.check_unlogged_closing_ipos", return_value=(True, "OK", [])), \
+         patch("scripts.watchdog.check_verify_extra", return_value=(True, "OK", [])), \
+         patch("scripts.watchdog.execute_keepalive_if_needed", return_value=(True, "OK")):
+        res_3d = run_watchdog(skip_network_for_testing=True)
+        assert res_3d == 0, "run_watchdog must PASS on 3-7 days overdue outcomes per D-109"
+
+    # 2. 8-day overdue: check_missing_outcomes returns overdue_d with days_overdue=8
+    mock_overdue_8d = [{"company": "Eight Day Corp", "listing_date": "2026-11-02", "days_overdue": 8}]
+    with patch("scripts.watchdog.ROOT_DIR", tmp_path), \
+         patch("scripts.watchdog.check_scheduled_run_freshness", return_value=(True, "OK")), \
+         patch("scripts.watchdog.check_dashboard_freshness", return_value=(True, "OK")), \
+         patch("scripts.watchdog.check_missing_outcomes", return_value=(False, "8 days overdue", mock_overdue_8d)), \
+         patch("scripts.watchdog.check_unlogged_closing_ipos", return_value=(True, "OK", [])), \
+         patch("scripts.watchdog.check_verify_extra", return_value=(True, "OK", [])), \
+         patch("scripts.watchdog.execute_keepalive_if_needed", return_value=(True, "OK")):
+        res_8d = run_watchdog(skip_network_for_testing=True)
+        assert res_8d == 1, "run_watchdog must FAIL on 8+ days overdue outcomes per D-109"
+
+

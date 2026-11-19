@@ -31,8 +31,8 @@ def sanitize_text(text: str, secrets: Optional[List[str]] = None) -> str:
         for s in secrets:
             if s and len(s) > 4:
                 sanitized = sanitized.replace(s, "***REDACTED***")
-    # Mask bot token patterns like 123456789:ABCdefGhI...
-    sanitized = re.sub(r"\b\d{8,12}:[A-Za-z0-9_-]{30,50}\b", "***REDACTED_BOT_TOKEN***", sanitized)
+    # Mask bot token patterns like 123456789:ABCdefGhI... (both standalone and in /bot<token> URLs)
+    sanitized = re.sub(r"(?<=/bot)\d{8,12}:[A-Za-z0-9_-]{30,50}\b|\b\d{8,12}:[A-Za-z0-9_-]{30,50}\b", "***REDACTED_BOT_TOKEN***", sanitized)
     return sanitized
 
 

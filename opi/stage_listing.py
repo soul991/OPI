@@ -10,12 +10,15 @@ from datetime import datetime, date, timezone, timedelta
 import json
 import logging
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 import pandas as pd
 
+from opi.actuals import execute_two_tier_outcome_chain
 from opi.alert_state import already_sent, record_alert_sent
 from opi.discover import get_today_ist
+from opi.log import append_run_log, RUN_LOG_PATH
 from opi.notify import send_telegram
 
 logger = logging.getLogger(__name__)
@@ -80,6 +83,7 @@ def run_listing_stage(
     alerts_csv: Optional[Any] = None,
     prediction_log_path: Optional[Any] = None,
     preview_log_path: Optional[Any] = None,
+    run_log_path: Optional[Any] = None,
 ) -> List[Dict[str, Any]]:
     """
     Run listing stage:
@@ -91,6 +95,7 @@ def run_listing_stage(
     ref_date_str = today_ist or get_today_ist()
     pred_path = Path(prediction_log_path) if prediction_log_path else DEFAULT_PREDICTION_LOG
     prev_path = Path(preview_log_path) if preview_log_path else DEFAULT_PREVIEW_LOG
+    actual_run_log_path = Path(run_log_path) if run_log_path else RUN_LOG_PATH
 
     if not pred_path.exists():
         logger.warning(f"Prediction log not found at {pred_path}")
@@ -118,14 +123,59 @@ def run_listing_stage(
         close_date = str(row.get("close_date", "")).strip()
         listing_date = str(row.get("listing_date", "")).strip()
 
-        # Must have listing date <= today
-        if not listing_date or listing_date > ref_date_str:
+        # Parse reference date and listing date
+        try:
+            ref_dt = datetime.strptime(ref_date_str[:10], "%Y-%m-%d").date()
+            l_dt = datetime.strptime(listing_date[:10], "%Y-%m-%d").date()
+        except Exception:
+            continue
+
+        # Lookback cutoff (H-8): listing date must be within [today - 2 days, today]
+        if not (ref_dt - timedelta(days=2) <= l_dt <= ref_dt):
+            logger.info(f"Skipping {comp}: listing date {listing_date} outside 2-day lookback window (ref {ref_date_str}).")
             continue
 
         # Check outcome is verified
         act_val = row.get("actual_gain_pct")
         if pd.isna(act_val) or str(act_val).strip() == "" or str(act_val).strip().upper() in ("PENDING", "NAN"):
-            logger.info(f"Outcome pending verification for {comp} (listing date {listing_date}); suppressing alert.")
+            logger.info(f"Actual outcome missing in log for {comp}; attempting outcome recording via opi.actuals...")
+            outcome_res = execute_two_tier_outcome_chain(
+                company=comp,
+                log_path=pred_path,
+            )
+            st = outcome_res.get("status")
+            if st == "RECORDED":
+                try:
+                    reloaded_df = pd.read_csv(pred_path)
+                    m = reloaded_df[(reloaded_df["company"].str.casefold() == comp.casefold()) & (reloaded_df["status"] == "FORWARD")]
+                    if not m.empty:
+                        row = m.iloc[0]
+                        act_val = row.get("actual_gain_pct")
+                except Exception:
+                    pass
+            else:
+                reason = outcome_res.get("reason", f"Status: {st}")
+                logger.info(f"Outcome unverified for {comp}: {reason}; suppressing alert.")
+                append_run_log(
+                    run_id or "stage_listing",
+                    "STAGE_LISTING",
+                    comp,
+                    "SKIPPED_UNVERIFIED_OUTCOME",
+                    reason,
+                    run_log_path=actual_run_log_path,
+                )
+                continue
+
+        if pd.isna(act_val) or str(act_val).strip() == "" or str(act_val).strip().upper() in ("PENDING", "NAN"):
+            logger.info(f"Outcome still unverified for {comp}; suppressing alert.")
+            append_run_log(
+                run_id or "stage_listing",
+                "STAGE_LISTING",
+                comp,
+                "SKIPPED_UNVERIFIED_OUTCOME",
+                "Missing actual_gain_pct after outcome chain",
+                run_log_path=actual_run_log_path,
+            )
             continue
 
         # Check idempotency
@@ -136,23 +186,28 @@ def run_listing_stage(
         actual_gain = float(act_val)
 
         # Parse feature snapshot for issue price, lot size, exchange
-        issue_price = 100.0
-        lot_size = 1
+        issue_price = None
+        lot_size = None
         exchange = "NSE"
         raw_gmp = None
-        provenance_digest = "Verified"
-        provenance_tier = "1"
 
         try:
             feats = json.loads(str(row.get("features_snapshot_json", "{}")))
             if "issue_price" in feats:
                 p_data = feats["issue_price"]
                 p_val = p_data.get("value") if isinstance(p_data, dict) else p_data
-                issue_price = float(p_val)
+                if p_val is not None and str(p_val).strip() != "":
+                    issue_price = float(p_val)
             if "lot_size" in feats:
                 l_data = feats["lot_size"]
                 l_val = l_data.get("value") if isinstance(l_data, dict) else l_data
-                lot_size = int(float(l_val))
+                if l_val is not None and str(l_val).strip() != "":
+                    lot_size = int(float(l_val))
+            if "exchange" in feats:
+                ex_val = feats["exchange"]
+                ex_str = ex_val.get("value") if isinstance(ex_val, dict) else ex_val
+                if ex_str and str(ex_str).strip():
+                    exchange = str(ex_str).strip()
             if "gmp_pct" in feats:
                 g_data = feats["gmp_pct"]
                 g_val = g_data.get("value") if isinstance(g_data, dict) else g_data
@@ -161,6 +216,19 @@ def run_listing_stage(
         except Exception:
             pass
 
+        # If issue_price or lot_size are missing, do not send alert (data missing/unverified)
+        if issue_price is None or issue_price <= 0 or lot_size is None or lot_size <= 0:
+            logger.warning(f"Missing issue_price ({issue_price}) or lot_size ({lot_size}) for {comp}; suppressing alert.")
+            append_run_log(
+                run_id or "stage_listing",
+                "STAGE_LISTING",
+                comp,
+                "SKIPPED_MISSING_DATA",
+                f"issue_price={issue_price}, lot_size={lot_size}",
+                run_log_path=actual_run_log_path,
+            )
+            continue
+
         # Fallback for raw_gmp
         if raw_gmp is None and pd.notna(row.get("gmp_pct_at_scoring")):
             try:
@@ -168,8 +236,31 @@ def run_listing_stage(
             except Exception:
                 pass
 
-        # Compute listing open price
+        # Check evidence files for exact official opening price and provenance
         listing_open = round(issue_price * (1.0 + actual_gain / 100.0), 2)
+        provenance_digest = "Verified"
+        provenance_tier = "1"
+
+        try:
+            slug = re.sub(r"[^a-z0-9]+", "-", comp.lower()).strip("-")
+            evidence_files = list((ROOT_DIR / "data" / "evidence" / "actuals").glob(f"{listing_date}_{slug}_*.json"))
+            if evidence_files:
+                ev_data = json.loads(evidence_files[0].read_text(encoding="utf-8"))
+                if "official_opening_price" in ev_data:
+                    listing_open = float(ev_data["official_opening_price"])
+                if "source_host" in ev_data:
+                    h = ev_data["source_host"].lower()
+                    if "bse" in h:
+                        exchange = "BSE"
+                    elif "nse" in h:
+                        exchange = "NSE"
+                if "snapshot_sha256" in ev_data:
+                    provenance_digest = f"SHA256:{ev_data['snapshot_sha256'][:12]}"
+                if "verification_status" in ev_data:
+                    provenance_digest = ev_data["verification_status"]
+                provenance_tier = "2" if "tier2" in str(evidence_files[0].name) else "1"
+        except Exception:
+            pass
 
         model_final = float(row.get("pred_gain_pct")) if pd.notna(row.get("pred_gain_pct")) else None
         preview_est = preview_lookup.get(comp.lower())
