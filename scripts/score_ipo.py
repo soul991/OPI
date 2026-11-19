@@ -79,7 +79,7 @@ def score_and_log_ipo(
     sub_url: str,
     gmp_url: Optional[str] = None,
     open_date: Optional[str] = None,
-    sector: str = "Other",
+    sector: Optional[str] = None,
     exchange: str = "BOTH",
     proposed_values: Optional[Dict[str, Any]] = None,
     dry_run: bool = False,
@@ -144,17 +144,18 @@ def score_and_log_ipo(
     nifty_30d, vix_val, recent_avg = get_market_data(close_date)
 
     # 3. Assemble Feature Vector
+    resolved_sector = sector or parsed.get("sector")
     features = {
         "company": company,
-        "sector": sector,
+        "sector": resolved_sector,
         "exchange": exchange,
         "open_date": open_date or close_date,
         "close_date": close_date,
         "listing_date": listing_date,
         "issue_price": parsed.get("issue_price"),
         "issue_size_cr": parsed.get("issue_size_cr"),
-        "fresh_issue_pct": parsed.get("fresh_issue_pct", 50.0),
-        "ofs_pct": parsed.get("ofs_pct", 50.0),
+        "fresh_issue_pct": parsed.get("fresh_issue_pct"),
+        "ofs_pct": parsed.get("ofs_pct"),
         "lot_size": parsed.get("lot_size"),
         "sub_qib": parsed.get("sub_qib"),
         "sub_nii": parsed.get("sub_nii"),
@@ -263,6 +264,15 @@ def score_and_log_ipo(
         raise ValueError(f"REJECTED_FORWARD_VALIDATION: {msg}")
 
     # 6. Append to Log and Regenerate Dashboard
+    champ_model_version = "v4.0.0-champion"
+    reg_path = ROOT_DIR / "model" / "registry.json"
+    if reg_path.exists():
+        try:
+            reg_data = json.loads(reg_path.read_text(encoding="utf-8"))
+            champ_model_version = reg_data.get("active_champion", champ_model_version)
+        except Exception:
+            pass
+
     append_prediction_log(
         company=company,
         open_date=features["open_date"],
@@ -274,7 +284,7 @@ def score_and_log_ipo(
         gmp_pct_at_scoring=res.get("gmp_pct"),
         status="FORWARD",
         notes=notes,
-        model_version="v4.0.0-champion",
+        model_version=champ_model_version,
     )
     render_dashboard_html()
     print("  Successfully logged prediction and refreshed dashboard.")
@@ -290,7 +300,7 @@ def main():
     parser.add_argument("--overview-url", required=True, help="URL to IPO overview page")
     parser.add_argument("--sub-url", required=True, help="URL to final subscription page")
     parser.add_argument("--gmp-url", help="URL to GMP history page")
-    parser.add_argument("--sector", default="Other", help="Company sector classification")
+    parser.add_argument("--sector", default=None, help="Company sector classification")
     parser.add_argument("--exchange", default="BOTH", help="Listing exchange (NSE, BSE, BOTH)")
     parser.add_argument("--dry-run", action="store_true", help="Perform ingest and scoring without writing log")
 

@@ -136,3 +136,78 @@ def test_research_agent_failure_falls_back_to_deterministic(tmp_path, monkeypatc
                 df = pd.read_csv(synthetic_run_log)
                 fail_rows = df[(df["action"] == "RESEARCH_AGENT") & (df["status"] == "FAILED")]
                 assert not fail_rows.empty
+
+
+def test_score_ipo_preserves_nan_splits_and_reads_registry_model_version(tmp_path, monkeypatch):
+    """H-13: score_and_log_ipo must not fabricate 50/50 splits or default sector='Other'."""
+    monkeypatch.setenv("OPI_ENV", "test")
+
+    mock_parsed = {
+        "issue_price": 120.0,
+        "issue_size_cr": 250.0,
+        # fresh_issue_pct and ofs_pct intentionally missing
+        "lot_size": 100,
+        "sub_qib": 5.0,
+        "sub_nii": 3.0,
+        "sub_retail": 1.5,
+        "sub_total": 3.5,
+        "gmp_pct": 20.0,
+        "gmp_as_of_date": "2026-11-02",
+    }
+
+    mock_schema = MagicMock(spec=IPOCandidateSchema)
+    mock_schema.notes = "Research run via mock"
+    mock_schema.grounding_metrics.return_value = {
+        "total_fields": 10,
+        "populated_fields": 5,
+        "verified_fields": 5,
+        "failed_grounding": 0,
+        "fetch_failed": 0,
+        "grounding_rate_pct": 100.0,
+    }
+    # Research agent also doesn't find fresh_issue_pct / ofs_pct
+    mock_schema.to_model_features.return_value = {}
+    mock_schema.model_dump.return_value = {}
+
+    synthetic_run_log = tmp_path / "run_log.csv"
+    synthetic_pred_log = tmp_path / "prediction_log.csv"
+    monkeypatch.setattr("opi.log.RUN_LOG_PATH", synthetic_run_log)
+    monkeypatch.setattr("opi.log.LOG_PATH", synthetic_pred_log)
+    monkeypatch.setattr("opi.log.MODEL_VERSIONS_PATH", tmp_path / "model_versions.csv")
+    monkeypatch.setattr("scripts.score_ipo.render_dashboard_html", lambda: None)
+
+    with patch("scripts.score_ipo.ingest_ipo_data", return_value=mock_parsed), \
+         patch("scripts.score_ipo.get_market_data", return_value=(1.5, 13.5, 12.0)), \
+         patch("opi.research_agent.execute_research_run", return_value=mock_schema):
+        dyn_listing = (date.today() + timedelta(days=5)).isoformat()
+        dyn_close = (date.today() - timedelta(days=2)).isoformat()
+        res = score_and_log_ipo(
+            company="No Fabricated Splits Limited",
+            listing_date=dyn_listing,
+            close_date=dyn_close,
+            overview_url="https://mock.com/overview",
+            sub_url="https://mock.com/sub",
+            dry_run=False,
+        )
+        assert res is not None
+
+        # Check logged prediction row
+        pred_df = pd.read_csv(synthetic_pred_log)
+        assert len(pred_df) == 1
+        logged_row = pred_df.iloc[0]
+
+        # Verify model_version is read from registry.json
+        import json
+        from opi.log import ROOT_DIR
+        reg = json.loads((ROOT_DIR / "model" / "registry.json").read_text(encoding="utf-8"))
+        feats = json.loads(logged_row["features_snapshot_json"])
+        assert feats.get("_model_version") == reg["active_champion"]
+
+        # Verify model_versions.csv records the champion model version
+        mv_df = pd.read_csv(tmp_path / "model_versions.csv")
+        assert mv_df.iloc[0]["model_version"] == reg["active_champion"]
+
+        # Verify fresh_issue_pct and ofs_pct are NOT fabricated to 50.0
+        assert feats.get("fresh_issue_pct") is None or pd.isna(feats.get("fresh_issue_pct")), "fresh_issue_pct must not default to 50.0"
+        assert feats.get("ofs_pct") is None or pd.isna(feats.get("ofs_pct")), "ofs_pct must not default to 50.0"
+        assert feats.get("sector") != "Other", "sector must not default to 'Other'"

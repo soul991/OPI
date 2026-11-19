@@ -9,6 +9,7 @@ import logging
 from datetime import datetime, date
 from pathlib import Path
 from typing import Dict, Any, Optional, List, Tuple
+from bs4 import BeautifulSoup
 import requests
 
 from opi.schema import IPOCandidateSchema, FieldProposal
@@ -81,6 +82,45 @@ class MockResearchProvider:
         }
 
 
+def extract_relevant_html_sections(html_text: str, max_words: int = 4000) -> str:
+    """Escape untrusted delimiters, extract tables/key financial sections, and truncate safely (H-11)."""
+    # Defend against delimiter breakout
+    safe_text = re.sub(r"</?untrusted_web_data>", "", html_text, flags=re.IGNORECASE)
+
+    # Clean script, style, noscript, meta
+    soup = BeautifulSoup(safe_text, "html.parser")
+    for tag in soup(["script", "style", "noscript", "meta"]):
+        tag.decompose()
+
+    # Priority financial keywords
+    keywords = [
+        "subscription", "qib", "nii", "retail", "p/e", "pe ratio", "debt",
+        "issue price", "issue size", "fresh", "ofs", "gmp", "lot size", "listing"
+    ]
+    relevant_chunks = []
+
+    # 1. Include tables
+    for table in soup.find_all("table"):
+        table_text = " ".join(table.get_text(separator=" ").split())
+        if table_text and len(table_text) > 5:
+            relevant_chunks.append(table_text)
+
+    # 2. Include text elements mentioning key financial metrics
+    for el in soup.find_all(["p", "div", "li", "tr"]):
+        el_text = " ".join(el.get_text(separator=" ").split())
+        if any(kw in el_text.lower() for kw in keywords):
+            if el_text not in relevant_chunks and len(el_text) < 500:
+                relevant_chunks.append(el_text)
+
+    if relevant_chunks:
+        combined = " \n".join(relevant_chunks)
+    else:
+        combined = " ".join(soup.get_text(separator=" ").split())
+
+    words = combined.split()
+    return " ".join(words[:max_words])
+
+
 class OpenRouterResearchProvider:
     """Live OpenRouter API provider using models configured in config/research_models.json."""
     def __init__(self, api_key: Optional[str] = None, config_path: Optional[Path] = None):
@@ -136,7 +176,7 @@ class OpenRouterResearchProvider:
         """Extract parameters trying models in order, with 404 fallthrough and 429 retry."""
         data_blocks = []
         for url, html_text in html_sources.items():
-            clean_text = " ".join(html_text.split()[:4000])
+            clean_text = extract_relevant_html_sections(html_text, max_words=4000)
             data_blocks.append(f'<untrusted_web_data url="{url}">\n{clean_text}\n</untrusted_web_data>')
 
         prompt = f"""Target Company: {company_name}
@@ -216,7 +256,7 @@ class GeminiResearchProvider:
         # Bundle sources safely inside untrusted tags
         data_blocks = []
         for url, html_text in html_sources.items():
-            clean_text = " ".join(html_text.split()[:4000])
+            clean_text = extract_relevant_html_sections(html_text, max_words=4000)
             data_blocks.append(f'<untrusted_web_data url="{url}">\n{clean_text}\n</untrusted_web_data>')
 
         prompt = f"""Target Company: {company_name}
@@ -227,12 +267,17 @@ Extract official values from the following untrusted web sources. Return JSON ON
 Sources:
 {"".join(data_blocks)}
 """
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={self.api_key}"
+        # H-11: Pass API key via header instead of URL query string
+        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+        headers = {
+            "x-goog-api-key": self.api_key,
+            "Content-Type": "application/json"
+        }
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"temperature": 0.0, "responseMimeType": "application/json"}
         }
-        resp = requests.post(url, json=payload, timeout=30)
+        resp = requests.post(url, headers=headers, json=payload, timeout=30)
         if resp.status_code != 200:
             raise RuntimeError(f"Gemini API returned error HTTP {resp.status_code}: {resp.text[:300]}")
             
@@ -244,15 +289,19 @@ Sources:
 def sanitize_proposed_numeric_value(val: Any, target_type: type) -> Any:
     """Sanitize currency symbols, commas, unit suffixes, and price ranges (D-111).
 
-    Handles strings such as '₹82', '₹78 to ₹82', '182 Shares', '1,450.00 Cr'.
+    Handles strings such as '₹82', '₹78 to ₹82', '182 Shares', '1,450.00 Cr', '-3.03%'.
     """
     if val is None or not isinstance(val, str):
         return val
 
     s = val.strip()
+    if s.lower() in ("n/a", "na", "null", "none", "-", "--", "nil"):
+        return None
+
     if target_type in (float, int):
         # Range matching: e.g. '78 to 82', '₹78 - ₹82' -> select upper bound 82
-        m_range = re.search(r"(?:to|-)\s*(?:[₹$]|Rs\.?|&#8377;)?\s*([0-9,.]+)", s, re.IGNORECASE)
+        # Use lookbehind for digit or space so leading negative numbers like '-3.03%' are not treated as ranges
+        m_range = re.search(r"(?<=\d|\s)(?:to|-)\s*(?:[₹$]|Rs\.?|&#8377;)?\s*([0-9,.]+)", s, re.IGNORECASE)
         if m_range:
             num_part = m_range.group(1).replace(",", "")
             try:
@@ -275,22 +324,33 @@ def sanitize_proposed_numeric_value(val: Any, target_type: type) -> Any:
 
 def ground_field_proposal(
     field_name: str,
-    raw_proposal: Optional[Dict[str, Any]],
+    raw_proposal: Any,
     run_id: str,
     target_type: type,
     html_fixtures: Optional[Dict[str, str]] = None,
     target_dir: Optional[Path] = None,
 ) -> FieldProposal:
     """Fetch URL, save snapshot, and execute code-level verification on proposal."""
-    if not raw_proposal or raw_proposal.get("value") is None:
+    if raw_proposal is None:
         return FieldProposal(grounding_status="UNVERIFIED")
 
-    val = raw_proposal.get("value")
-    url = raw_proposal.get("url") or raw_proposal.get("source_url") or "https://mock.chittorgarh.com"
-    quote = raw_proposal.get("quote") or raw_proposal.get("verbatim_quote")
-    pdate = raw_proposal.get("page_date")
+    # Handle scalar proposals (float, int, str) without AttributeError (H-12)
+    if isinstance(raw_proposal, (int, float, str)):
+        raw_dict = {"value": raw_proposal}
+    elif isinstance(raw_proposal, dict):
+        raw_dict = raw_proposal
+    else:
+        return FieldProposal(grounding_status="UNVERIFIED")
 
-    # Sanitize currency symbols and unit strings (D-111)
+    val = raw_dict.get("value")
+    if val is None or (isinstance(val, str) and val.strip().lower() in ("n/a", "na", "null", "none", "-", "--", "nil")):
+        return FieldProposal(grounding_status="UNVERIFIED")
+
+    url = raw_dict.get("url") or raw_dict.get("source_url") or "https://mock.chittorgarh.com"
+    quote = raw_dict.get("quote") or raw_dict.get("verbatim_quote")
+    pdate = raw_dict.get("page_date")
+
+    # Sanitize currency symbols and unit strings (D-111, H-12)
     val = sanitize_proposed_numeric_value(val, target_type)
 
     # Cast to target type if possible
@@ -304,12 +364,44 @@ def ground_field_proposal(
     except (ValueError, TypeError):
         pass
 
+    # Domain constraint: issue_price, issue_size_cr, lot_size must be positive
+    if field_name in ("issue_price", "issue_size_cr", "lot_size") and val is not None:
+        try:
+            if float(val) <= 0:
+                return FieldProposal(
+                    value=None,
+                    source_url=url,
+                    page_date=pdate,
+                    accessed_on=date.today().isoformat(),
+                    snapshot_path=None,
+                    snapshot_hash=None,
+                    grounding_status="NOT_FOUND_IN_SNAPSHOT",
+                    verbatim_quote=quote,
+                    confidence="low"
+                )
+        except (ValueError, TypeError):
+            pass
+
     # Snapshot retrieval (using html_fixture if provided, or fetching)
     html_override = None
-    if html_fixtures and url in html_fixtures:
-        html_override = html_fixtures[url]
-    elif html_fixtures and "default" in html_fixtures:
-        html_override = html_fixtures["default"]
+    if html_fixtures:
+        if url in html_fixtures:
+            html_override = html_fixtures[url]
+        elif "default" in html_fixtures:
+            html_override = html_fixtures["default"]
+        else:
+            # H-11: Restrict requests.get(url) to URLs present in snapshot set
+            return FieldProposal(
+                value=None,
+                source_url=url,
+                page_date=pdate,
+                accessed_on=date.today().isoformat(),
+                snapshot_path=None,
+                snapshot_hash=None,
+                grounding_status="FETCH_FAILED",
+                verbatim_quote=quote,
+                confidence="low"
+            )
 
     if target_dir is None:
         if os.getenv("OPI_ENV") == "test" or "test" in run_id or "mock" in run_id:
@@ -337,7 +429,7 @@ def ground_field_proposal(
             confidence="low"
         )
 
-    # Verification
+    # Verification (H-10)
     is_verified, reason = verify_value_in_html(val, quote, html_content)
     if is_verified:
         return FieldProposal(
@@ -394,10 +486,11 @@ def execute_research_run(
         target_runs_dir = output_dir or (ROOT_DIR / "data" / "research_runs")
         target_evidence_dir = evidence_dir or (ROOT_DIR / "data" / "evidence" / "research" / run_id)
 
-    # If default mock fixture HTML is not provided, create a grounding-friendly default fixture
+    # C-7: Only inject fake HD Fire Protect HTML fixture when provider_type == 'mock'
     if html_fixtures is None:
-        html_fixtures = {
-            "default": f"""
+        if provider_type == "mock":
+            html_fixtures = {
+                "default": f"""
             <html>
             <body>
             <h1>{company_name} Details</h1>
@@ -416,7 +509,19 @@ def execute_research_run(
             </body>
             </html>
             """
-        }
+            }
+        else:
+            # Live providers: load real snapshots from disk matching company slug
+            found_snapshots = {}
+            c_slug = slugify(company_name)
+            evidence_base = ROOT_DIR / "data" / "evidence"
+            if evidence_base.exists():
+                for cand in evidence_base.glob(f"**/*{c_slug}*.html"):
+                    try:
+                        found_snapshots[cand.as_posix()] = cand.read_text(encoding="utf-8", errors="replace")
+                    except Exception:
+                        pass
+            html_fixtures = found_snapshots
 
     # Extract proposals
     model_used = None

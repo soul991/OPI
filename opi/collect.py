@@ -67,36 +67,28 @@ def extract_clean_text_from_html(html_content: str) -> str:
     return " ".join(soup.get_text(separator=" ").split())
 
 
-def verify_value_in_html(
-    value: Any,
-    quote: Optional[str],
-    html_content: str,
-    tolerance: float = 0.05
-) -> Tuple[bool, str]:
-    """Verify that a proposed value or quote actually exists in the saved HTML text."""
-    if html_content is None or str(html_content).strip() == "":
-        return False, "Empty HTML content"
-        
-    plain_text = extract_clean_text_from_html(html_content)
-    
-    # Check verbatim quote if provided
-    if quote and str(quote).strip():
-        q_clean = " ".join(str(quote).split())
-        if q_clean.lower() in plain_text.lower():
-            return True, f"Verified via verbatim quote match: '{q_clean[:40]}...'"
-
+def _value_in_text(value: Any, text: str, tolerance: float = 0.05) -> Tuple[bool, str]:
+    """Check if value appears in text string (numbers, dates, phrases)."""
     if value is None:
         return False, "Null value"
 
+    # Handle zero value financial equivalences
+    if isinstance(value, (int, float)) and abs(float(value)) <= tolerance:
+        if re.search(r"\b0(?:\.0+)?%?\b", text):
+            return True, "Zero numeric match"
+        if any(kw in text.lower() for kw in [
+            "entirely offer for sale", "entirely ofs", "100% ofs", "no fresh issue",
+            "entirely fresh issue", "no ofs", "nil"
+        ]):
+            return True, "Zero value inferred from financial terms"
+
     # Float verification with tolerance
     if isinstance(value, float):
-        # 1. Exact string search for standard representations
         val_str = f"{value:.2f}"
-        if val_str in plain_text or f"{value:.1f}" in plain_text or str(value) in plain_text:
+        if val_str in text or f"{value:.1f}" in text or str(value) in text:
             return True, f"Exact numeric string match for {value}"
-            
-        # 2. Regex extract numbers and check tolerance
-        tokens = re.findall(r"[-+]?(?:\d*\.\d+|\d+)", plain_text)
+
+        tokens = re.findall(r"[-+]?(?:\d*\.\d+|\d+)", text)
         for t in tokens:
             try:
                 num = float(t)
@@ -109,14 +101,13 @@ def verify_value_in_html(
     # Integer verification
     if isinstance(value, int) and not isinstance(value, bool):
         val_str = str(value)
-        # Check integer word boundary match in plain text
-        if re.search(r"\b" + re.escape(val_str) + r"\b", plain_text):
+        if re.search(r"\b" + re.escape(val_str) + r"\b", text):
             return True, f"Integer exact match for {value}"
         return False, f"Integer {value} not found in text"
 
     # String verification
     val_str = str(value).strip().lower()
-    if val_str and val_str in plain_text.lower():
+    if val_str and val_str in text.lower():
         return True, f"Substring match for '{value}'"
 
     # Try date format variations if value is an ISO date string
@@ -132,12 +123,38 @@ def verify_value_in_html(
                 dt.strftime("%d/%m/%Y").lower()
             ]
             for variant in date_variants:
-                if variant in plain_text.lower():
+                if variant in text.lower():
                     return True, f"Date format match for '{value}' as '{variant}'"
         except Exception:
             pass
 
-    return False, f"Value '{value}' not found in snapshot text"
+    return False, f"Value '{value}' not found in text"
+
+
+def verify_value_in_html(
+    value: Any,
+    quote: Optional[str],
+    html_content: str,
+    tolerance: float = 0.05
+) -> Tuple[bool, str]:
+    """Verify that a proposed value and quote actually exist in the saved HTML text."""
+    if html_content is None or str(html_content).strip() == "":
+        return False, "Empty HTML content"
+        
+    plain_text = extract_clean_text_from_html(html_content)
+    
+    # Check verbatim quote if provided
+    if quote and str(quote).strip():
+        q_clean = " ".join(str(quote).split())
+        if q_clean.lower() not in plain_text.lower():
+            return False, f"Quote '{q_clean[:40]}...' not found in snapshot HTML text"
+        # H-10: Value must appear in the quote
+        val_in_quote, reason = _value_in_text(value, q_clean, tolerance=tolerance)
+        if not val_in_quote:
+            return False, f"Proposed value '{value}' does not appear in quoted text '{q_clean[:40]}...': {reason}"
+        return True, f"Verified in quote and snapshot: {reason}"
+
+    return _value_in_text(value, plain_text, tolerance=tolerance)
 
 
 def save_evidence_snapshot(
