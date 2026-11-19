@@ -178,6 +178,7 @@ def score_dataframe(df, art, notes_override=None, log_file=LOG_PATH, status="FOR
                 "actual_gain_pct": "",  # Strictly empty at initial scoring
                 "status": str(status or row.get("status") or "FORWARD").strip(),
                 "notes": combined_notes,
+                "model_version": scored.get("model_version", "v4.0.0-champion"),
             }
             append_prediction_row(record, log_file=log_file)
 
@@ -187,10 +188,11 @@ def score_dataframe(df, art, notes_override=None, log_file=LOG_PATH, status="FOR
         missing = [c for c in FEATURES if pd.isna(row.get(c)) or row.get(c) == ""]
 
         # Formatted output
+        display_scored_at = record.get("scored_at") or datetime.now().isoformat()
         print("\n" + "=" * 78)
         print(f"  PREDICTION LOGGED: {company_name}")
         print("=" * 78)
-        print(f"Scored At               : {now_iso}")
+        print(f"Scored At               : {display_scored_at}")
         print(f"Dates (Open/Close/List) : {record['open_date'] or 'N/A'} / {record['close_date'] or 'N/A'} / {record['listing_date'] or 'N/A'}")
         
         issue_price = f"₹{row.get('issue_price')}" if pd.notna(row.get('issue_price')) else "N/A"

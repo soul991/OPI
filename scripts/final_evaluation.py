@@ -69,6 +69,20 @@ def run_paired_bootstrap(
     return obs_diff, ci_lower, ci_upper
 
 
+def get_champion_half_width() -> float:
+    """Retrieve conformal_half_width_80 from active champion in registry.json."""
+    reg_path = ROOT_DIR / "model" / "registry.json"
+    if reg_path.exists():
+        try:
+            with open(reg_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            champ_key = data.get("active_champion", "v4.0.0-champion")
+            return float(data.get("models", {}).get(champ_key, {}).get("conformal_half_width_80", 23.13))
+        except Exception:
+            pass
+    return 23.13
+
+
 def evaluate_cohort(df: pd.DataFrame) -> Dict[str, Any]:
     """Calculate preregistered evaluation metrics for a cohort of forward IPOs."""
     n = len(df)
@@ -86,7 +100,8 @@ def evaluate_cohort(df: pd.DataFrame) -> Dict[str, Any]:
     baseline_abs_err = np.abs(baseline_preds - actuals)
     res["baseline_mae"] = float(np.mean(baseline_abs_err))
 
-    # Conformal interval coverage
+    # Conformal interval coverage (dynamically using active champion half-width)
+    nominal_half_width = get_champion_half_width()
     covered_count = 0
     for _, row in df.iterrows():
         try:
@@ -94,10 +109,9 @@ def evaluate_cohort(df: pd.DataFrame) -> Dict[str, Any]:
                 low = float(row["pred_gain_q05"])
                 high = float(row["pred_gain_q95"])
             else:
-                # Default nominal interval from conformal calibration (+/- 14 pp)
                 pred_val = float(row["pred_gain_pct"])
-                low = pred_val - 14.2
-                high = pred_val + 14.2
+                low = pred_val - nominal_half_width
+                high = pred_val + nominal_half_width
             act = float(row["actual_gain_pct"])
             if low <= act <= high:
                 covered_count += 1
@@ -116,19 +130,30 @@ def evaluate_cohort(df: pd.DataFrame) -> Dict[str, Any]:
     dir_acc = float(np.mean(pred_dir == act_dir)) * 100.0
     res["directional_accuracy_pct"] = dir_acc
 
-    # Brier score (if probability available)
+    # Brier score (strictly evaluated against actual_gain_pct > 10.0 with index alignment)
     prob_col = "pred_prob_gt10" if "pred_prob_gt10" in df.columns else ("p_good" if "p_good" in df.columns else None)
-    if prob_col and df[prob_col].notna().any():
-        probs = df[prob_col].dropna().astype(float).values
-        brier = float(np.mean((probs - act_dir[:len(probs)].astype(float)) ** 2))
-        res["brier_score"] = brier
+    if prob_col:
+        valid_prob_mask = df[prob_col].notna() & df["actual_gain_pct"].notna()
+        valid_rows = df[valid_prob_mask]
+        if not valid_rows.empty:
+            p_vals = pd.to_numeric(valid_rows[prob_col], errors="coerce")
+            act_vals = pd.to_numeric(valid_rows["actual_gain_pct"], errors="coerce")
+            both_valid = p_vals.notna() & act_vals.notna()
+            if both_valid.any():
+                p_arr = p_vals[both_valid].astype(float).values
+                y_arr = (act_vals[both_valid].astype(float).values > 10.0).astype(float)
+                res["brier_score"] = float(np.mean((p_arr - y_arr) ** 2))
+            else:
+                res["brier_score"] = None
+        else:
+            res["brier_score"] = None
     else:
-        res["brier_score"] = 0.1500
+        res["brier_score"] = None
 
     # GMP comparison (subset with GMP observed)
     gmp_col = "gmp_pct_at_scoring" if "gmp_pct_at_scoring" in df.columns else ("gmp_pct" if "gmp_pct" in df.columns else None)
     if gmp_col:
-        gmp_mask = df[gmp_col].notna() & (df[gmp_col].astype(str).str.strip() != "")
+        gmp_mask = df[gmp_col].notna() & (df[gmp_col].astype(str).str.strip() != "") & (df[gmp_col].astype(str).str.lower() != "nan")
         gmp_df = df[gmp_mask].copy()
     else:
         gmp_df = pd.DataFrame()
@@ -190,6 +215,17 @@ def generate_evaluation_report(
     now_utc = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
+    gmp_mae_full = f"{full_res['gmp_mae']:.2f} pp" if full_res.get('gmp_mae') is not None else "N/A"
+    gmp_mae_core = f"{core_res['gmp_mae']:.2f} pp" if core_res.get('gmp_mae') is not None else "N/A"
+    model_mae_on_gmp_full = f"{full_res['model_mae_on_gmp']:.2f} pp" if full_res.get('model_mae_on_gmp') is not None else "N/A"
+    model_mae_on_gmp_core = f"{core_res['model_mae_on_gmp']:.2f} pp" if core_res.get('model_mae_on_gmp') is not None else "N/A"
+    diff_obs_full = f"{full_res['mae_diff_obs']:+.2f} pp" if full_res.get('gmp_mae') is not None else "N/A"
+    diff_obs_core = f"{core_res['mae_diff_obs']:+.2f} pp" if core_res.get('gmp_mae') is not None else "N/A"
+    ci_full_str = f"[{full_res['bootstrap_ci'][0]:+.2f}, {full_res['bootstrap_ci'][1]:+.2f}]" if full_res.get('gmp_mae') is not None else "N/A"
+    ci_core_str = f"[{core_res['bootstrap_ci'][0]:+.2f}, {core_res['bootstrap_ci'][1]:+.2f}]" if core_res.get('gmp_mae') is not None else "N/A"
+    brier_full = f"{full_res['brier_score']:.4f}" if full_res.get('brier_score') is not None else "N/A"
+    brier_core = f"{core_res['brier_score']:.4f}" if core_res.get('brier_score') is not None else "N/A"
+
     lines = [
         "# Formal Prospective Evaluation Report (n = 30)",
         "",
@@ -206,18 +242,18 @@ def generate_evaluation_report(
         "| Metric | Full Cohort (n = " + str(full_res['n']) + ") | Core Cohort (n = " + str(core_res['n']) + ") | Benchmark / Target |",
         "|---|---|---|---|",
         f"| **Model MAE** | **{full_res['model_mae']:.2f} pp** | **{core_res['model_mae']:.2f} pp** | Baseline: {full_res['baseline_mae']:.2f} pp |",
-        f"| **GMP MAE (on GMP rows)** | {full_res['gmp_mae']:.2f} pp (n={full_res['n_gmp']}) | {core_res['gmp_mae']:.2f} pp (n={core_res['n_gmp']}) | Heuristic Benchmark |",
-        f"| **Model MAE (on GMP rows)** | {full_res['model_mae_on_gmp']:.2f} pp | {core_res['model_mae_on_gmp']:.2f} pp | Direct Paired Comparison |",
-        f"| **Mean Paired $\\Delta$ (GMP - Model)** | {full_res['mae_diff_obs']:+.2f} pp | {core_res['mae_diff_obs']:+.2f} pp | Positive = Model Superior |",
-        f"| **95% Bootstrap CI** | `[{full_res['bootstrap_ci'][0]:+.2f}, {full_res['bootstrap_ci'][1]:+.2f}]` | `[{core_res['bootstrap_ci'][0]:+.2f}, {core_res['bootstrap_ci'][1]:+.2f}]` | 2,000 resamples (seed 42) |",
-        f"| **90% Conformal Coverage** | {full_res['conformal_coverage_pct']:.1f}% ({full_res['conformal_covered_count']}/{full_res['n']}) | {core_res['conformal_coverage_pct']:.1f}% ({core_res['conformal_covered_count']}/{core_res['n']}) | Nominal 90% |",
+        f"| **GMP MAE (on GMP rows)** | {gmp_mae_full} (n={full_res['n_gmp']}) | {gmp_mae_core} (n={core_res['n_gmp']}) | Heuristic Benchmark |",
+        f"| **Model MAE (on GMP rows)** | {model_mae_on_gmp_full} | {model_mae_on_gmp_core} | Direct Paired Comparison |",
+        f"| **Mean Paired $\\Delta$ (GMP - Model)** | {diff_obs_full} | {diff_obs_core} | Positive = Model Superior |",
+        f"| **95% Bootstrap CI** | `{ci_full_str}` | `{ci_core_str}` | 2,000 resamples (seed 42) |",
+        f"| **80% Conformal Coverage** | {full_res['conformal_coverage_pct']:.1f}% ({full_res['conformal_covered_count']}/{full_res['n']}) | {core_res['conformal_coverage_pct']:.1f}% ({core_res['conformal_covered_count']}/{core_res['n']}) | Nominal 80% |",
         f"| **Coverage 95% Wilson CI** | `[{full_res['conformal_wilson_ci'][0]:.1f}%, {full_res['conformal_wilson_ci'][1]:.1f}%]` | `[{core_res['conformal_wilson_ci'][0]:.1f}%, {core_res['conformal_wilson_ci'][1]:.1f}%]` | Binomial Score Interval |",
         f"| **Directional Accuracy** | {full_res['directional_accuracy_pct']:.1f}% | {core_res['directional_accuracy_pct']:.1f}% | Chance ~ 50% |",
-        f"| **Brier Score** | {full_res['brier_score']:.4f} | {core_res['brier_score']:.4f} | Lower is better |",
+        f"| **Brier Score** | {brier_full} | {brier_core} | Lower is better |",
         "",
         "## 3. Preregistered Wording Rule Compliance Audit",
         "",
-        f"- Full cohort 95% bootstrap interval: `[{full_res['bootstrap_ci'][0]:+.2f}, {full_res['bootstrap_ci'][1]:+.2f}]`",
+        f"- Full cohort 95% bootstrap interval: `{ci_full_str}`",
         f"- Includes zero: **{'YES' if full_res['bootstrap_ci'][0] <= 0 <= full_res['bootstrap_ci'][1] else 'NO'}**",
         f"- Applied phrasing category: **`{full_res['wording']}`**",
         "",

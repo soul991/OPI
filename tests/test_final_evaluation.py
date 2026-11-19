@@ -107,3 +107,48 @@ def test_full_evaluation_on_synthetic_fixture(tmp_path):
     assert "GMP MAE" in report_text
     assert "Wilson CI" in report_text
     assert "95% Bootstrap CI" in report_text
+
+
+def test_brier_score_evaluates_against_gain_gt_10():
+    """Brier score for P(gain > 10%) must be evaluated against actual_gain_pct > 10.0, not > 0.0."""
+    df = pd.DataFrame({
+        "actual_gain_pct": [5.0, 15.0],
+        "pred_gain_pct": [10.0, 20.0],
+        "pred_prob_gt10": [0.9, 0.1],
+        "gmp_pct_at_scoring": [10.0, 20.0],
+    })
+    res = evaluate_cohort(df)
+    assert res["brier_score"] == pytest.approx(0.81, rel=1e-3)
+
+
+def test_evaluate_cohort_zero_gmp_does_not_crash(tmp_path):
+    """Cohort evaluation with 0 GMP rows must compute valid metrics and not crash in markdown report."""
+    df = pd.DataFrame({
+        "actual_gain_pct": [5.0, 15.0],
+        "pred_gain_pct": [6.0, 14.0],
+        "pred_prob_gt10": [0.2, 0.8],
+        "gmp_pct_at_scoring": [np.nan, None],
+        "company": ["Corp A", "Corp B"],
+        "listing_date": ["2026-11-01", "2026-11-02"],
+    })
+    res = evaluate_cohort(df)
+    assert res["n_gmp"] == 0
+
+    out_file = tmp_path / "zero_gmp_report.md"
+    generate_evaluation_report(res, res, out_path=out_file)
+    assert out_file.exists()
+    content = out_file.read_text(encoding="utf-8")
+    assert "GMP MAE" in content
+
+
+def test_brier_score_row_alignment_with_nans():
+    """Brier score calculation must preserve row alignment when probabilities contain NaNs."""
+    df = pd.DataFrame({
+        "actual_gain_pct": [5.0, 25.0, 15.0],
+        "pred_gain_pct": [10.0, 20.0, 12.0],
+        "pred_prob_gt10": [0.9, np.nan, 0.1],
+        "gmp_pct_at_scoring": [10.0, 20.0, 12.0],
+    })
+    res = evaluate_cohort(df)
+    assert res["brier_score"] == pytest.approx(0.81, rel=1e-3)
+

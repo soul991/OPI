@@ -19,7 +19,8 @@ import pandas as pd
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 LOG_PATH = ROOT_DIR / "predictions" / "prediction_log.csv"
-DEFAULT_OUTPUT_PATH = ROOT_DIR / "phases" / "Phase 12" / "forward_postmortem.md"
+DEFAULT_OUTPUT_PATH = ROOT_DIR / "docs" / "forward_postmortem.md"
+CORRECTIONS_PATH = ROOT_DIR / "predictions" / "outcome_corrections.csv"
 
 try:
     from opi.market import get_nifty_market_move
@@ -38,6 +39,17 @@ def generate_postmortem(output_path: Optional[Path] = None) -> str:
     df = pd.read_csv(LOG_PATH, dtype=str)
     fwd = df[df["status"].str.strip() == "FORWARD"].copy()
     listed = fwd[fwd["actual_gain_pct"].notna() & (fwd["actual_gain_pct"].str.strip() != "") & (fwd["actual_gain_pct"].str.lower() != "nan")].copy()
+
+    # Apply outcome corrections
+    if CORRECTIONS_PATH.exists():
+        try:
+            corr_df = pd.read_csv(CORRECTIONS_PATH, dtype=str)
+            for _, c_row in corr_df.iterrows():
+                if c_row.get("field") == "actual_gain_pct":
+                    c_mask = (listed["company"].str.strip() == c_row["company"].strip()) & (listed["listing_date"].str.strip() == c_row["listing_date"].strip())
+                    listed.loc[c_mask, "actual_gain_pct"] = c_row["new_value"].strip()
+        except Exception:
+            pass
 
     records: List[Dict[str, Any]] = []
     for _, r in listed.iterrows():
@@ -123,6 +135,14 @@ def generate_postmortem(output_path: Optional[Path] = None) -> str:
     with_gmp = df_rec[df_rec["has_gmp"]]
     without_gmp = df_rec[~df_rec["has_gmp"]]
 
+    if len(without_gmp) == 1:
+        no_gmp_desc = f"Model MAE = **{without_gmp['err_model'].iloc[0]:.2f} pp** (pred {without_gmp['pred_gain'].iloc[0]:+.2f}% vs actual {without_gmp['act_gain'].iloc[0]:+.2f}%)"
+    elif len(without_gmp) > 1:
+        no_gmp_cos = ", ".join(without_gmp["company"].tolist()[:3])
+        no_gmp_desc = f"Model MAE = **{without_gmp['err_model'].mean():.2f} pp** (across {len(without_gmp)} IPOs including {no_gmp_cos})"
+    else:
+        no_gmp_desc = "All evaluated IPOs had observed GMP."
+
     lines.extend([
         "",
         "---",
@@ -132,7 +152,7 @@ def generate_postmortem(output_path: Optional[Path] = None) -> str:
         f"- **Overall Model MAE (n={n_listed})**: **{mean_err_model:.2f} pp**.",
         f"- **Overall Raw GMP MAE (n={len(with_gmp)} with GMP)**: **{mean_err_gmp:.2f} pp**.",
         f"- **GMP Availability Subset ($n = {len(with_gmp)}$)**: Model MAE = **{with_gmp['err_model'].mean():.2f} pp** vs GMP MAE = **{mean_err_gmp:.2f} pp**.",
-        f"- **No-GMP Subset ($n = {len(without_gmp)}$, Fusion CX)**: Model MAE = **{without_gmp['err_model'].iloc[0]:.2f} pp** (pred {without_gmp['pred_gain'].iloc[0]:+.2f}% vs actual {without_gmp['act_gain'].iloc[0]:+.2f}%).",
+        f"- **No-GMP Subset ($n = {len(without_gmp)}$)**: {no_gmp_desc}.",
         "",
         "---",
         "",
