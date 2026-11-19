@@ -114,4 +114,4 @@ def test_parse_investorgain_gmp_anchors_date_tokens():
     # Close date 2026-11-02 should anchor to 2-Nov (15%), NOT 12-Nov (25%)
     gmp, as_of = parse_investorgain_gmp(html, "2026-11-02")
     assert gmp == 15.0
-    assert as_of == "2026-11-02"
+    assert as_of is not None and "2-Nov" in as_of

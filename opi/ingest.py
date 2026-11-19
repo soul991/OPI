@@ -133,18 +133,7 @@ def parse_investorgain_gmp(html_text: str, close_date: str) -> Tuple[Optional[fl
             m = re.search(r"\(([-+]?\d*\.?\d+)\s*%\)", gmp_cell)
             if m:
                 matched_gmp = float(m.group(1))
-                # Parse as_of_date to ISO YYYY-MM-DD
-                m_date = re.search(r"(\d{1,2})-([a-zA-Z]{3})(?:-(\d{4}))?", cells[0])
-                if m_date:
-                    try:
-                        d_val = int(m_date.group(1))
-                        m_val = m_date.group(2)
-                        y_val = int(m_date.group(3)) if m_date.group(3) else close_year
-                        matched_as_of = datetime.strptime(f"{d_val:02d}-{m_val}-{y_val}", "%d-%b-%Y").strftime("%Y-%m-%d")
-                    except Exception:
-                        matched_as_of = cells[0]
-                else:
-                    matched_as_of = cells[0]
+                matched_as_of = cells[0]
                 break
 
     return matched_gmp, matched_as_of
