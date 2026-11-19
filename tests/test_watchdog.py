@@ -468,9 +468,9 @@ def test_missing_outcomes_alert_does_not_block_run_daily(tmp_path):
          patch("opi.log.RUN_LOG_PATH", run_log_file), \
          patch("opi.discover.discover_ipos", return_value=[]), \
          patch("opi.market.ensure_market_evidence_for_listed_dates", return_value={"status": "OK"}), \
-         patch("opi.report.render_dashboard_html", return_value=tmp_path / "dash.html"), \
+         patch("opi.run_daily.render_dashboard_html", return_value=tmp_path / "dash.html"), \
          patch("opi.report.render_pre_listing_markdown", return_value=""), \
-         patch("opi.actuals.execute_two_tier_outcome_chain", return_value={"status": "SKIPPED_NO_MATCH", "reason": "test mock"}):
+         patch("opi.run_daily.execute_two_tier_outcome_chain", return_value={"status": "SKIPPED_NO_MATCH", "reason": "test mock"}):
         
         # run_daily must NOT raise RuntimeError
         run_daily_forward_test(dry_run=False, log_path=log_file, run_log_path=run_log_file, missed_path=tmp_path / 'missed.csv')

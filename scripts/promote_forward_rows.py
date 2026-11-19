@@ -49,6 +49,16 @@ MASTER_COLUMNS = [
 ]
 
 
+def _clean_val(v: Any) -> str:
+    """Format value as string preserving zeros (0, 0.0) without erasure."""
+    if v is None or pd.isna(v):
+        return ""
+    s = str(v).strip()
+    if s.lower() in ("nan", "none", "null"):
+        return ""
+    return s
+
+
 def check_forward_row_eligibility(
     row: pd.Series,
     master_df: pd.DataFrame
@@ -181,36 +191,36 @@ def promote_forward_rows(
 
             master_rec = {
                 "company": str(r["company"]).strip(),
-                "sector": str(f.get("sector") or "").strip(),
-                "exchange": str(f.get("exchange") or "").strip(),
-                "open_date": str(r.get("open_date") or "").strip(),
-                "close_date": str(r.get("close_date") or "").strip(),
+                "sector": _clean_val(f.get("sector")),
+                "exchange": _clean_val(f.get("exchange")),
+                "open_date": _clean_val(r.get("open_date")),
+                "close_date": _clean_val(r.get("close_date")),
                 "listing_date": l_date_str,
-                "issue_price": str(f.get("issue_price") or "").strip(),
-                "issue_size_cr": str(f.get("issue_size_cr") or "").strip(),
-                "fresh_issue_pct": str(f.get("fresh_issue_pct") or "").strip(),
-                "ofs_pct": str(f.get("ofs_pct") or "").strip(),
-                "lot_size": str(f.get("lot_size") or "").strip(),
-                "sub_qib": str(f.get("sub_qib") or "").strip(),
-                "sub_nii": str(f.get("sub_nii") or "").strip(),
-                "sub_retail": str(f.get("sub_retail") or "").strip(),
-                "sub_total": str(f.get("sub_total") or "").strip(),
-                "pe_ratio": str(f.get("pe_ratio") or "").strip(),
-                "peer_median_pe": str(f.get("peer_median_pe") or "").strip(),
-                "roe": str(f.get("roe") or "").strip(),
-                "roce": str(f.get("roce") or "").strip(),
-                "debt_equity": str(f.get("debt_equity") or "").strip(),
-                "revenue_growth_pct": str(f.get("revenue_growth_pct") or "").strip(),
-                "pat_margin_pct": str(f.get("pat_margin_pct") or "").strip(),
-                "gmp_pct": str(f.get("gmp_pct") or "").strip(),
-                "nifty_30d_return": str(f.get("nifty_30d_return") or "").strip(),
-                "india_vix": str(f.get("india_vix") or "").strip(),
-                "recent_ipo_avg_gain": str(f.get("recent_ipo_avg_gain") or "").strip(),
+                "issue_price": _clean_val(f.get("issue_price")),
+                "issue_size_cr": _clean_val(f.get("issue_size_cr")),
+                "fresh_issue_pct": _clean_val(f.get("fresh_issue_pct")),
+                "ofs_pct": _clean_val(f.get("ofs_pct")),
+                "lot_size": _clean_val(f.get("lot_size")),
+                "sub_qib": _clean_val(f.get("sub_qib")),
+                "sub_nii": _clean_val(f.get("sub_nii")),
+                "sub_retail": _clean_val(f.get("sub_retail")),
+                "sub_total": _clean_val(f.get("sub_total")),
+                "pe_ratio": _clean_val(f.get("pe_ratio")),
+                "peer_median_pe": _clean_val(f.get("peer_median_pe")),
+                "roe": _clean_val(f.get("roe")),
+                "roce": _clean_val(f.get("roce")),
+                "debt_equity": _clean_val(f.get("debt_equity")),
+                "revenue_growth_pct": _clean_val(f.get("revenue_growth_pct")),
+                "pat_margin_pct": _clean_val(f.get("pat_margin_pct")),
+                "gmp_pct": _clean_val(f.get("gmp_pct")),
+                "nifty_30d_return": _clean_val(f.get("nifty_30d_return")),
+                "india_vix": _clean_val(f.get("india_vix")),
+                "recent_ipo_avg_gain": _clean_val(f.get("recent_ipo_avg_gain")),
                 "listing_price": lp_str,
                 "listing_gain_pct": str(eff_gain),
                 "label_good": label_good,
-                "source_urls": str(f.get("source_urls") or "").strip(),
-                "notes": str(f.get("notes") or f"Promoted from forward prediction log").strip(),
+                "source_urls": _clean_val(f.get("source_urls")),
+                "notes": _clean_val(f.get("notes")) or "Promoted from forward prediction log",
                 "year": year_str,
                 "gmp_status": gmp_status,
             }

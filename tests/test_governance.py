@@ -1,5 +1,6 @@
 """Governance regression tests: zero auto-promotion and governed learning loop."""
 
+import json
 import os
 import re
 from pathlib import Path
@@ -59,3 +60,58 @@ def test_promote_forward_rows_rejects_pending_actuals():
     ok, reason, _ = check_forward_row_eligibility(pending_row, master_df)
     assert ok is False
     assert "pending" in reason.lower() or "not yet recorded" in reason.lower()
+
+
+def test_promote_forward_rows_preserves_zero_fresh_issue_pct(tmp_path):
+    """Phase 22 / Part 4: promote_forward_rows must preserve 0.0 and not erase it to NaN."""
+    from scripts.promote_forward_rows import MASTER_COLUMNS
+
+    test_master = tmp_path / "ipo_master.csv"
+    pd.DataFrame(columns=MASTER_COLUMNS).to_csv(test_master, index=False)
+
+    test_prom = tmp_path / "promotions.csv"
+    test_log = tmp_path / "prediction_log.csv"
+
+    features_json = json.dumps({
+        "sector": "Industrial",
+        "exchange": "NSE",
+        "issue_price": 271.0,
+        "issue_size_cr": 800.0,
+        "fresh_issue_pct": 0.0,
+        "ofs_pct": 100.0,
+        "lot_size": 55,
+        "gmp_pct": 15.0,
+        "source_urls": "https://example.com/rrdhp"
+    })
+
+    log_df = pd.DataFrame([{
+        "company": "Zero Fresh Issue Corp",
+        "open_date": "2026-10-15",
+        "close_date": "2026-10-17",
+        "listing_date": "2026-10-25",
+        "scored_at": "2026-10-17 19:30:00",
+        "status": "FORWARD",
+        "actual_gain_pct": 23.39,
+        "features_snapshot_json": features_json,
+        "notes": "Verified"
+    }])
+    log_df.to_csv(test_log, index=False)
+
+    promoted = promote_forward_rows(
+        apply=True,
+        log_path=test_log,
+        master_path=test_master,
+        promotions_path=test_prom,
+    )
+    assert len(promoted) == 1
+
+    promoted_df = pd.read_csv(test_master, dtype=str, keep_default_na=False)
+    assert len(promoted_df) == 1
+    row = promoted_df.iloc[0]
+    assert row["company"] == "Zero Fresh Issue Corp"
+    assert row["fresh_issue_pct"] == "0.0", f"fresh_issue_pct was erased to {row['fresh_issue_pct']!r}"
+    assert row["ofs_pct"] == "100.0", f"ofs_pct was erased to {row['ofs_pct']!r}"
+    # Verify as numeric as well
+    num_df = pd.read_csv(test_master)
+    assert float(num_df.iloc[0]["fresh_issue_pct"]) == 0.0
+    assert float(num_df.iloc[0]["ofs_pct"]) == 100.0
