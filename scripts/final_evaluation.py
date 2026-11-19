@@ -130,7 +130,7 @@ def evaluate_cohort(df: pd.DataFrame) -> Dict[str, Any]:
     dir_acc = float(np.mean(pred_dir == act_dir)) * 100.0
     res["directional_accuracy_pct"] = dir_acc
 
-    # Brier score (strictly evaluated against actual_gain_pct > 10.0 with index alignment)
+    # Brier score (strictly evaluated against actual_gain_pct > 0.0 per Phase 13 preregistration with index alignment)
     prob_col = "pred_prob_gt10" if "pred_prob_gt10" in df.columns else ("p_good" if "p_good" in df.columns else None)
     if prob_col:
         valid_prob_mask = df[prob_col].notna() & df["actual_gain_pct"].notna()
@@ -141,7 +141,7 @@ def evaluate_cohort(df: pd.DataFrame) -> Dict[str, Any]:
             both_valid = p_vals.notna() & act_vals.notna()
             if both_valid.any():
                 p_arr = p_vals[both_valid].astype(float).values
-                y_arr = (act_vals[both_valid].astype(float).values > 10.0).astype(float)
+                y_arr = (act_vals[both_valid].astype(float).values > 0.0).astype(float)
                 res["brier_score"] = float(np.mean((p_arr - y_arr) ** 2))
             else:
                 res["brier_score"] = None
@@ -246,7 +246,7 @@ def generate_evaluation_report(
         f"| **Model MAE (on GMP rows)** | {model_mae_on_gmp_full} | {model_mae_on_gmp_core} | Direct Paired Comparison |",
         f"| **Mean Paired $\\Delta$ (GMP - Model)** | {diff_obs_full} | {diff_obs_core} | Positive = Model Superior |",
         f"| **95% Bootstrap CI** | `{ci_full_str}` | `{ci_core_str}` | 2,000 resamples (seed 42) |",
-        f"| **80% Conformal Coverage** | {full_res['conformal_coverage_pct']:.1f}% ({full_res['conformal_covered_count']}/{full_res['n']}) | {core_res['conformal_coverage_pct']:.1f}% ({core_res['conformal_covered_count']}/{core_res['n']}) | Nominal 80% |",
+        f"| **90% Conformal Coverage** | {full_res['conformal_coverage_pct']:.1f}% ({full_res['conformal_covered_count']}/{full_res['n']}) | {core_res['conformal_coverage_pct']:.1f}% ({core_res['conformal_covered_count']}/{core_res['n']}) | Nominal 90% |",
         f"| **Coverage 95% Wilson CI** | `[{full_res['conformal_wilson_ci'][0]:.1f}%, {full_res['conformal_wilson_ci'][1]:.1f}%]` | `[{core_res['conformal_wilson_ci'][0]:.1f}%, {core_res['conformal_wilson_ci'][1]:.1f}%]` | Binomial Score Interval |",
         f"| **Directional Accuracy** | {full_res['directional_accuracy_pct']:.1f}% | {core_res['directional_accuracy_pct']:.1f}% | Chance ~ 50% |",
         f"| **Brier Score** | {brier_full} | {brier_core} | Lower is better |",

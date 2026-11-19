@@ -109,8 +109,8 @@ def test_full_evaluation_on_synthetic_fixture(tmp_path):
     assert "95% Bootstrap CI" in report_text
 
 
-def test_brier_score_evaluates_against_gain_gt_10():
-    """Brier score for P(gain > 10%) must be evaluated against actual_gain_pct > 10.0, not > 0.0."""
+def test_brier_score_evaluates_against_preregistered_gain_gt_0():
+    """Brier score per Phase 13 preregistration is evaluated against actual_gain_pct > 0.0."""
     df = pd.DataFrame({
         "actual_gain_pct": [5.0, 15.0],
         "pred_gain_pct": [10.0, 20.0],
@@ -118,7 +118,7 @@ def test_brier_score_evaluates_against_gain_gt_10():
         "gmp_pct_at_scoring": [10.0, 20.0],
     })
     res = evaluate_cohort(df)
-    assert res["brier_score"] == pytest.approx(0.81, rel=1e-3)
+    assert res["brier_score"] == pytest.approx(0.41, rel=1e-3)
 
 
 def test_evaluate_cohort_zero_gmp_does_not_crash(tmp_path):
@@ -150,5 +150,5 @@ def test_brier_score_row_alignment_with_nans():
         "gmp_pct_at_scoring": [10.0, 20.0, 12.0],
     })
     res = evaluate_cohort(df)
-    assert res["brier_score"] == pytest.approx(0.81, rel=1e-3)
+    assert res["brier_score"] == pytest.approx(0.41, rel=1e-3)
 

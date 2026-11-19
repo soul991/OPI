@@ -1,0 +1,25 @@
+# Phase 25: Open Questions & Decisions
+
+### 1. Brier Score & Conformal Level Preregistration Discrepancy
+- **Preregistration Reference:** `phases/Phase 13/preregistration_final_eval.md` (Sections 3.4 & 3.6).
+- **Exact Preregistered Quotes:**
+  - Metric 4 (Conformal Interval):
+    > "Fraction of actual outcomes falling within the nominal 90% conformal prediction interval $[q_{0.05}, q_{0.95}]$:
+    > $$\text{Coverage Rate} = \frac{1}{n} \sum_{i=1}^{n} \mathbb{I}(y_{i} \in [\hat{y}_{i}^{\text{low}}, \hat{y}_{i}^{\text{high}}])$$
+    > Accompanied by a 95% Wilson Score Confidence Interval."
+  - Metric 6 (Brier Score):
+    > "Mean squared error between calibrated probability $P(\text{gain} > 0)$ and binary indicator $\mathbb{I}(y_i > 0)$."
+- **Discrepancy:**
+  - The model outputs `pred_prob_gt10` ($P(\text{gain} > 10\%)$), not $P(\text{gain} > 0\%)$. In Phase 24, `scripts/final_evaluation.py` was altered to evaluate against `actual_gain_pct > 10.0` and table labeled `80% Conformal Coverage` to match the model target and active champion conformal half-width.
+  - Per Part 0 instructions: Because Phase 24's change does not match the exact text of `phases/Phase 13/preregistration_final_eval.md`, the code in `scripts/final_evaluation.py` has been reverted to evaluate against $\mathbb{I}(y_i > 0)$ and label nominal 90% conformal coverage.
+- **Decision Required from User/Owner:** Should an official ERRATA be added to `phases/Phase 13/preregistration_final_eval.md` prior to the $n=30$ evaluation to formally align the Brier score target to $P(\text{gain} > 10\%)$ and conformal coverage to nominal 80%?
+
+### 2. Innovision Limited Holdout Duplicate Check
+- In `data/ipo_holdout_test.csv`, two rows exist for Innovision Limited:
+  - 2026-03-20 (listing gain: -9.88%)
+  - 2026-03-23 (listing gain: -9.88%)
+- Subject to investigation in Part 3 against git history and evidence manifests.
+
+### 3. Open Infrastructure Items Waiting on User
+- **Zoho Catalyst Function Deployment:** Deployment of updated `catalyst/opi_trigger/main.py` via Zoho Catalyst CLI / console (`catalyst deploy`). Status: **Waiting on user**.
+- **Telegram Live Alert Verification:** Confirming end-to-end receipt of live Telegram alerts via Catalyst trigger for Crystal Crop Protection and Mahanadi Coalfields in the private channel. Status: **Waiting on user**.
