@@ -202,7 +202,7 @@ def score_ipo(
     if custom_artifact:
         art = custom_artifact
         model_version = custom_model_version or "custom-model"
-        half_width = DEFAULT_CONFORMAL_HALF_WIDTH_80
+        half_width = float(art.get("conformal_half_width_80", DEFAULT_CONFORMAL_HALF_WIDTH_80))
     else:
         art, model_version, half_width = load_champion_model()
         

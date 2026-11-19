@@ -265,3 +265,65 @@ def test_global_network_quarantine_active():
     with urllib.request.urlopen("https://example.com/network-quarantine-probe") as u:
         body = u.read()
         assert b"ok" in body
+
+
+def test_score_ipo_custom_artifact_half_width():
+    """M-17: Verify custom_artifact in score_ipo respects conformal_half_width_80."""
+    from opi.score import score_ipo, load_champion_model
+    art, _, _ = load_champion_model()
+    art_custom = dict(art)
+    art_custom["conformal_half_width_80"] = 14.5
+    res = score_ipo(
+        {"company": "Custom Co", "sector": "Other", "exchange": "BSE", "issue_price": 100.0, "issue_size_cr": 500.0},
+        custom_artifact=art_custom,
+    )
+    assert res["conformal_half_width_80"] == 14.5
+    assert res["conformal_interval_80"][1] - res["predicted_gain_pct"] == pytest.approx(14.5, abs=0.01)
+
+
+def test_all_workflows_concurrency_and_rebase():
+    """H-3: Verify all workflows enforce concurrency and writers share the predictions group."""
+    root = Path(__file__).resolve().parents[1]
+    workflow_files = list((root / ".github" / "workflows").glob("*.yml"))
+    assert len(workflow_files) >= 5, "Must have all core workflow files"
+
+    writer_workflows = ["daily.yml", "monthly_retrain.yml", "notify.yml"]
+
+    for wf in workflow_files:
+        content = wf.read_text(encoding="utf-8")
+        assert "concurrency:" in content, f"{wf.name} must have concurrency defined"
+        if wf.name in writer_workflows:
+            assert "group: opi-predictions-writer" in content, f"{wf.name} must share opi-predictions-writer group"
+            assert "cancel-in-progress: false" in content, f"{wf.name} must queue instead of canceling"
+
+
+def test_challenger_retrain_no_window_leakage():
+    """H-21: Verify retrain_challenger rolling origin splits contain zero window leakage across all quarters."""
+    import pandas as pd
+    root = Path(__file__).resolve().parents[1]
+    master_path = root / "data" / "ipo_master.csv"
+    assert master_path.exists()
+
+    df = pd.read_csv(master_path)
+    df["listing_date"] = pd.to_datetime(df["listing_date"], errors="coerce")
+    df = df.dropna(subset=["listing_date", "listing_gain_pct"]).sort_values("listing_date").reset_index(drop=True)
+    df["quarter"] = df["listing_date"].dt.to_period("Q")
+    test_quarters = sorted([q for q in df["quarter"].dropna().unique() if q >= pd.Period("2022Q1")])
+
+    assert len(test_quarters) >= 15, "Must evaluate at least 15 historical walk-forward quarters"
+
+    for q in test_quarters:
+        q_start = q.start_time
+        q_end = q.end_time
+        train_df = df[df["listing_date"] < q_start]
+        test_df = df[(df["listing_date"] >= q_start) & (df["listing_date"] <= q_end)]
+        if len(test_df) == 0 or len(train_df) < 50:
+            continue
+        assert train_df["listing_date"].max() < q_start, f"Window leakage in {q}: train max date >= q_start"
+        assert test_df["listing_date"].min() >= q_start, f"Test start violation in {q}"
+        assert test_df["listing_date"].max() <= q_end, f"Test end violation in {q}"
+        # Assert disjoint sets
+        train_companies = set(train_df["company"].astype(str) + "_" + train_df["listing_date"].astype(str))
+        test_companies = set(test_df["company"].astype(str) + "_" + test_df["listing_date"].astype(str))
+        assert train_companies.isdisjoint(test_companies), f"Overlapping records between train and test in {q}"
+

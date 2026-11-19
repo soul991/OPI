@@ -23,3 +23,9 @@
 ### 3. Open Infrastructure Items Waiting on User
 - **Zoho Catalyst Function Deployment:** Deployment of updated `catalyst/opi_trigger/main.py` via Zoho Catalyst CLI / console (`catalyst deploy`). Status: **Waiting on user**.
 - **Telegram Live Alert Verification:** Confirming end-to-end receipt of live Telegram alerts via Catalyst trigger for Crystal Crop Protection and Mahanadi Coalfields in the private channel. Status: **Waiting on user**.
+
+### 4. Model Artifact Clarification: champion_v4.joblib vs model/ipo_model_phase4.joblib
+- **Finding:** The identifier `champion_v4.joblib` was used as a textual narrative shorthand in Phase 25 planning documents. No binary file named `champion_v4.joblib` was ever created, renamed, or committed to the repository.
+- **Active Champion Identity:** In `model/registry.json`, the active champion is `v4.0.0-champion`. Its artifact path is `model/ipo_model_phase4.joblib` (and its root copy `model/ipo_model.joblib`), with SHA-256:
+  `335dd32d3ab3127de378316d64690b1a9bd6c2e8377859671916b1347e9b9069`.
+- **Integrity Status:** `git diff ee5c707 HEAD -- model/*.joblib` is strictly empty. No `.joblib` files have been modified or deleted. The champion remains immutable with its pre-registered SHA-256 digest. Status: **RESOLVED**.
