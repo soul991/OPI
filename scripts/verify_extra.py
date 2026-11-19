@@ -6,7 +6,7 @@ hard-coded dated numeric constants in code, missing market evidence for cited ma
 import csv, json, re, sys
 from pathlib import Path
 
-ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
+ROOT = Path(sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else Path(__file__).resolve().parents[1]).resolve()
 res = []
 def rec(status, name, detail=""):
     res.append((status, name, detail)); print(f"[{status}] {name:<88} {detail}")
@@ -17,6 +17,26 @@ fwd = {}
 for r in log:
     if r["status"] == "FORWARD":
         f = json.loads(r["features_snapshot_json"]); f["_row"] = r; fwd[r["company"]] = f
+
+sorted_fwd = sorted(fwd.keys(), key=len, reverse=True)
+
+def company_matches_cell(comp: str, cell: str) -> bool:
+    c_lower = comp.lower()
+    if c_lower in cell:
+        return True
+    clean = re.sub(r"\b(limited|ltd|india|ipo)\b", "", c_lower).strip()
+    tokens = [tk for tk in re.split(r"\W+", clean) if tk]
+    if len(tokens) >= 2:
+        return all(re.search(r"\b" + re.escape(tk) + r"\b", cell) for tk in tokens)
+    elif len(tokens) == 1:
+        return bool(re.search(r"\b" + re.escape(tokens[0]) + r"\b", cell))
+    return False
+
+def company_err_match(comp: str, err_text: str) -> bool:
+    clean = re.sub(r"\b(limited|ltd|india|ipo)\b", "", comp.lower()).strip()
+    tokens = [tk for tk in re.split(r"\W+", clean) if tk]
+    return any(tk in err_text.lower() for tk in tokens) if tokens else (comp.lower() in err_text.lower())
+
 def who(line):
     """company a line is about: table row -> first cell; heading -> heading text; else None (keep context)"""
     t = line.strip()
@@ -26,11 +46,10 @@ def who(line):
         cell = t.lower()
     else:
         return None
-    for k, n in keys.items():
-        if re.search(r"\b" + re.escape(k) + r"\b", cell): return n
+    for comp in sorted_fwd:
+        if company_matches_cell(comp, cell):
+            return comp
     return None
-def key(name): return name.lower().split()[0]
-keys = {key(n): n for n in fwd}
 
 # ---- docs in scope: Phase 11 onward
 docs = [p for p in (ROOT / "phases").glob("Phase *") if p.name.split()[-1].isdigit() and int(p.name.split()[-1]) >= 11]
@@ -60,7 +79,7 @@ for m in md_files:
         for fld, val in pat.findall(line):
             truth = fwd[cur].get(FIELD[fld.lower()])
             if truth is None: continue
-            if val in ERR[m] and key(cur) in ERR[m].lower(): continue  # corrected by ERRATA
+            if val in ERR[m] and company_err_match(cur, ERR[m]): continue  # corrected by ERRATA
             if abs(float(val) - float(truth)) > 0.06 and not re.search(r"(100|>|≥|over|above|\+)", line[max(0,line.find(val)-6):line.find(val)]):
                 bad.append(f"{m.relative_to(ROOT)}:{i} {cur} {fld} {val}x != log {truth}x")
 rec("FAIL" if bad else "PASS", "subscription figures in Phase 11+ reports equal prediction_log values", f"{len(bad)} mismatches")
@@ -102,7 +121,7 @@ for m in md_files:
     cur = None
     for i, line in enumerate(m.read_text(encoding="utf-8").splitlines(), 1):
         cur = who(line) or cur
-        if cur and key(cur) not in ERR[m].lower() and re.search(r"\b(only|tepid|subdued|weak)\b[^.\n]{0,40}(subscription|demand)", quoted_out(line), re.I):
+        if cur and not company_err_match(cur, ERR[m]) and re.search(r"\b(only|tepid|subdued|weak)\b[^.\n]{0,40}(subscription|demand)", quoted_out(line), re.I):
             q = fwd[cur].get("sub_qib") or 0
             if q > 50: bad.append(f"{m.relative_to(ROOT)}:{i} {cur} described weak but QIB={q}x")
 rec("FAIL" if bad else "PASS", "no 'weak/only/subdued demand' text for IPOs with QIB > 50x", f"{len(bad)} lines")
@@ -116,9 +135,22 @@ rec("WARN" if both and not explained else "PASS", "README's two champion coverag
 
 # 7. secrets
 import subprocess
-g = subprocess.run(["git", "grep", "-nE", r"sk-or-v1-[A-Za-z0-9]{20,}"], cwd=ROOT, capture_output=True, text=True)
-rec("FAIL" if g.stdout.strip() else "PASS", "no OpenRouter key material in tracked files", "")
+secret_patterns = [
+    r"sk-or-v1-[A-Za-z0-9]{20,}",
+    r"AIzaSy[A-Za-z0-9_-]{33}",
+    r"(?:bot)?[0-9]{9,10}:[A-Za-z0-9_-]{35}",
+]
+secret_hits = []
+for p in secret_patterns:
+    g = subprocess.run(["git", "grep", "-nE", p], cwd=ROOT, capture_output=True, text=True)
+    if g.stdout.strip():
+        for line in g.stdout.strip().splitlines():
+            if any(w in line.lower() for w in ("fake", "dummy", "sample", "redacted", "regex", "pattern")):
+                continue
+            secret_hits.append(line)
+rec("FAIL" if secret_hits else "PASS", "no secret key material (OpenRouter, Gemini, Telegram) in tracked files", f"{len(secret_hits)} hits" if secret_hits else "")
 
-n = lambda s: sum(1 for r in res if r[0] == s)
-print(f"\nSUMMARY: {n('PASS')} pass, {n('WARN')} warn, {n('FAIL')} fail")
-sys.exit(1 if n("FAIL") else 0)
+if __name__ == "__main__":
+    n = lambda s: sum(1 for r in res if r[0] == s)
+    print(f"\nSUMMARY: {n('PASS')} pass, {n('WARN')} warn, {n('FAIL')} fail")
+    sys.exit(1 if n("FAIL") else 0)

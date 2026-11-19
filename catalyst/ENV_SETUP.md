@@ -10,9 +10,9 @@ Configure the following environment variables in the Zoho Catalyst Console for t
 
 | Variable Name | Purpose | Sensitivity | Format / Example Pattern |
 | :--- | :--- | :--- | :--- |
-| `GITHUB_DISPATCH_TOKEN` | GitHub Personal Access Token (PAT) with `repo` and `workflow` permissions to invoke `workflow_dispatch` on `notify.yml`. | Confidential (Critical) | `ghp_...` or fine-grained `github_pat_...` |
+| `GITHUB_DISPATCH_TOKEN` | GitHub Fine-Grained Personal Access Token (PAT) scoped exclusively to repository `soul991/OPI` with minimum scope: `Actions: Read and Write` (to invoke `workflow_dispatch` on `notify.yml`). Avoid classic tokens with broad `repo`/`workflow` scope. | Confidential (Critical) | `github_pat_...` (fine-grained, recommended) or `ghp_...` |
 | `TELEGRAM_BOT_TOKEN` | Bot API authentication token obtained from `@BotFather` for emergency trigger failure alerting. | Confidential (High) | `1234567890:ABCdef...` |
-| `TELEGRAM_CHAT_ID` | Telegram chat or user ID receiving alert notifications. | Internal Identifier | `2006803662` |
+| `TELEGRAM_CHAT_ID` | Telegram chat or user ID receiving alert notifications. | Internal Identifier | `<YOUR_TELEGRAM_CHAT_ID>` (numeric string) |
 
 ---
 
@@ -55,7 +55,7 @@ If deploying via the Zoho Catalyst CLI:
    ```bash
    catalyst functions:config opi_trigger --env GITHUB_DISPATCH_TOKEN=<YOUR_PAT>
    catalyst functions:config opi_trigger --env TELEGRAM_BOT_TOKEN=<YOUR_BOT_TOKEN>
-   catalyst functions:config opi_trigger --env TELEGRAM_CHAT_ID=2006803662
+   catalyst functions:config opi_trigger --env TELEGRAM_CHAT_ID=<YOUR_CHAT_ID>
    ```
 4. Deploy the function:
    ```bash

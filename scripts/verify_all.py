@@ -8,13 +8,17 @@ Run it at the START of every phase (to see what the previous phase left behind)
 and at the END (to prove nothing is broken). Paste the full output in 2_building_and_execution.md.
 """
 import argparse, re, subprocess, sys
-from datetime import datetime, date
+from datetime import datetime, date, timezone, timedelta
 from pathlib import Path
 import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 R = []  # (status, check, detail)
+IST = timezone(timedelta(hours=5, minutes=30))
+
+def today_ist() -> date:
+    return datetime.now(IST).date()
 
 def add(status, name, detail=""):
     R.append((status, name, detail))
@@ -29,18 +33,28 @@ def slug(s):
 # ---------- 1. hygiene ----------
 def check_hygiene():
     pats = [re.compile(r"file:///"), re.compile(r"/Users/")]
-    skip_line = re.compile(r"grep|Relative links only|No `file", re.I)
+    secret_pats = [
+        re.compile(r"sk-" + r"or-v1-[A-Za-z0-9]{20,}"),
+        re.compile(r"AIzaSy[A-Za-z0-9_-]{33}"),
+        re.compile(r"(?:bot)?[0-9]{9,10}:[A-Za-z0-9_-]{35}"),
+    ]
+    skip_line = re.compile(r"grep|Relative links only|No `file|fake|dummy|sample|redacted|regex|pattern|secret_pat", re.I)
     hits = []
+    secret_hits = []
     files = list((ROOT / "phases").rglob("*.md")) + [ROOT / "README.md", ROOT / "RULES.md"]
-    for d in ("scripts", "model", "tests"):
-        files += list((ROOT / d).rglob("*.py"))
+    for d in ("scripts", "model", "tests", "opi", "app", "catalyst", "docs"):
+        if (ROOT / d).exists():
+            files += [p for p in (ROOT / d).rglob("*") if p.is_file() and p.suffix in (".py", ".md", ".json", ".html", ".sh", ".yml", ".yaml")]
     for f in files:
-        if not f.exists() or f.name == "verify_all.py":
+        if not f.exists() or f.name in ("verify_all.py", "verify_extra.py"):
             continue
         for i, line in enumerate(f.read_text(errors="ignore").splitlines(), 1):
             if any(p.search(line) for p in pats) and not skip_line.search(line):
                 hits.append(f"{f.relative_to(ROOT)}:{i}")
+            if any(p.search(line) for p in secret_pats) and not skip_line.search(line):
+                secret_hits.append(f"{f.relative_to(ROOT)}:{i}")
     add("FAIL" if hits else "PASS", "no absolute/local paths in docs or code", ", ".join(hits[:5]))
+    add("FAIL" if secret_hits else "PASS", "no secret key material (OpenRouter, Gemini, Telegram) in code or docs", ", ".join(secret_hits[:5]))
 
 # ---------- 2. tests ----------
 def check_tests():
@@ -72,6 +86,10 @@ def check_master():
     g = m.gmp_pct.dropna()
     bad = ((g < -50) | (g > 300)).sum()
     add("FAIL" if bad else "PASS", "gmp_pct in plausible range", f"{bad} rows")
+    crit_cols = ["company", "listing_date", "open_date", "close_date", "issue_price", "listing_price", "listing_gain_pct", "label_good"]
+    have_cols = [c for c in crit_cols if c in m.columns]
+    master_nans = m[have_cols].isna().any(axis=1).sum()
+    add("FAIL" if master_nans else "PASS", "no NaN/NaT in master critical columns", f"{master_nans} rows contain NaN/NaT")
     ex = read("data/excluded_rows.csv")
     if ex is not None and len(ex):
         nourl = ex.source_url.isna().sum() if "source_url" in ex else len(ex)
@@ -83,10 +101,14 @@ def check_gmp(m):
     g = read("data/gmp_sourced.csv", parse_dates=["listing_date", "as_of_date", "page_date", "accessed_on"])
     if g is None:
         add("WARN", "gmp_sourced.csv present", "not found"); return
+    if len(g) == 0:
+        add("WARN", "gmp_sourced.csv has rows", "0 rows (vacuous pass rejected; historical backfill reverted)"); return
     need = ["company", "listing_date", "gmp_pct", "as_of_date", "source_url", "page_date", "accessed_on"]
     miss = [c for c in need if c not in g.columns]
     if miss:
         add("FAIL", "gmp_sourced.csv has required columns", f"missing {miss}"); return
+    bad_nan = g[need].isna().any(axis=1).sum()
+    add("FAIL" if bad_nan else "PASS", "no NaN/NaT in gmp_sourced.csv required columns", f"{bad_nan} rows contain NaN/NaT")
     bad = g[["source_url", "page_date", "accessed_on"]].isna().any(axis=1).sum()
     add("FAIL" if bad else "PASS", "every GMP value has URL, page date, access date", f"{bad} rows incomplete")
     if m is not None:
@@ -169,7 +191,7 @@ def check_forward():
         if t < first - pd.Timedelta(hours=2) or t > first + pd.Timedelta(minutes=10):
             bad.append(f"{row.company}: scored_at {raw} vs first commit {first.tz_convert('Asia/Kolkata'):%Y-%m-%d %H:%M} IST")
     add("FAIL" if bad else "PASS", "FORWARD scored_at matches first commit time (no backdating)", "; ".join(bad))
-    early_act = f[(f.actual_gain_pct.notna()) & (f.listing_date.dt.date > date.today())]
+    early_act = f[(f.actual_gain_pct.notna()) & (f.listing_date.dt.date > today_ist())]
     add("FAIL" if len(early_act) else "PASS", "no actuals for unlisted IPOs")
     nourl = (~f.features_snapshot_json.astype(str).str.contains("http")).sum()
     add("WARN" if nourl else "PASS", "FORWARD feature snapshots carry source URLs", f"{nourl} rows with only site names")

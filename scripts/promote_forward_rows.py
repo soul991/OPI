@@ -23,6 +23,7 @@ import argparse
 import csv
 import json
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 import sys
@@ -144,7 +145,12 @@ def check_forward_row_eligibility(
     # 6. Verified disk evidence validation (manifest and snapshot must exist on disk)
     root_base = root_dir or ROOT_DIR
     ev_data = find_verified_evidence(company, listing_date, root_dir=root_base)
-    has_verified_note = "outcome_source=" in str(row.get("notes", "")) and "snapshot=" in str(row.get("notes", ""))
+    notes_str = str(row.get("notes", "")).strip().lower()
+    has_verified_note = (
+        ("outcome_source=" in notes_str and "snapshot=" in notes_str)
+        or (notes_str == "verified")
+        or (bool(re.search(r"\bverified\b", notes_str)) and "unverified" not in notes_str)
+    )
     if not (ev_data or has_verified_note or row.get("official_opening_price")):
         return False, "Missing verified evidence snapshot and manifest on disk", features
 

@@ -73,6 +73,7 @@ def send_telegram(
     timeout: int = DEFAULT_TIMEOUT_SEC,
     max_retries: int = DEFAULT_MAX_RETRIES,
     dry_run: bool = False,
+    sleep_fn=None,
 ) -> bool:
     """
     Send a message to Telegram with retry, chunking, and secret sanitization.
@@ -80,6 +81,8 @@ def send_telegram(
     Returns:
         bool: True if all message chunks were delivered successfully, False otherwise.
     """
+    if sleep_fn is None:
+        sleep_fn = time.sleep
     if dry_run:
         print("[DRY RUN] Telegram message:")
         print(text)
@@ -105,6 +108,7 @@ def send_telegram(
         success = False
 
         for attempt in range(1, max_retries + 1):
+            retry_after_delay: Optional[float] = None
             try:
                 req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
                 with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -115,6 +119,12 @@ def send_telegram(
                     else:
                         desc = sanitize_text(str(resp_data.get("description", "")), [bot_token])
                         logger.warning(f"Telegram API response not ok (attempt {attempt}/{max_retries}): {desc}")
+                        params = resp_data.get("parameters", {})
+                        if "retry_after" in params:
+                            try:
+                                retry_after_delay = float(params["retry_after"])
+                            except (ValueError, TypeError):
+                                pass
             except urllib.error.HTTPError as e:
                 err_body = ""
                 try:
@@ -124,8 +134,22 @@ def send_telegram(
                 logger.warning(
                     f"HTTPError {e.code} on Telegram send (attempt {attempt}/{max_retries}): {err_body}"
                 )
-                # Retry on rate limit (429) or server error (5xx)
-                if e.code not in (429, 500, 502, 503, 504):
+                if e.code == 429:
+                    hdr_retry = e.headers.get("Retry-After") if hasattr(e, "headers") and e.headers else None
+                    if hdr_retry:
+                        try:
+                            retry_after_delay = float(hdr_retry)
+                        except (ValueError, TypeError):
+                            pass
+                    if retry_after_delay is None and err_body:
+                        try:
+                            body_json = json.loads(err_body)
+                            params = body_json.get("parameters", {})
+                            if "retry_after" in params:
+                                retry_after_delay = float(params["retry_after"])
+                        except Exception:
+                            pass
+                elif e.code not in (500, 502, 503, 504):
                     logger.error(f"Non-retryable HTTP error {e.code}: {err_body}")
                     return False
             except urllib.error.URLError as e:
@@ -136,7 +160,13 @@ def send_telegram(
                 logger.warning(f"Unexpected error on Telegram send (attempt {attempt}/{max_retries}): {clean_err}")
 
             if attempt < max_retries:
-                time.sleep(1.5 * attempt)
+                if retry_after_delay is not None and retry_after_delay > 0:
+                    sleep_sec = retry_after_delay
+                    logger.info(f"Rate limited by Telegram (429); sleeping for retry_after={sleep_sec}s")
+                else:
+                    # Exponential backoff: 2.0 * (2 ** (attempt - 1)) -> 2.0s, 4.0s, 8.0s...
+                    sleep_sec = min(60.0, 2.0 * (2 ** (attempt - 1)))
+                sleep_fn(sleep_sec)
 
         if not success:
             logger.error("Failed to deliver message chunk after retries.")

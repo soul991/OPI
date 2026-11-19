@@ -12,7 +12,9 @@ Resolves symbols dynamically from code-fetched pages (never hardcoded by hand).
 Writes results to phases/Phase 14/source_probe.md and prints to stdout.
 """
 
+import argparse
 import json
+import os
 import re
 import sys
 import time
@@ -454,7 +456,6 @@ def run_probe() -> str:
 
 
 if __name__ == "__main__":
-    import argparse, os
     parser = argparse.ArgumentParser(description="Probe outcome sources reachability and viability.")
     parser.add_argument("--output", type=Path, default=None, help="Output markdown path")
     args = parser.parse_args()
@@ -462,10 +463,8 @@ if __name__ == "__main__":
     output = run_probe()
     if args.output:
         out_file = args.output
-    elif os.getenv("GITHUB_RUN_ID"):
-        out_file = ROOT / "phases" / "Phase 15" / "source_probe_runner.md"
     else:
-        out_file = ROOT / "phases" / "Phase 14" / "source_probe.md"
+        out_file = ROOT / "data" / "evidence" / "probes" / "source_probe_runner.md"
 
     out_file.parent.mkdir(parents=True, exist_ok=True)
     out_file.write_text(output, encoding="utf-8")

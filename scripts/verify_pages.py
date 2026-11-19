@@ -62,8 +62,8 @@ def verify_pages(save_path: Optional[Path] = None) -> int:
         print(f"[FAIL] Live GitHub Pages returned HTTP {he.code}: {DASHBOARD_URL}")
         return 1
     except (urllib.error.URLError, TimeoutError, OSError) as ue:
-        print(f"[NOT_CHECKED] Live GitHub Pages unreachable from environment: {ue}")
-        return 0
+        print(f"[FAIL] Live GitHub Pages unreachable from environment (network error): {ue}")
+        return 1
 
     if http_code != 200:
         print(f"[FAIL] Live GitHub Pages returned status {http_code} != 200")
@@ -140,7 +140,7 @@ def verify_pages(save_path: Optional[Path] = None) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify live GitHub Pages dashboard status & freshness")
-    parser.add_argument("--save-check", default=str(ROOT_DIR / "phases" / "Phase 12" / "pages_check.txt"), help="Path to save check report")
+    parser.add_argument("--save-check", default=None, help="Path to save check report")
     args = parser.parse_args()
 
     save_p = Path(args.save_check).resolve() if args.save_check else None
