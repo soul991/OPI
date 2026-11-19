@@ -84,7 +84,7 @@ def get_champion_half_width() -> float:
 
 
 def evaluate_cohort(df: pd.DataFrame) -> Dict[str, Any]:
-    """Calculate preregistered evaluation metrics for a cohort of forward IPOs."""
+    """Calculate preregistered and model-aligned evaluation metrics for a cohort of forward IPOs."""
     n = len(df)
     res: Dict[str, Any] = {"n": n}
 
@@ -100,29 +100,48 @@ def evaluate_cohort(df: pd.DataFrame) -> Dict[str, Any]:
     baseline_abs_err = np.abs(baseline_preds - actuals)
     res["baseline_mae"] = float(np.mean(baseline_abs_err))
 
-    # Conformal interval coverage (dynamically using active champion half-width)
+    # Conformal interval coverage (nominal 90% preregistered and nominal 80% supplementary)
     nominal_half_width = get_champion_half_width()
-    covered_count = 0
+    covered_count_90 = 0
+    covered_count_80 = 0
     for _, row in df.iterrows():
         try:
+            # 90% interval (preregistered)
             if "pred_gain_q05" in row and pd.notna(row["pred_gain_q05"]):
-                low = float(row["pred_gain_q05"])
-                high = float(row["pred_gain_q95"])
+                low_90 = float(row["pred_gain_q05"])
+                high_90 = float(row["pred_gain_q95"])
             else:
                 pred_val = float(row["pred_gain_pct"])
-                low = pred_val - nominal_half_width
-                high = pred_val + nominal_half_width
+                low_90 = pred_val - nominal_half_width
+                high_90 = pred_val + nominal_half_width
             act = float(row["actual_gain_pct"])
-            if low <= act <= high:
-                covered_count += 1
+            if low_90 <= act <= high_90:
+                covered_count_90 += 1
+
+            # 80% interval (supplementary: matches model definition)
+            if "pred_gain_q10" in row and pd.notna(row["pred_gain_q10"]):
+                low_80 = float(row["pred_gain_q10"])
+                high_80 = float(row["pred_gain_q90"])
+            else:
+                pred_val = float(row["pred_gain_pct"])
+                low_80 = pred_val - nominal_half_width
+                high_80 = pred_val + nominal_half_width
+            if low_80 <= act <= high_80:
+                covered_count_80 += 1
         except Exception:
             pass
 
-    coverage_rate = (covered_count / n) * 100.0 if n > 0 else 0.0
-    w_low, w_high = compute_wilson_score_interval(covered_count, n)
-    res["conformal_coverage_pct"] = coverage_rate
-    res["conformal_wilson_ci"] = (w_low, w_high)
-    res["conformal_covered_count"] = covered_count
+    coverage_rate_90 = (covered_count_90 / n) * 100.0 if n > 0 else 0.0
+    w_low_90, w_high_90 = compute_wilson_score_interval(covered_count_90, n)
+    res["conformal_coverage_pct"] = coverage_rate_90
+    res["conformal_wilson_ci"] = (w_low_90, w_high_90)
+    res["conformal_covered_count"] = covered_count_90
+
+    coverage_rate_80 = (covered_count_80 / n) * 100.0 if n > 0 else 0.0
+    w_low_80, w_high_80 = compute_wilson_score_interval(covered_count_80, n)
+    res["conformal_coverage_80_pct"] = coverage_rate_80
+    res["conformal_wilson_ci_80"] = (w_low_80, w_high_80)
+    res["conformal_covered_count_80"] = covered_count_80
 
     # Directional classification accuracy (gain > 0 vs <= 0)
     pred_dir = model_preds > 0.0
@@ -130,25 +149,27 @@ def evaluate_cohort(df: pd.DataFrame) -> Dict[str, Any]:
     dir_acc = float(np.mean(pred_dir == act_dir)) * 100.0
     res["directional_accuracy_pct"] = dir_acc
 
-    # Brier score (strictly evaluated against actual_gain_pct > 0.0 per Phase 13 preregistration with index alignment)
+    # Brier score evaluation:
+    # 1. Primary: Strictly evaluated against actual_gain_pct > 0.0 per Phase 13 preregistration
+    # 2. Supplementary: Evaluated against actual_gain_pct > 10.0 (model definition)
+    # Both evaluate with strict row alignment; non-computable when no valid paired rows exist.
     prob_col = "pred_prob_gt10" if "pred_prob_gt10" in df.columns else ("p_good" if "p_good" in df.columns else None)
-    if prob_col:
-        valid_prob_mask = df[prob_col].notna() & df["actual_gain_pct"].notna()
-        valid_rows = df[valid_prob_mask]
-        if not valid_rows.empty:
-            p_vals = pd.to_numeric(valid_rows[prob_col], errors="coerce")
-            act_vals = pd.to_numeric(valid_rows["actual_gain_pct"], errors="coerce")
-            both_valid = p_vals.notna() & act_vals.notna()
-            if both_valid.any():
-                p_arr = p_vals[both_valid].astype(float).values
-                y_arr = (act_vals[both_valid].astype(float).values > 0.0).astype(float)
-                res["brier_score"] = float(np.mean((p_arr - y_arr) ** 2))
-            else:
-                res["brier_score"] = None
+    if prob_col and "actual_gain_pct" in df.columns:
+        p_vals = pd.to_numeric(df[prob_col], errors="coerce")
+        act_vals = pd.to_numeric(df["actual_gain_pct"], errors="coerce")
+        valid_mask = p_vals.notna() & act_vals.notna()
+        if valid_mask.any():
+            p_arr = p_vals[valid_mask].astype(float).values
+            y_arr_primary = (act_vals[valid_mask].astype(float).values > 0.0).astype(float)
+            y_arr_supp = (act_vals[valid_mask].astype(float).values > 10.0).astype(float)
+            res["brier_score"] = float(np.mean((p_arr - y_arr_primary) ** 2))
+            res["brier_score_supp"] = float(np.mean((p_arr - y_arr_supp) ** 2))
         else:
             res["brier_score"] = None
+            res["brier_score_supp"] = None
     else:
         res["brier_score"] = None
+        res["brier_score_supp"] = None
 
     # GMP comparison (subset with GMP observed)
     gmp_col = "gmp_pct_at_scoring" if "gmp_pct_at_scoring" in df.columns else ("gmp_pct" if "gmp_pct" in df.columns else None)
@@ -206,6 +227,25 @@ def evaluate_cohort(df: pd.DataFrame) -> Dict[str, Any]:
     return res
 
 
+def is_low_confidence_row(row: pd.Series) -> bool:
+    """Detect if a row has confidence == 'LOW' via explicit column or features_snapshot_json."""
+    if "confidence" in row and pd.notna(row["confidence"]) and str(row["confidence"]).strip():
+        if str(row["confidence"]).strip().upper() == "LOW":
+            return True
+    snap = row.get("features_snapshot_json")
+    if snap is not None and pd.notna(snap):
+        try:
+            feats = json.loads(snap) if isinstance(snap, str) else snap
+            if isinstance(feats, dict) and feats:
+                from opi.score import check_feature_ranges
+                _, conf, _ = check_feature_ranges(feats)
+                if conf == "LOW":
+                    return True
+        except Exception:
+            pass
+    return False
+
+
 def generate_evaluation_report(
     full_res: Dict[str, Any],
     core_res: Dict[str, Any],
@@ -215,16 +255,18 @@ def generate_evaluation_report(
     now_utc = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    gmp_mae_full = f"{full_res['gmp_mae']:.2f} pp" if full_res.get('gmp_mae') is not None else "N/A"
-    gmp_mae_core = f"{core_res['gmp_mae']:.2f} pp" if core_res.get('gmp_mae') is not None else "N/A"
-    model_mae_on_gmp_full = f"{full_res['model_mae_on_gmp']:.2f} pp" if full_res.get('model_mae_on_gmp') is not None else "N/A"
-    model_mae_on_gmp_core = f"{core_res['model_mae_on_gmp']:.2f} pp" if core_res.get('model_mae_on_gmp') is not None else "N/A"
-    diff_obs_full = f"{full_res['mae_diff_obs']:+.2f} pp" if full_res.get('gmp_mae') is not None else "N/A"
-    diff_obs_core = f"{core_res['mae_diff_obs']:+.2f} pp" if core_res.get('gmp_mae') is not None else "N/A"
-    ci_full_str = f"[{full_res['bootstrap_ci'][0]:+.2f}, {full_res['bootstrap_ci'][1]:+.2f}]" if full_res.get('gmp_mae') is not None else "N/A"
-    ci_core_str = f"[{core_res['bootstrap_ci'][0]:+.2f}, {core_res['bootstrap_ci'][1]:+.2f}]" if core_res.get('gmp_mae') is not None else "N/A"
-    brier_full = f"{full_res['brier_score']:.4f}" if full_res.get('brier_score') is not None else "N/A"
-    brier_core = f"{core_res['brier_score']:.4f}" if core_res.get('brier_score') is not None else "N/A"
+    gmp_mae_full = f"{full_res['gmp_mae']:.2f} pp" if full_res.get('gmp_mae') is not None else "n/a"
+    gmp_mae_core = f"{core_res['gmp_mae']:.2f} pp" if core_res.get('gmp_mae') is not None else "n/a"
+    model_mae_on_gmp_full = f"{full_res['model_mae_on_gmp']:.2f} pp" if full_res.get('model_mae_on_gmp') is not None else "n/a"
+    model_mae_on_gmp_core = f"{core_res['model_mae_on_gmp']:.2f} pp" if core_res.get('model_mae_on_gmp') is not None else "n/a"
+    diff_obs_full = f"{full_res['mae_diff_obs']:+.2f} pp" if full_res.get('gmp_mae') is not None else "n/a"
+    diff_obs_core = f"{core_res['mae_diff_obs']:+.2f} pp" if core_res.get('gmp_mae') is not None else "n/a"
+    ci_full_str = f"[{full_res['bootstrap_ci'][0]:+.2f}, {full_res['bootstrap_ci'][1]:+.2f}]" if full_res.get('gmp_mae') is not None else "n/a"
+    ci_core_str = f"[{core_res['bootstrap_ci'][0]:+.2f}, {core_res['bootstrap_ci'][1]:+.2f}]" if core_res.get('gmp_mae') is not None else "n/a"
+    brier_full = f"{full_res['brier_score']:.4f}" if full_res.get('brier_score') is not None else "not computable"
+    brier_core = f"{core_res['brier_score']:.4f}" if core_res.get('brier_score') is not None else "not computable"
+    brier_supp_full = f"{full_res['brier_score_supp']:.4f}" if full_res.get('brier_score_supp') is not None else "not computable"
+    brier_supp_core = f"{core_res['brier_score_supp']:.4f}" if core_res.get('brier_score_supp') is not None else "not computable"
 
     lines = [
         "# Formal Prospective Evaluation Report (n = 30)",
@@ -250,6 +292,14 @@ def generate_evaluation_report(
         f"| **Coverage 95% Wilson CI** | `[{full_res['conformal_wilson_ci'][0]:.1f}%, {full_res['conformal_wilson_ci'][1]:.1f}%]` | `[{core_res['conformal_wilson_ci'][0]:.1f}%, {core_res['conformal_wilson_ci'][1]:.1f}%]` | Binomial Score Interval |",
         f"| **Directional Accuracy** | {full_res['directional_accuracy_pct']:.1f}% | {core_res['directional_accuracy_pct']:.1f}% | Chance ~ 50% |",
         f"| **Brier Score** | {brier_full} | {brier_core} | Lower is better |",
+        "",
+        "### Supplementary (matches model definition; not preregistered)",
+        "",
+        "| Metric | Full Cohort (n = " + str(full_res['n']) + ") | Core Cohort (n = " + str(core_res['n']) + ") | Benchmark / Target |",
+        "|---|---|---|---|",
+        f"| **80% Conformal Coverage** | {full_res['conformal_coverage_80_pct']:.1f}% ({full_res['conformal_covered_count_80']}/{full_res['n']}) | {core_res['conformal_coverage_80_pct']:.1f}% ({core_res['conformal_covered_count_80']}/{core_res['n']}) | Nominal 80% (champion half-width) |",
+        f"| **80% Coverage 95% Wilson CI** | `[{full_res['conformal_wilson_ci_80'][0]:.1f}%, {full_res['conformal_wilson_ci_80'][1]:.1f}%]` | `[{core_res['conformal_wilson_ci_80'][0]:.1f}%, {core_res['conformal_wilson_ci_80'][1]:.1f}%]` | Binomial Score Interval |",
+        f"| **Supplementary Brier Score** | {brier_supp_full} | {brier_supp_core} | Evaluated against actual > 10.0% |",
         "",
         "## 3. Preregistered Wording Rule Compliance Audit",
         "",
@@ -292,11 +342,9 @@ def main() -> int:
     # Evaluate full cohort
     full_res = evaluate_cohort(listed)
 
-    # Evaluate core cohort (excluding confidence == 'LOW')
-    if "confidence" in listed.columns:
-        core_listed = listed[listed["confidence"] != "LOW"].copy()
-    else:
-        core_listed = listed.copy()
+    # Evaluate core cohort (excluding confidence == 'LOW' via column or features_snapshot_json)
+    low_conf_mask = listed.apply(is_low_confidence_row, axis=1)
+    core_listed = listed[~low_conf_mask].copy()
     core_res = evaluate_cohort(core_listed)
 
     generate_evaluation_report(full_res, core_res, args.output)

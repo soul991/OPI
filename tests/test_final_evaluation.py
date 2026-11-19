@@ -12,6 +12,7 @@ from scripts.final_evaluation import (
     run_paired_bootstrap,
     evaluate_cohort,
     generate_evaluation_report,
+    is_low_confidence_row,
     TARGET_SAMPLE_SIZE,
 )
 
@@ -107,6 +108,8 @@ def test_full_evaluation_on_synthetic_fixture(tmp_path):
     assert "GMP MAE" in report_text
     assert "Wilson CI" in report_text
     assert "95% Bootstrap CI" in report_text
+    assert "Supplementary (matches model definition; not preregistered)" in report_text
+    assert "80% Conformal Coverage" in report_text
 
 
 def test_brier_score_evaluates_against_preregistered_gain_gt_0():
@@ -121,9 +124,44 @@ def test_brier_score_evaluates_against_preregistered_gain_gt_0():
     assert res["brier_score"] == pytest.approx(0.41, rel=1e-3)
 
 
+def test_supplementary_brier_score_evaluates_against_gain_gt_10():
+    """Supplementary Brier score evaluates against actual_gain_pct > 10.0."""
+    df = pd.DataFrame({
+        "actual_gain_pct": [5.0, 15.0],
+        "pred_gain_pct": [10.0, 20.0],
+        "pred_prob_gt10": [0.9, 0.1],
+        "gmp_pct_at_scoring": [10.0, 20.0],
+    })
+    res = evaluate_cohort(df)
+    assert res["brier_score_supp"] == pytest.approx(0.81, rel=1e-3)
+
+
 def test_brier_score_evaluates_against_gain_gt_10():
     """Compatibility alias for DEFECTS.md D-122 test check."""
-    test_brier_score_evaluates_against_preregistered_gain_gt_0()
+    test_supplementary_brier_score_evaluates_against_gain_gt_10()
+
+
+def test_primary_and_supplementary_brier_hand_computed_tworow():
+    """Hand-computed 2-row example verifying both primary and supplementary Brier scores.
+    
+    Row 1: actual=5.0, prob=0.9
+      - primary: actual > 0 is True (y=1), (0.9 - 1.0)^2 = 0.01
+      - supplementary: actual > 10 is False (y=0), (0.9 - 0.0)^2 = 0.81
+    Row 2: actual=15.0, prob=0.1
+      - primary: actual > 0 is True (y=1), (0.1 - 1.0)^2 = 0.81
+      - supplementary: actual > 10 is True (y=1), (0.1 - 1.0)^2 = 0.81
+    Primary mean: (0.01 + 0.81)/2 = 0.41
+    Supplementary mean: (0.81 + 0.81)/2 = 0.81
+    """
+    df = pd.DataFrame({
+        "actual_gain_pct": [5.0, 15.0],
+        "pred_gain_pct": [10.0, 20.0],
+        "pred_prob_gt10": [0.9, 0.1],
+        "gmp_pct_at_scoring": [10.0, 20.0],
+    })
+    res = evaluate_cohort(df)
+    assert res["brier_score"] == pytest.approx(0.41, rel=1e-3)
+    assert res["brier_score_supp"] == pytest.approx(0.81, rel=1e-3)
 
 
 def test_evaluate_cohort_zero_gmp_does_not_crash(tmp_path):
@@ -144,6 +182,7 @@ def test_evaluate_cohort_zero_gmp_does_not_crash(tmp_path):
     assert out_file.exists()
     content = out_file.read_text(encoding="utf-8")
     assert "GMP MAE" in content
+    assert "n/a" in content
 
 
 def test_brier_score_row_alignment_with_nans():
@@ -156,4 +195,46 @@ def test_brier_score_row_alignment_with_nans():
     })
     res = evaluate_cohort(df)
     assert res["brier_score"] == pytest.approx(0.41, rel=1e-3)
+    assert res["brier_score_supp"] == pytest.approx(0.81, rel=1e-3)
+
+
+def test_brier_score_missing_probabilities_not_computable(tmp_path):
+    """When probabilities are missing/all-NaN, Brier score is not computable (no fabricated numbers)."""
+    df = pd.DataFrame({
+        "actual_gain_pct": [5.0, 15.0],
+        "pred_gain_pct": [10.0, 20.0],
+        "pred_prob_gt10": [np.nan, np.nan],
+    })
+    res = evaluate_cohort(df)
+    assert res["brier_score"] is None
+    assert res["brier_score_supp"] is None
+
+    out_file = tmp_path / "missing_prob_report.md"
+    generate_evaluation_report(res, res, out_path=out_file)
+    content = out_file.read_text(encoding="utf-8")
+    assert "not computable" in content
+    assert "0.1500" not in content
+
+
+def test_core_cohort_filters_low_confidence():
+    """Core Cohort excludes rows with confidence == 'LOW' via column or features_snapshot_json."""
+    row_explicit_low = pd.Series({"confidence": "LOW", "company": "Corp Low"})
+    assert is_low_confidence_row(row_explicit_low) is True
+
+    row_explicit_normal = pd.Series({"confidence": "NORMAL", "company": "Corp Normal"})
+    assert is_low_confidence_row(row_explicit_normal) is False
+
+    # Out of range issue size (Jio Platforms)
+    row_jio = pd.Series({
+        "company": "Jio Platforms Limited",
+        "features_snapshot_json": '{"issue_size_cr": 30213.0}',
+    })
+    assert is_low_confidence_row(row_jio) is True
+
+    # Subscription out of range (BLS Polymers: sub_total = 241.22 > 219.14)
+    row_bls = pd.Series({
+        "company": "BLS Polymers",
+        "features_snapshot_json": '{"issue_size_cr": 255.0, "sub_total": 241.22}',
+    })
+    assert is_low_confidence_row(row_bls) is True
 
