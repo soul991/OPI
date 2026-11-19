@@ -2,8 +2,8 @@ name: Watchdog Freshness & Provider Health
 
 on:
   schedule:
-    # Run once daily at 10:00 UTC (offset from daily forward runs at 06:00 and 14:00 UTC)
-    - cron: '0 10 * * *'
+    # Run once daily at 10:17 UTC (off-peak minute offset from daily forward runs at 06:17 and 14:17 UTC)
+    - cron: '17 10 * * *'
   workflow_dispatch:
 
 concurrency:

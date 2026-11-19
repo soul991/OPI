@@ -237,3 +237,26 @@ def test_notify_workflow_configuration():
     assert "exit 1" in notify
     # Dry run gating on commit_push
     assert "github.event.inputs.dry_run != 'true'" in notify
+
+
+def test_no_workflow_cron_uses_minute_zero_or_thirty():
+    """Part 4: All workflow crons must avoid peak minute 0 and minute 30 (:00 and :30)."""
+    import re
+    wf_dir = ROOT_DIR / ".github" / "workflows"
+    cron_pattern = re.compile(r"cron:\s*['\"]([^'\"]+)['\"]")
+    crons_found = 0
+    for wf in sorted(wf_dir.glob("*.yml")):
+        content = wf.read_text(encoding="utf-8")
+        for match in cron_pattern.finditer(content):
+            cron_expr = match.group(1).strip()
+            crons_found += 1
+            parts = cron_expr.split()
+            minute_field = parts[0]
+            # Must not be 0, 00, 30, or contain minute 0 or 30
+            subparts = minute_field.split(",")
+            for sp in subparts:
+                assert sp not in ("0", "00", "30", "*/30", "*/0"), (
+                    f"{wf.name} has cron '{cron_expr}' with peak minute '{sp}'. Must use off-peak minute (e.g. 17)."
+                )
+    assert crons_found >= 4, f"Expected at least 4 scheduled workflow crons, found {crons_found}"
+

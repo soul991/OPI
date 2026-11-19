@@ -16,3 +16,40 @@ Baseline assessment of repository state at `origin/main` (`59ea55d`) prior to Ph
 - `git diff 59ea55d HEAD --stat -- phases/`: **CLEAN (0 diffs across Phases 1 to 25)**
 - `git diff ee5c707 HEAD --stat -- model/*.joblib model/challengers/`: **CLEAN (0 diffs across all joblib files)**
 - Active Champion Model: `v4.0.0-champion` (`model/ipo_model_phase4.joblib`), SHA-256 `335dd32d3ab3127de378316d64690b1a9bd6c2e8377859671916b1347e9b9069` (Unchanged).
+
+---
+
+### Part 3 Verification: Retrain Readiness & Promotion Gating
+- **Conformal Calibration Floor Aligned**: Defined `POLICY_CONFORMAL_CALIBRATION_FLOOR = 0.75` in `opi/retrain.py` and applied across training (`train_monthly_shadow_model`) and evaluation (`evaluate_shadow_promotions`).
+- **Unit Tests Added**:
+  - `tests/test_promotion.py::test_promotion_gate_coverage_thresholds`: 74% coverage rejected (`KEEP`), 75% coverage accepted (`PROMOTE`), 80% coverage accepted (`PROMOTE`).
+  - `tests/test_retraining.py::test_train_monthly_shadow_model_coverage_floor_74_75_80`: 74% coverage raises `ValueError`, 75% and 80% pass cleanly.
+  - `tests/test_retraining.py::test_conformal_calibration_floor_policy_constant`: Verifies policy constant is exactly 0.75.
+- **Promotion Gates Validated**:
+  - Outcome corrections applied (`test_promotion_gate_outcome_corrections_applied`).
+  - Cooldown enforced (`test_promotion_cooldown_rejection`).
+  - ECE delta <= 0.01 enforced (`test_promotion_gate_ece_delta_exceeded`).
+  - Artifact SHA-256 integrity enforced (`test_promotion_gate_sha256_mismatch`).
+  - `--execute` flag required for promotion (`test_promotion_gate_execute_required`).
+  - Failed gates cannot change `registry.json` or `promotions_log.csv` (`test_failed_gate_cannot_change_registry_or_promotions_log`).
+- **Retrain Workflow Dry Run Execution**:
+  Full simulation of `.github/workflows/monthly_retrain.yml` commands run in isolated sandbox and logged to `phases/Phase 26/retrain_dry_run.txt` (27,842 bytes, all steps exit code 0).
+
+---
+
+### Part 4 Verification: Daily Schedule Off-Peak Crons & Watchdog
+- **Crons Migrated to Off-Peak Minutes**:
+  - `.github/workflows/daily.yml`: `17 6,14 * * *` (replaces `0 6,14 * * *`)
+  - `.github/workflows/monthly_retrain.yml`: `17 0 1 * *` (replaces `0 0 1 * *`)
+  - `.github/workflows/watchdog.yml`: `17 10 * * *` (replaces `0 10 * * *`)
+  - `.github/workflows/canary.yml`: `17 3 * * 0` (replaces `0 3 * * 0`)
+  - Shared concurrency groups (`opi-predictions-writer`, `cancel-in-progress: false`) preserved across daily and retrain workflows.
+- **Watchdog Detection Mechanism for Skipped Daily Runs**:
+  - `scripts/watchdog.py::check_scheduled_run_freshness(max_hours=36.0)` executes `gh run list --workflow daily.yml --event schedule --status success --limit 1 --json createdAt`.
+  - It parses `createdAt` of the latest successful scheduled run into UTC timestamp `run_time`.
+  - If a daily run is dropped or delayed beyond 36 hours (`delta_hours > 36.0`), it returns `False, f"Last successful scheduled daily run is STALE: {delta_hours:.1f}h ago (threshold is 36.0h)..."`.
+  - In `run_watchdog()`, this failure sets the watchdog status to `FAIL` (exit code 1) and triggers `scripts/manage_alerts.py` to open an incident issue on GitHub.
+- **Automated Verification Test**:
+  - Added `tests/test_ci.py::test_no_workflow_cron_uses_minute_zero_or_thirty`.
+  - Verified reverse failure: Reverting `daily.yml` to minute 0 immediately fails test with exit code 1.
+

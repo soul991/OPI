@@ -2,8 +2,8 @@ name: Monthly Retraining & Autopilot Model Evaluation
 
 on:
   schedule:
-    # Run at 00:00 UTC on the 1st day of every month
-    - cron: '0 0 1 * *'
+    # Run at 00:17 UTC on the 1st day of every month (off-peak minute)
+    - cron: '17 0 1 * *'
   workflow_dispatch:
 
 permissions:
