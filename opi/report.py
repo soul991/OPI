@@ -173,21 +173,22 @@ def parse_defects_summary() -> Dict[str, Any]:
 
 def get_last_cloud_run_time(workflow: str = "daily.yml") -> str:
     """Retrieve timestamp of the most recent GitHub Actions run for a workflow."""
-    import subprocess
-    try:
-        res = subprocess.run(
-            ["gh", "run", "list", "--workflow", workflow, "--limit", "1", "--json", "createdAt"],
-            cwd=str(ROOT_DIR),
-            capture_output=True,
-            text=True,
-            timeout=5
-        )
-        if res.returncode == 0:
-            data = json.loads(res.stdout)
-            if data and "createdAt" in data[0]:
-                return data[0]["createdAt"]
-    except Exception:
-        pass
+    import os, subprocess
+    if os.environ.get("OPI_ENV") != "test":
+        try:
+            res = subprocess.run(
+                ["gh", "run", "list", "--workflow", workflow, "--limit", "1", "--json", "createdAt"],
+                cwd=str(ROOT_DIR),
+                capture_output=True,
+                text=True,
+                timeout=5
+            )
+            if res.returncode == 0:
+                data = json.loads(res.stdout)
+                if data and "createdAt" in data[0]:
+                    return data[0]["createdAt"]
+        except Exception:
+            pass
 
     if workflow == "daily.yml":
         for status_path in (
@@ -736,6 +737,9 @@ def generate_dashboard_data() -> Dict[str, Any]:
 def render_dashboard_html(output_dir: Optional[Path] = None) -> Path:
     """Render and write dashboard HTML to dashboard/index.html."""
     out_dir = output_dir or DASHBOARD_DIR
+    if output_dir is None and os.environ.get("OPI_ENV") == "test" and out_dir == ROOT_DIR / "dashboard":
+        import tempfile
+        out_dir = Path(tempfile.gettempdir()) / "opi_test_dashboard"
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / "index.html"
 

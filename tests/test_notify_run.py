@@ -45,3 +45,19 @@ def test_notify_run_listing(mock_listing):
 def test_notify_run_invalid_stage():
     with pytest.raises(SystemExit):
         main(["--stage", "invalid_stage"])
+
+
+def test_notify_workflow_concurrency_and_alerting():
+    """D-120: Verify .github/workflows/notify.yml has shared concurrency and failure alerting."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    workflow_path = root / ".github" / "workflows" / "notify.yml"
+    assert workflow_path.exists(), "notify.yml workflow must exist"
+
+    text = workflow_path.read_text(encoding="utf-8")
+    assert "concurrency:" in text
+    assert "group: opi-predictions-writer" in text
+    assert "cancel-in-progress: false" in text
+    assert "name: Alert on Failure" in text
+    assert "manage_alerts.py --on-failure" in text
+    assert "python -m opi.notify --message" in text

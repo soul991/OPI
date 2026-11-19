@@ -172,6 +172,8 @@ def test_identical_rerun_writes_no_new_files(pending_test_env, monkeypatch):
     second_files = sorted(list(pending_dir.iterdir()))
     assert len(second_files) == initial_count, "No new files should be created on identical re-run"
     assert [f.name for f in second_files] == [f.name for f in initial_files]
+    second_mtimes = {f.name: f.stat().st_mtime_ns for f in second_files}
+    assert second_mtimes == initial_mtimes, "Existing files must not be touched or overwritten on identical re-run"
 
 
 def test_unlabelled_page_recorded_as_unknown_exchange(pending_test_env, monkeypatch):

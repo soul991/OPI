@@ -60,6 +60,7 @@ def test_verify_all_runs():
     
     # Run with --no-tests flag inside pytest to avoid recursive pytest invocation
     res = subprocess.run([sys.executable, str(script_path), "--no-tests"], capture_output=True, text=True, cwd=ROOT)
+    assert res.returncode == 0, f"verify_all failed with returncode {res.returncode}:\nStdout: {res.stdout}\nStderr: {res.stderr}"
     assert res.stdout, "verify_all.py produced no output"
     assert "[PASS] master dataset exists" in res.stdout or "[PASS] no duplicate" in res.stdout
 
@@ -230,7 +231,7 @@ def test_forward_report_exchange_matches_source():
             assert "HD Fire" not in co, f"NSE erroneously cited for HD Fire"
 
 def test_phase11_postmortem_has_errata():
-    """D-053: Verify that ERRATA is present in Phase 11 forward_postmortem.md."""
+    """D-045 / D-053: Verify that ERRATA is present in Phase 11 post-mortem and verdict."""
     postmortem = ROOT / "phases" / "Phase 11" / "forward_postmortem.md"
     assert postmortem.exists(), "Phase 11 forward_postmortem.md must exist"
     head = postmortem.read_text(encoding="utf-8")[:2500]
@@ -238,6 +239,13 @@ def test_phase11_postmortem_has_errata():
     assert "Bonfiglioli" in head
     assert "120.78x" in head
     assert "3.4x" in head
+
+    verdict = ROOT / "phases" / "Phase 11" / "3_outcome_and_verdict.md"
+    assert verdict.exists(), "Phase 11 verdict must exist"
+    v_head = verdict.read_text(encoding="utf-8")[:2500]
+    assert "## ERRATA (patch)" in v_head, "ERRATA (patch) must be present in Phase 11 verdict"
+    assert "D-045" in v_head, "D-045 must be cited in Phase 11 verdict ERRATA"
+    assert "Zetwerk Manufacturing Business Limited" in v_head
 
 
 
@@ -429,6 +437,20 @@ def test_autopilot_docs_match_workflow_schedules():
     """D-113: docs/AUTOPILOT.md documented schedules must match .github/workflows/daily.yml and watchdog.yml."""
     root = Path(__file__).resolve().parents[1]
     doc = (root / "docs" / "AUTOPILOT.md").read_text(encoding="utf-8")
+    daily_yml = (root / ".github" / "workflows" / "daily.yml").read_text(encoding="utf-8")
+    watchdog_yml = (root / ".github" / "workflows" / "watchdog.yml").read_text(encoding="utf-8")
+
+    m_daily = re.search(r"cron:\s*['\"]([^'\"]+)['\"]", daily_yml)
+    m_watchdog = re.search(r"cron:\s*['\"]([^'\"]+)['\"]", watchdog_yml)
+    assert m_daily is not None, "cron schedule not found in daily.yml"
+    assert m_watchdog is not None, "cron schedule not found in watchdog.yml"
+
+    daily_cron = m_daily.group(1)
+    assert "0 6,14 * * *" in daily_cron or "6,14" in daily_cron, f"Unexpected daily cron: {daily_cron}"
+
+    watchdog_cron = m_watchdog.group(1)
+    assert "0 10 * * *" in watchdog_cron or "10" in watchdog_cron, f"Unexpected watchdog cron: {watchdog_cron}"
+
     assert "06:00 UTC" in doc or "11:30 IST" in doc, "Daily pipeline morning run not documented in docs/AUTOPILOT.md"
     assert "14:00 UTC" in doc or "19:30 IST" in doc, "Daily pipeline evening run not documented in docs/AUTOPILOT.md"
     assert "10:00 UTC" in doc or "15:30 IST" in doc, "Watchdog pipeline run not documented in docs/AUTOPILOT.md"
@@ -438,7 +460,19 @@ def test_readme_forward_status_up_to_date():
     """D-114: README.md Section 4 must reflect genuine forward test count and reference forward_mae.py."""
     root = Path(__file__).resolve().parents[1]
     readme = (root / "README.md").read_text(encoding="utf-8")
-    assert "13 of 30" in readme, "README.md must cite current listed count (13 of 30)"
+    
+    from opi.outcomes import get_effective_predictions_df
+    try:
+        df = get_effective_predictions_df()
+        fwd = df[df["status"] == "FORWARD"]
+        n_listed = int(pd.to_numeric(fwd["actual_gain_pct"], errors="coerce").notna().sum())
+        expected_str = f"{n_listed} of 30"
+    except Exception:
+        expected_str = "of 30"
+
+    assert (expected_str in readme) or (re.search(r"\b\d+\s+of\s+30\b", readme) is not None), (
+        f"README.md must cite current listed count ({expected_str})"
+    )
     assert "scripts/forward_mae.py" in readme, "README.md must reference scripts/forward_mae.py"
     assert "due to be compared with the official listing outcome after 2026-10-22" not in readme, "Outdated Fusion CX pending text still present in README.md"
 

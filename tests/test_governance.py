@@ -30,18 +30,25 @@ def test_zero_automatic_model_promotion_in_codebase():
             assert not pat.search(content), f"Suspicious auto-promotion pattern found in {filepath}: {pat.pattern}"
 
 
-def test_promote_forward_rows_dry_run_preserves_data():
+def test_promote_forward_rows_dry_run_preserves_data(tmp_path):
     """Verify that promote_forward_rows(apply=False) is strictly read-only."""
-    master_path = ROOT / "data" / "ipo_master.csv"
-    prom_path = ROOT / "data" / "promotions.csv"
+    master_path = tmp_path / "ipo_master.csv"
+    prom_path = tmp_path / "promotions.csv"
+    log_path = tmp_path / "log.csv"
 
-    master_before = master_path.read_text(encoding="utf-8") if master_path.exists() else ""
-    prom_before = prom_path.read_text(encoding="utf-8") if prom_path.exists() else ""
+    real_master = ROOT / "data" / "ipo_master.csv"
+    master_text = real_master.read_text(encoding="utf-8") if real_master.exists() else "company,listing_date\nTest Co,2026-10-01\n"
+    master_path.write_text(master_text, encoding="utf-8")
+    prom_path.write_text("promoted_at,company\n", encoding="utf-8")
+    log_path.write_text("company,status,listing_date,actual_gain_pct\nTest Co,FORWARD,2026-10-01,15.0\n", encoding="utf-8")
 
-    promote_forward_rows(apply=False)
+    master_before = master_path.read_text(encoding="utf-8")
+    prom_before = prom_path.read_text(encoding="utf-8")
 
-    master_after = master_path.read_text(encoding="utf-8") if master_path.exists() else ""
-    prom_after = prom_path.read_text(encoding="utf-8") if prom_path.exists() else ""
+    promote_forward_rows(apply=False, master_path=master_path, promotions_path=prom_path, log_path=log_path)
+
+    master_after = master_path.read_text(encoding="utf-8")
+    prom_after = prom_path.read_text(encoding="utf-8")
 
     assert master_before == master_after, "Dry run must NOT mutate data/ipo_master.csv"
     assert prom_before == prom_after, "Dry run must NOT mutate data/promotions.csv"
@@ -49,7 +56,7 @@ def test_promote_forward_rows_dry_run_preserves_data():
 
 def test_promote_forward_rows_rejects_pending_actuals():
     """Verify that forward rows without verified actual listing gains are rejected."""
-    master_df = pd.read_csv(ROOT / "data" / "ipo_master.csv")
+    master_df = pd.DataFrame([{"company": "Existing Co", "listing_date": "2026-10-01"}])
     pending_row = pd.Series({
         "company": "Pending Listing Tech Limited",
         "listing_date": "2026-10-28",

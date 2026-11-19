@@ -132,9 +132,10 @@ def test_price_token_parsing():
     assert Decimal("125.5") in actuals._decimal_price_tokens("Open Price 125.5")
 
 
-def test_label_open_only_is_rejected_documented_limitation(env):
-    """NSE/BSE quote pages usually say just 'Open'. The current rule demands 'Open Price'/'Listing Price'. Documented limitation."""
-    with pytest.raises(actuals.ActualsEvidenceError):
+def test_price_quote_mismatch_against_page_rejected(env):
+    """If price_quote does not appear verbatim in the page, it must be rejected."""
+    # env fixture page has 'Open Price 125.50', so passing 'Open 125.50' fails substring verification
+    with pytest.raises(actuals.ActualsEvidenceError, match="Opening-price quote was not found in the fetched exchange page"):
         call(env, price_quote="Open 125.50")
 
 

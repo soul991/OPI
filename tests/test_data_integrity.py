@@ -103,12 +103,9 @@ def test_no_mock_output_in_data_folders(monkeypatch, tmp_path):
     runs_dir = ROOT / "data" / "research_runs"
     if runs_dir.exists():
         for f in runs_dir.glob("*.json"):
-            try:
-                d = json.loads(f.read_text(encoding="utf-8", errors="ignore"))
-                blob = (str(d.get("notes", "")) + str(d.get("provider", "")) + str(d.get("model", ""))).lower()
-                assert "mock" not in blob, f"Mock run found in data/research_runs: {f.name}"
-            except Exception:
-                pass
+            d = json.loads(f.read_text(encoding="utf-8", errors="ignore"))
+            blob = (str(d.get("notes", "")) + str(d.get("provider", "")) + str(d.get("model", ""))).lower()
+            assert "mock" not in blob, f"Mock run found in data/research_runs: {f.name}"
 
     # 2. No mock evidence files in data/evidence/
     ev_dir = ROOT / "data" / "evidence"
