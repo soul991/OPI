@@ -2,7 +2,7 @@
   "deployment": {
     "name": "opi_trigger",
     "type": "cron",
-    "stack": "python3.10"
+    "stack": "python_3_11"
   },
   "execution": {
     "main": "main.py"

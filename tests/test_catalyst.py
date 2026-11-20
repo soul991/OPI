@@ -219,3 +219,34 @@ def test_handler_with_basicio_mock():
         assert len(basicio_mock.written) == 1
         written = json.loads(basicio_mock.written[0])
         assert written["success"] is True
+
+
+def test_catalyst_config_valid_stack():
+    """Verify catalyst-config.json specifies a valid stack recognized by Catalyst CLI/API (python_3_11)."""
+    from pathlib import Path
+    config_path = Path(__file__).resolve().parents[1] / "catalyst" / "opi_trigger" / "catalyst-config.json"
+    assert config_path.exists(), f"{config_path} does not exist"
+
+    with open(config_path, "r", encoding="utf-8") as f:
+        config = json.load(f)
+
+    stack = config.get("deployment", {}).get("stack")
+    valid_stacks = {
+        "python3_9", "python3_10", "python3_11", "python3_12", "python3_13",
+        "python_3_9", "python_3_10", "python_3_11", "python_3_12", "python_3_13",
+    }
+    assert stack in valid_stacks, (
+        f"catalyst-config.json stack '{stack}' is invalid. "
+        f"Must be one of {sorted(valid_stacks)}. Dotted versions like 'python3.10' are rejected by Catalyst CLI."
+    )
+    assert stack in ("python_3_11", "python3_11"), f"Expected Python 3.11 stack identifier, found '{stack}'"
+
+    main_entry = config.get("execution", {}).get("main")
+    assert main_entry == "main.py", f"Expected main entry 'main.py', found '{main_entry}'"
+    main_file = config_path.parent / main_entry
+    assert main_file.exists(), f"Entrypoint {main_file} does not exist"
+
+    req_file = config_path.parent / "requirements.txt"
+    assert req_file.exists(), f"Requirements file {req_file} does not exist"
+
+
