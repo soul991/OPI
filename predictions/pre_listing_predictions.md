@@ -17,4 +17,3 @@ No listed IPOs currently awaiting outcome.
 | Company | Bidding Window | Expected Listing Date | Status | Notes |
 |---|:---:|:---:|:---:|---|
 | **Mahanadi Coalfields** | 2026-11-19 to 2026-11-23 | TBD | BIDDING_OPEN | Bidding open: scored after close on 2026-11-23 |
-| **Crystal Crop Protection** | 2026-11-18 to 2026-11-20 | TBD | BIDDING_OPEN | Bidding open: scored after close on 2026-11-20 |
