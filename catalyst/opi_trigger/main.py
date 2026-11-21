@@ -253,6 +253,7 @@ def handler(*args, **kwargs) -> dict:
     """Universal Catalyst function entry point.
     
     Accepts:
+    - Job function: handler(job_request, context)
     - Cron function: handler(cron_details, context)
     - Basic I/O function: handler(context, basicio)
     - Advanced I/O function: handler(request, response)
@@ -267,7 +268,40 @@ def handler(*args, **kwargs) -> dict:
 
     # Inspect positional arguments
     for arg in args:
-        if callable(getattr(arg, "get_cron_param", None)) and not callable(getattr(arg, "get_argument", None)):
+        if callable(getattr(arg, "get_all_job_params", None)) or (
+            callable(getattr(arg, "get_job_param", None)) and not callable(getattr(arg, "get_cron_param", None))
+        ):
+            try:
+                params = {}
+                if callable(getattr(arg, "get_all_job_params", None)):
+                    p = arg.get_all_job_params()
+                    if isinstance(p, dict):
+                        params = p
+                    elif isinstance(p, str):
+                        try:
+                            params = json.loads(p)
+                        except Exception:
+                            pass
+                val = params.get("stage") if isinstance(params, dict) else None
+                if not val and callable(getattr(arg, "get_job_param", None)):
+                    try:
+                        val = arg.get_job_param("stage")
+                    except Exception:
+                        pass
+                if val and isinstance(val, str):
+                    explicit_stage = str(val).strip()
+
+                dr_val = params.get("dry_run") if isinstance(params, dict) else None
+                if dr_val is None and callable(getattr(arg, "get_job_param", None)):
+                    try:
+                        dr_val = arg.get_job_param("dry_run")
+                    except Exception:
+                        pass
+                if dr_val is not None and isinstance(dr_val, (str, bool)):
+                    dry_run = str(dr_val).lower() in ("true", "1", "yes")
+            except Exception:
+                pass
+        elif callable(getattr(arg, "get_cron_param", None)) and not callable(getattr(arg, "get_argument", None)):
             try:
                 val = arg.get_cron_param("stage")
                 if val and isinstance(val, str):

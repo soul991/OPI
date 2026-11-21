@@ -250,3 +250,89 @@ def test_catalyst_config_valid_stack():
     assert req_file.exists(), f"Requirements file {req_file} does not exist"
 
 
+def test_handler_with_job_request_mock():
+    """Verify handler correctly parses params and closes context for Job functions."""
+    class MockJobRequest:
+        def __init__(self, params):
+            self._params = params
+
+        def get_all_job_params(self):
+            return self._params
+
+        def get_job_param(self, k):
+            return self._params[k]
+
+    job_req = MockJobRequest({"stage": "listing", "dry_run": False})
+    context_mock = MagicMock()
+    mock_resp = _make_mock_response(204)
+
+    with patch("urllib.request.urlopen", return_value=mock_resp), \
+         patch.dict(os.environ, {"GITHUB_DISPATCH_TOKEN": "dummy_token"}, clear=True):
+        res = handler(job_req, context_mock)
+        assert res["success"] is True
+        assert res["stage"] == "listing"
+        context_mock.close_with_success.assert_called_once()
+
+
+def test_handler_with_job_request_mock_failure():
+    """Verify handler fails gracefully and closes context with failure for Job functions."""
+    class MockJobRequest:
+        def __init__(self, params):
+            self._params = params
+
+        def get_all_job_params(self):
+            return self._params
+
+        def get_job_param(self, k):
+            return self._params[k]
+
+    job_req = MockJobRequest({"stage": "announce", "dry_run": False})
+    context_mock = MagicMock()
+    fail_resp = urllib.error.HTTPError(
+        url="http://mock", code=500, msg="Server Error", hdrs={}, fp=MagicMock(read=lambda: b"Server error")
+    )
+
+    with patch("urllib.request.urlopen", side_effect=[fail_resp, fail_resp, fail_resp]), \
+         patch("time.sleep"), \
+         patch("catalyst.opi_trigger.main.send_telegram_fallback"), \
+         patch.dict(os.environ, {"GITHUB_DISPATCH_TOKEN": "dummy_token"}, clear=True):
+        res = handler(job_req, context_mock)
+        assert res["success"] is False
+        context_mock.close_with_failure.assert_called_once()
+
+
+def test_catalyst_job_config_valid_stack_and_type():
+    """Verify catalyst/opi_job_trigger config specifies job type and valid python_3_11 stack."""
+    from pathlib import Path
+    catalyst_dir = Path(__file__).resolve().parents[1] / "catalyst"
+    job_dir = catalyst_dir / "opi_job_trigger"
+    config_path = job_dir / "catalyst-config.json"
+    assert config_path.exists(), f"{config_path} does not exist"
+
+    with open(config_path, "r", encoding="utf-8") as f:
+        config = json.load(f)
+
+    fn_type = config.get("deployment", {}).get("type")
+    assert fn_type == "job", f"Expected type 'job', found '{fn_type}'"
+
+    stack = config.get("deployment", {}).get("stack")
+    assert stack in ("python_3_11", "python3_11"), f"Expected python_3_11 stack, found '{stack}'"
+
+    main_entry = config.get("execution", {}).get("main")
+    assert main_entry == "main.py", f"Expected main entry 'main.py', found '{main_entry}'"
+    assert (job_dir / main_entry).exists(), f"Entrypoint {main_entry} does not exist in {job_dir}"
+    assert (job_dir / "requirements.txt").exists(), f"requirements.txt missing in {job_dir}"
+
+    with open(catalyst_dir / "catalyst.json", "r", encoding="utf-8") as f:
+        cat_json = json.load(f)
+    targets = cat_json.get("functions", {}).get("targets", [])
+    assert "opi_job_trigger" in targets, f"'opi_job_trigger' missing from catalyst.json targets: {targets}"
+
+
+def test_job_trigger_module_import():
+    """Verify catalyst.opi_job_trigger.main can be imported and handler exists."""
+    from catalyst.opi_job_trigger.main import handler as job_handler
+    assert callable(job_handler)
+
+
+

@@ -1,0 +1,10 @@
+{
+  "deployment": {
+    "name": "opi_job_trigger",
+    "type": "job",
+    "stack": "python_3_11"
+  },
+  "execution": {
+    "main": "main.py"
+  }
+}

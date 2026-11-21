@@ -1,7 +1,8 @@
 {
   "functions": {
     "targets": [
-      "opi_trigger"
+      "opi_trigger",
+      "opi_job_trigger"
     ],
     "source": "."
   }
