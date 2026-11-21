@@ -198,6 +198,59 @@ def test_verify_pages_measures_age_against_now(capsys):
         assert vp.verify_pages() == 1
 
 
+def test_verify_pages_private_repo_404_fallback(capsys):
+    """When GitHub Pages returns HTTP 404 on private repo, falls back to local dashboard/index.html."""
+    import scripts.verify_pages as vp
+    import urllib.error
+    ist = dt.timezone(dt.timedelta(hours=5, minutes=30))
+    now_ist = dt.datetime.now(dt.timezone.utc).astimezone(ist)
+    fresh_time = (now_ist - dt.timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S.000000")
+    fresh_html = f"<html>Generated automatically by <code>opi.report</code> at {fresh_time} IST</html>"
+    stale_time = (now_ist - dt.timedelta(hours=50)).strftime("%Y-%m-%dT%H:%M:%S.000000")
+    stale_html = f"<html>Generated automatically by <code>opi.report</code> at {stale_time} IST</html>"
+
+    err_404 = urllib.error.HTTPError("http://example.com", 404, "Not Found", {}, None)
+
+    mock_fresh = MagicMock()
+    mock_fresh.exists.return_value = True
+    mock_fresh.read_text.return_value = fresh_html
+
+    mock_stale = MagicMock()
+    mock_stale.exists.return_value = True
+    mock_stale.read_text.return_value = stale_html
+
+    mock_missing = MagicMock()
+    mock_missing.exists.return_value = False
+
+    # 1. 404 with fresh local file -> PASS (0)
+    with patch("urllib.request.urlopen", side_effect=err_404), \
+         patch.object(vp, "LOCAL_DASHBOARD_PATH", mock_fresh), \
+         patch.object(vp, "get_last_scheduled_run_time", return_value=None):
+        assert vp.verify_pages() == 0
+    out = capsys.readouterr().out
+    assert "[PASS]" in out
+    assert "private repo fallback" in out
+    assert "FRESH" in out
+
+    # 2. 404 with stale local file -> FAIL (1)
+    with patch("urllib.request.urlopen", side_effect=err_404), \
+         patch.object(vp, "LOCAL_DASHBOARD_PATH", mock_stale), \
+         patch.object(vp, "get_last_scheduled_run_time", return_value=None):
+        assert vp.verify_pages() == 1
+    out = capsys.readouterr().out
+    assert "[FAIL]" in out
+    assert "STALE" in out
+
+    # 3. 404 with missing local file -> FAIL (1)
+    with patch("urllib.request.urlopen", side_effect=err_404), \
+         patch.object(vp, "LOCAL_DASHBOARD_PATH", mock_missing), \
+         patch.object(vp, "get_last_scheduled_run_time", return_value=None):
+        assert vp.verify_pages() == 1
+    out = capsys.readouterr().out
+    assert "[FAIL]" in out
+
+
+
 def test_alert_reason_file_is_used(tmp_path):
     """D-065: alert issues carry the watchdog SUMMARY text, not only a generic message."""
     import scripts.manage_alerts as ma

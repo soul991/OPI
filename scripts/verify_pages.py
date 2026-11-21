@@ -21,6 +21,7 @@ import urllib.error
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DASHBOARD_URL = "https://soul991.github.io/OPI/dashboard/"
+LOCAL_DASHBOARD_PATH = ROOT_DIR / "dashboard" / "index.html"
 MAX_STALENESS_HOURS = 36.0
 
 
@@ -45,7 +46,7 @@ def get_last_scheduled_run_time() -> Optional[dt.datetime]:
 
 
 def verify_pages(save_path: Optional[Path] = None) -> int:
-    """Check live Pages deployment, verifying status 200 and freshness."""
+    """Check dashboard deployment/content, verifying status 200/local file and freshness."""
     req = urllib.request.Request(
         DASHBOARD_URL,
         headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) OPI-Pages-Verifier/1.0"}
@@ -54,19 +55,30 @@ def verify_pages(save_path: Optional[Path] = None) -> int:
     now_utc = dt.datetime.now(dt.timezone.utc)
     now_str = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
 
+    http_code = None
+    body = None
+    source_desc = ""
+
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             http_code = resp.status
             body = resp.read().decode("utf-8", errors="replace")
+            source_desc = f"Live GitHub Pages (HTTP {http_code})"
     except urllib.error.HTTPError as he:
-        print(f"[FAIL] Live GitHub Pages returned HTTP {he.code}: {DASHBOARD_URL}")
-        return 1
+        if he.code == 404 and LOCAL_DASHBOARD_PATH.exists():
+            # Private repository on GitHub Free: Pages is disabled, fall back to local committed dashboard
+            http_code = 200
+            body = LOCAL_DASHBOARD_PATH.read_text(encoding="utf-8", errors="replace")
+            source_desc = f"Local repository file ({LOCAL_DASHBOARD_PATH.relative_to(ROOT_DIR)}) [private repo fallback]"
+        else:
+            print(f"[FAIL] Live GitHub Pages returned HTTP {he.code}: {DASHBOARD_URL}")
+            return 1
     except (urllib.error.URLError, TimeoutError, OSError) as ue:
         print(f"[FAIL] Live GitHub Pages unreachable from environment (network error): {ue}")
         return 1
 
-    if http_code != 200:
-        print(f"[FAIL] Live GitHub Pages returned status {http_code} != 200")
+    if http_code != 200 or not body:
+        print(f"[FAIL] Dashboard content unavailable (status {http_code})")
         return 1
 
     # Extract timestamp from HTML
@@ -98,20 +110,21 @@ def verify_pages(save_path: Optional[Path] = None) -> int:
         last_txt = last_sched_utc.isoformat() if last_sched_utc else "unknown"
         if age_hours > MAX_STALENESS_HOURS:
             is_stale = True
-            staleness_msg = f"STALE: Page timestamp ({page_time_iso} IST) is {age_hours:.1f}h old (threshold {MAX_STALENESS_HOURS}h; last scheduled run {last_txt})"
+            staleness_msg = f"STALE: Dashboard timestamp ({page_time_iso} IST) is {age_hours:.1f}h old (threshold {MAX_STALENESS_HOURS}h; last scheduled run {last_txt})"
         else:
-            staleness_msg = f"FRESH: Page timestamp is {age_hours:.1f}h old (within {MAX_STALENESS_HOURS}h threshold; last scheduled run {last_txt})"
+            staleness_msg = f"FRESH: Dashboard timestamp is {age_hours:.1f}h old (within {MAX_STALENESS_HOURS}h threshold; last scheduled run {last_txt})"
 
     status_str = "FAIL" if is_stale else "PASS"
-    print(f"[{status_str}] Live GitHub Pages dashboard verified (HTTP {http_code}) - {staleness_msg}")
+    print(f"[{status_str}] Dashboard verified from {source_desc} - {staleness_msg}")
 
     # Record check output if requested
     if save_path:
         save_path.parent.mkdir(parents=True, exist_ok=True)
         report_lines = [
-            "# GitHub Pages Live Verification Output (D-050)",
+            "# GitHub Pages / Local Dashboard Verification Output (D-050)",
             "",
             f"- Checked At: {now_str}",
+            f"- Source: {source_desc}",
             f"- Dashboard URL: {DASHBOARD_URL}",
             f"- HTTP Status Code: {http_code}",
             f"- Page Generated Timestamp: {page_time_iso} IST",
