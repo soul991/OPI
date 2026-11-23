@@ -1,0 +1,9 @@
+{
+  "date": "2026-11-23",
+  "source": "yfinance",
+  "source_type": "unofficial",
+  "confidence": "medium",
+  "accessed_at": "2026-11-23T18:28:44.949179",
+  "sha256": "49293e5a13151c7536a4786ee413dbb89e1b226030a9ff295158b5d518bd9715",
+  "raw_file": "2026-11-23_market_macro.raw"
+}
