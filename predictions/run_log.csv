@@ -1433,3 +1433,28 @@ issue_price.value
 2026-11-24T23:31:43.807441+05:30,run_20261124_175736,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
 2026-11-24T23:31:49.470720+05:30,run_20261124_175736,FINISH,ALL,SUCCESS,
 2026-11-24T23:31:49.571798+05:30,run_20261124_175736,ALERT,Crystal Crop Protection,COVERAGE_ALERT,"Crystal Crop Protection bidding closed on 2026-11-20, listings in 2 days (2026-11-26), but no FORWARD prediction row exists!"
+2026-11-25T22:56:09.871248+05:30,run_20261125_172609,START,ALL,STARTED,dry_run=False
+2026-11-25T22:57:35.185087+05:30,run_20261125_172609,RESEARCH_AGENT,Mahanadi Coalfields,STATS,provider=openrouter;model=nvidia/nemotron-3.5-super-vl:free;requests=1;proposed=2;grounded=2;grounding_rate=100.0
+2026-11-25T22:57:36.023137+05:30,run_20261125_172609,VALIDATE,Mahanadi Coalfields,REJECTED_FORWARD_VALIDATION,"Invalid GMP as_of_date: Unknown datetime string format, unable to parse: 23-Nov 22:37Sub: 1.52xC"
+2026-11-25T22:57:36.023217+05:30,run_20261125_172609,SCORE,Mahanadi Coalfields,SKIPPED_SCORING_ERROR,"REJECTED_FORWARD_VALIDATION: Candidate failed forward validation: Invalid GMP as_of_date: Unknown datetime string format, unable to parse: 23-Nov 22:37Sub: 1.52xC"
+2026-11-25T23:00:07.839929+05:30,run_20261125_172609,RESEARCH_AGENT,Crystal Crop Protection,STATS,provider=openrouter;model=nvidia/nemotron-3.5-super-vl:free;requests=1;proposed=1;grounded=1;grounding_rate=100.0
+2026-11-25T23:00:08.028575+05:30,run_20261125_172609,VALIDATE,Crystal Crop Protection,REJECTED_FORWARD_VALIDATION,"Invalid GMP as_of_date: Unknown datetime string format, unable to parse: 20-Nov 23:37Sub: 17.68xC"
+2026-11-25T23:00:08.028659+05:30,run_20261125_172609,SCORE,Crystal Crop Protection,SKIPPED_SCORING_ERROR,"REJECTED_FORWARD_VALIDATION: Candidate failed forward validation: Invalid GMP as_of_date: Unknown datetime string format, unable to parse: 20-Nov 23:37Sub: 17.68xC"
+2026-11-25T23:00:08.053658+05:30,run_20261125_172609,DISCOVERY,Bombay Coated & Special Steels,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-25T23:00:08.078835+05:30,run_20261125_172609,DISCOVERY,M.K.Sons Fine Jewels,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-25T23:00:08.103396+05:30,run_20261125_172609,DISCOVERY,BLS Polymers,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-25T23:00:08.127432+05:30,run_20261125_172609,DISCOVERY,SFC Environmental Technologies,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-25T23:00:08.151497+05:30,run_20261125_172609,DISCOVERY,EAAA India Alternatives,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-25T23:00:08.176001+05:30,run_20261125_172609,DISCOVERY,Jio Platforms,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-25T23:00:08.199925+05:30,run_20261125_172609,DISCOVERY,Paras Healthcare,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-25T23:00:08.224558+05:30,run_20261125_172609,DISCOVERY,Tonbo Imaging India,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-25T23:00:08.249386+05:30,run_20261125_172609,DISCOVERY,Zetwerk Manufacturing Business,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-25T23:00:08.274195+05:30,run_20261125_172609,DISCOVERY,Bonfiglioli Transmissions,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-25T23:00:08.299285+05:30,run_20261125_172609,DISCOVERY,Sahajanand Medical Technologies,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-25T23:00:08.323936+05:30,run_20261125_172609,DISCOVERY,Fusion CX,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-25T23:00:08.348475+05:30,run_20261125_172609,DISCOVERY,HD Fire Protect,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-25T23:00:08.373311+05:30,run_20261125_172609,DISCOVERY,Nityas Gems & Jewellery,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-25T23:00:08.397840+05:30,run_20261125_172609,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-25T23:00:11.650035+05:30,run_20261125_172609,FINISH,ALL,SUCCESS,
+2026-11-25T23:00:11.747998+05:30,run_20261125_172609,ALERT,Mahanadi Coalfields,COVERAGE_ALERT,"Mahanadi Coalfields bidding closed on 2026-11-23, listings in 2 days (2026-11-27), but no FORWARD prediction row exists!"
+2026-11-25T23:00:11.748079+05:30,run_20261125_172609,ALERT,Crystal Crop Protection,COVERAGE_ALERT,"Crystal Crop Protection bidding closed on 2026-11-20, listings in 1 days (2026-11-26), but no FORWARD prediction row exists!"
