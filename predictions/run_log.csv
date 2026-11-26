@@ -1458,3 +1458,26 @@ issue_price.value
 2026-11-25T23:00:11.650035+05:30,run_20261125_172609,FINISH,ALL,SUCCESS,
 2026-11-25T23:00:11.747998+05:30,run_20261125_172609,ALERT,Mahanadi Coalfields,COVERAGE_ALERT,"Mahanadi Coalfields bidding closed on 2026-11-23, listings in 2 days (2026-11-27), but no FORWARD prediction row exists!"
 2026-11-25T23:00:11.748079+05:30,run_20261125_172609,ALERT,Crystal Crop Protection,COVERAGE_ALERT,"Crystal Crop Protection bidding closed on 2026-11-20, listings in 1 days (2026-11-26), but no FORWARD prediction row exists!"
+2026-11-26T22:35:54.535074+05:30,run_20261126_170554,START,ALL,STARTED,dry_run=False
+2026-11-26T22:35:57.244999+05:30,run_20261126_170554,DISCOVERY,Foodlink F&B Holdings (India),SKIPPED_BIDDING_OPEN,Bidding window open until 2026-11-30; score only post-close
+2026-11-26T22:37:15.554251+05:30,run_20261126_170554,RESEARCH_AGENT,Mahanadi Coalfields,STATS,provider=openrouter;model=nvidia/nemotron-3.5-super-vl:free;requests=1;proposed=1;grounded=1;grounding_rate=100.0
+2026-11-26T22:37:16.204443+05:30,run_20261126_170554,VALIDATE,Mahanadi Coalfields,REJECTED_FORWARD_VALIDATION,"Invalid GMP as_of_date: Unknown datetime string format, unable to parse: 23-Nov 22:37Sub: 1.52xC"
+2026-11-26T22:37:16.204513+05:30,run_20261126_170554,SCORE,Mahanadi Coalfields,SKIPPED_SCORING_ERROR,"REJECTED_FORWARD_VALIDATION: Candidate failed forward validation: Invalid GMP as_of_date: Unknown datetime string format, unable to parse: 23-Nov 22:37Sub: 1.52xC"
+2026-11-26T22:37:16.227587+05:30,run_20261126_170554,DISCOVERY,Crystal Crop Protection,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-26T22:37:16.299693+05:30,run_20261126_170554,DISCOVERY,Bombay Coated & Special Steels,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-26T22:37:16.322158+05:30,run_20261126_170554,DISCOVERY,M.K.Sons Fine Jewels,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-26T22:37:16.343782+05:30,run_20261126_170554,DISCOVERY,BLS Polymers,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-26T22:37:16.365405+05:30,run_20261126_170554,DISCOVERY,SFC Environmental Technologies,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-26T22:37:16.387048+05:30,run_20261126_170554,DISCOVERY,EAAA India Alternatives,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-26T22:37:16.408705+05:30,run_20261126_170554,DISCOVERY,Jio Platforms,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-26T22:37:16.430522+05:30,run_20261126_170554,DISCOVERY,Paras Healthcare,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-26T22:37:16.452304+05:30,run_20261126_170554,DISCOVERY,Tonbo Imaging India,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-26T22:37:16.474242+05:30,run_20261126_170554,DISCOVERY,Zetwerk Manufacturing Business,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-26T22:37:16.496164+05:30,run_20261126_170554,DISCOVERY,Bonfiglioli Transmissions,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-26T22:37:16.518081+05:30,run_20261126_170554,DISCOVERY,Sahajanand Medical Technologies,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-26T22:37:16.539703+05:30,run_20261126_170554,DISCOVERY,Fusion CX,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-26T22:37:16.561670+05:30,run_20261126_170554,DISCOVERY,HD Fire Protect,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-26T22:37:16.583387+05:30,run_20261126_170554,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-26T22:37:20.975417+05:30,run_20261126_170554,FINISH,ALL,SUCCESS,
+2026-11-26T22:37:21.071884+05:30,run_20261126_170554,ALERT,Mahanadi Coalfields,COVERAGE_ALERT,"Mahanadi Coalfields bidding closed on 2026-11-23, listings in 1 days (2026-11-27), but no FORWARD prediction row exists!"
+2026-11-26T22:37:21.071955+05:30,run_20261126_170554,ALERT,Crystal Crop Protection,COVERAGE_ALERT,"Crystal Crop Protection bidding closed on 2026-11-20, listings in 0 days (2026-11-26), but no FORWARD prediction row exists!"

@@ -14,4 +14,6 @@ No listed IPOs currently awaiting outcome.
 
 ## Bidding Open (Scored After Close)
 
-No IPOs currently in bidding open status.
+| Company | Bidding Window | Expected Listing Date | Status | Notes |
+|---|:---:|:---:|:---:|---|
+| **Foodlink F&B Holdings (India)** | 2026-11-26 to 2026-11-30 | TBD | BIDDING_OPEN | Bidding open: scored after close on 2026-11-30 |
