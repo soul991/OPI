@@ -1481,3 +1481,24 @@ issue_price.value
 2026-11-26T22:37:20.975417+05:30,run_20261126_170554,FINISH,ALL,SUCCESS,
 2026-11-26T22:37:21.071884+05:30,run_20261126_170554,ALERT,Mahanadi Coalfields,COVERAGE_ALERT,"Mahanadi Coalfields bidding closed on 2026-11-23, listings in 1 days (2026-11-27), but no FORWARD prediction row exists!"
 2026-11-26T22:37:21.071955+05:30,run_20261126_170554,ALERT,Crystal Crop Protection,COVERAGE_ALERT,"Crystal Crop Protection bidding closed on 2026-11-20, listings in 0 days (2026-11-26), but no FORWARD prediction row exists!"
+2026-11-27T22:21:09.938391+05:30,run_20261127_165109,START,ALL,STARTED,dry_run=False
+2026-11-27T22:21:14.015826+05:30,run_20261127_165109,DISCOVERY,Foodlink F&B Holdings (India),SKIPPED_BIDDING_OPEN,Bidding window open until 2026-11-30; score only post-close
+2026-11-27T22:21:14.040454+05:30,run_20261127_165109,DISCOVERY,Mahanadi Coalfields,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-27T22:21:14.065536+05:30,run_20261127_165109,DISCOVERY,Crystal Crop Protection,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-27T22:21:14.090507+05:30,run_20261127_165109,DISCOVERY,Bombay Coated & Special Steels,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-27T22:21:14.115383+05:30,run_20261127_165109,DISCOVERY,M.K.Sons Fine Jewels,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-27T22:21:14.140505+05:30,run_20261127_165109,DISCOVERY,BLS Polymers,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-27T22:21:14.165443+05:30,run_20261127_165109,DISCOVERY,SFC Environmental Technologies,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-27T22:21:14.191551+05:30,run_20261127_165109,DISCOVERY,EAAA India Alternatives,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-27T22:21:14.216565+05:30,run_20261127_165109,DISCOVERY,Jio Platforms,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-27T22:21:14.241599+05:30,run_20261127_165109,DISCOVERY,Paras Healthcare,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-27T22:21:14.267202+05:30,run_20261127_165109,DISCOVERY,Tonbo Imaging India,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-27T22:21:14.292190+05:30,run_20261127_165109,DISCOVERY,Zetwerk Manufacturing Business,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-27T22:21:14.316913+05:30,run_20261127_165109,DISCOVERY,Bonfiglioli Transmissions,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-27T22:21:14.341807+05:30,run_20261127_165109,DISCOVERY,Sahajanand Medical Technologies,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-27T22:21:14.366512+05:30,run_20261127_165109,DISCOVERY,Fusion CX,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-27T22:21:14.391462+05:30,run_20261127_165109,DISCOVERY,HD Fire Protect,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-27T22:21:14.416003+05:30,run_20261127_165109,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-27T22:21:18.806102+05:30,run_20261127_165109,FINISH,ALL,SUCCESS,
+2026-11-27T22:21:18.909385+05:30,run_20261127_165109,ALERT,Mahanadi Coalfields,COVERAGE_ALERT,"Mahanadi Coalfields bidding closed on 2026-11-23, listings in 0 days (2026-11-27), but no FORWARD prediction row exists!"
+2026-11-27T22:21:18.909445+05:30,run_20261127_165109,ALERT,Crystal Crop Protection,COVERAGE_ALERT,Crystal Crop Protection listed on 2026-11-26 (1 days ago) without forward prediction; recorded as MISSED_FORWARD.
