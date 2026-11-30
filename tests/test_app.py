@@ -1,5 +1,8 @@
 """Smoke tests for OPI Streamlit application using AppTest."""
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
@@ -83,3 +86,33 @@ def test_table_values_are_strings():
         assert isinstance(val, str), f"Grounded Value {val!r} is not string: {type(val)}"
     for val in df["Raw Value"]:
         assert isinstance(val, str), f"Raw Value {val!r} is not string: {type(val)}"
+
+
+def test_app_handles_missing_openrouter_key_without_crash(monkeypatch):
+    """Verify app/main.py handles missing OPENROUTER_API_KEY and OPI_ENV without crashing."""
+    for env_var in ("OPI_ENV", "OPENROUTER_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.delenv(env_var, raising=False)
+
+    at = AppTest.from_file(APP_PATH).run(timeout=30)
+    assert not at.exception, f"App raised unhandled exception: {at.exception}"
+    assert any("OPENROUTER_API_KEY" in e.value for e in at.error), (
+        f"Expected actionable OPENROUTER_API_KEY error in st.error, got: {[e.value for e in at.error]}"
+    )
+
+    repo_root = str(Path(__file__).resolve().parents[1])
+    clean_env = os.environ.copy()
+    for env_var in ("OPI_ENV", "OPENROUTER_API_KEY", "GEMINI_API_KEY"):
+        clean_env.pop(env_var, None)
+
+    proc = subprocess.run(
+        [sys.executable, "-c", "import app.main"],
+        cwd=repo_root,
+        env=clean_env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert proc.returncode == 0, f"Bare import failed (rc={proc.returncode}):\n{proc.stderr}"
+    assert "Traceback" not in proc.stderr
+    assert "ValueError" not in proc.stderr
+    assert "KeyError" not in proc.stderr
