@@ -132,8 +132,8 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
             is_valid_timing, timing_issues = validate_timing_and_leakage(
                 close_date_str=close_date,
                 listing_date_str=listing_date,
-                scored_at_str=datetime.now().isoformat(),
-                notes=cand.get("notes", ""),
+                scored_at_str=get_write_timestamp(),
+                notes=str(cand.get("notes") or ""),
                 gmp_as_of_date_str=cand.get("gmp_as_of_date"),
             )
             if not is_valid_timing:
