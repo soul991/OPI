@@ -292,3 +292,95 @@ def test_validation_ist_timezone_aware_datetime():
     assert ok is True, f"Timezone-aware comparison failed: {issues}"
     assert len(issues) == 0
 
+
+def test_validation_handles_raw_investorgain_gmp_date_string():
+    """D-133: Raw InvestorGain GMP date strings, unpadded D-Mon, trailing markers, and Dec-in-Jan rollover pass cleanly."""
+    ok, issues = validate_timing_and_leakage(
+        close_date_str="2026-11-30",
+        listing_date_str="2026-12-03",
+        scored_at_str="2026-11-30T19:45:00+05:30",
+        gmp_as_of_date_str="30-Nov 18:02Sub: 3.10xC",
+    )
+    assert ok is True, f"Raw InvestorGain string should normalize cleanly: {issues}"
+
+    ok_unpadded, issues_unpadded = validate_timing_and_leakage(
+        close_date_str="2026-11-02",
+        listing_date_str="2026-11-06",
+        scored_at_str="2026-11-02T19:45:00+05:30",
+        gmp_as_of_date_str="2-Nov 17:30",
+    )
+    assert ok_unpadded is True, f"Unpadded D-Mon string should parse cleanly: {issues_unpadded}"
+
+    ok_marker, issues_marker = validate_timing_and_leakage(
+        close_date_str="2026-11-30",
+        listing_date_str="2026-12-03",
+        scored_at_str="2026-11-30T19:45:00+05:30",
+        gmp_as_of_date_str="30-Nov 18:02▲",
+    )
+    assert ok_marker is True, f"Trailing marker should be stripped cleanly: {issues_marker}"
+
+    ok_iso_time, issues_iso_time = validate_timing_and_leakage(
+        close_date_str="2026-11-30",
+        listing_date_str="2026-12-03",
+        scored_at_str="2026-11-30T19:45:00+05:30",
+        gmp_as_of_date_str="2026-11-30 18:02",
+    )
+    assert ok_iso_time is True, f"ISO timestamp with HH:MM should parse cleanly: {issues_iso_time}"
+
+    ok_rollover, issues_rollover = validate_timing_and_leakage(
+        close_date_str="2027-01-02",
+        listing_date_str="2027-01-06",
+        scored_at_str="2027-01-02T19:45:00+05:30",
+        gmp_as_of_date_str="31-Dec 23:37Sub: 4.2x",
+    )
+    assert ok_rollover is True, f"Dec-in-Jan rollover should resolve to prior year 2026-12-31: {issues_rollover}"
+
+
+def test_validation_rejects_leaked_and_garbage_raw_gmp_dates():
+    """D-133: Post-close, listing-date, Jan-in-Dec rollover leaks, and unparseable GMP strings are rejected."""
+    ok_leak, issues_leak = validate_timing_and_leakage(
+        close_date_str="2026-11-30",
+        listing_date_str="2026-12-03",
+        scored_at_str="2026-11-30T19:45:00+05:30",
+        gmp_as_of_date_str="01-Dec 10:00Sub: 3.10xC",
+    )
+    assert ok_leak is False
+    assert any("cannot be after close date" in i.lower() for i in issues_leak)
+
+    ok_listing, issues_listing = validate_timing_and_leakage(
+        close_date_str="2026-11-30",
+        listing_date_str="2026-12-03",
+        scored_at_str="2026-11-30T19:45:00+05:30",
+        gmp_as_of_date_str="03-Dec 09:00Sub: 3.10xC",
+    )
+    assert ok_listing is False
+    assert any("cannot be on or after listing date" in i.lower() for i in issues_listing)
+
+    ok_jan_rollover, issues_jan_rollover = validate_timing_and_leakage(
+        close_date_str="2026-12-30",
+        listing_date_str="2027-01-04",
+        scored_at_str="2026-12-30T19:45:00+05:30",
+        gmp_as_of_date_str="01-Jan 10:00Sub: 2.0x",
+    )
+    assert ok_jan_rollover is False
+    assert any("cannot be after close date" in i.lower() for i in issues_jan_rollover)
+
+    ok_unpadded_leak, issues_unpadded_leak = validate_timing_and_leakage(
+        close_date_str="2026-11-02",
+        listing_date_str="2026-11-06",
+        scored_at_str="2026-11-02T19:45:00+05:30",
+        gmp_as_of_date_str="3-Nov 17:30",
+    )
+    assert ok_unpadded_leak is False
+    assert any("cannot be after close date" in i.lower() for i in issues_unpadded_leak)
+
+    for bad_val in ["not-a-date", "32-Nov 10:00Sub: 1.0x", "15-Foo 10:00"]:
+        ok_bad, issues_bad = validate_timing_and_leakage(
+            close_date_str="2026-11-30",
+            listing_date_str="2026-12-03",
+            scored_at_str="2026-11-30T19:45:00+05:30",
+            gmp_as_of_date_str=bad_val,
+        )
+        assert ok_bad is False, f"Expected rejection for {bad_val!r}"
+        assert any("invalid gmp as_of_date" in i.lower() for i in issues_bad), f"Missing invalid msg for {bad_val!r}: {issues_bad}"
+
