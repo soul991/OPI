@@ -1558,3 +1558,20 @@ issue_price.value
 2026-11-30T20:25:54.066807+05:30,run_20261130_145548,DISCOVERY,Sahajanand Medical Technologies,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
 2026-11-30T20:25:54.108629+05:30,run_20261130_145548,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
 2026-11-30T20:25:57.417523+05:30,run_20261130_145548,FINISH,ALL,SUCCESS,
+2026-11-30T20:44:22.373624+05:30,run_20261130_151422,START,ALL,STARTED,dry_run=False
+2026-11-30T20:47:08.936982+05:30,run_20261130_151422,RESEARCH_AGENT,Foodlink F&B Holdings (India),STATS,provider=openrouter;model=nvidia/nemotron-3.5-super-vl:free;requests=1;proposed=2;grounded=2;grounding_rate=100.0
+2026-11-30T20:47:12.562978+05:30,run_20261130_151422,DISCOVERY,Mahanadi Coalfields,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-30T20:47:12.580009+05:30,run_20261130_151422,DISCOVERY,Crystal Crop Protection,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-30T20:47:12.597643+05:30,run_20261130_151422,DISCOVERY,Bombay Coated & Special Steels,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-30T20:47:12.614547+05:30,run_20261130_151422,DISCOVERY,M.K.Sons Fine Jewels,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-30T20:47:12.631470+05:30,run_20261130_151422,DISCOVERY,BLS Polymers,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-30T20:47:12.648306+05:30,run_20261130_151422,DISCOVERY,SFC Environmental Technologies,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-30T20:47:12.665125+05:30,run_20261130_151422,DISCOVERY,EAAA India Alternatives,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-30T20:47:12.681971+05:30,run_20261130_151422,DISCOVERY,Jio Platforms,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-30T20:47:12.698691+05:30,run_20261130_151422,DISCOVERY,Paras Healthcare,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-30T20:47:12.715480+05:30,run_20261130_151422,DISCOVERY,Tonbo Imaging India,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-30T20:47:12.732145+05:30,run_20261130_151422,DISCOVERY,Zetwerk Manufacturing Business,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-30T20:47:12.748705+05:30,run_20261130_151422,DISCOVERY,Bonfiglioli Transmissions,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-30T20:47:12.765384+05:30,run_20261130_151422,DISCOVERY,Sahajanand Medical Technologies,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-30T20:47:12.782090+05:30,run_20261130_151422,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-11-30T20:47:15.838601+05:30,run_20261130_151422,FINISH,ALL,SUCCESS,

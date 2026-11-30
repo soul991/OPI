@@ -2,11 +2,13 @@
 
 > ⚠️ **PROVISIONAL STATUS: n listed = 13 of 30**. Decision aid only, not financial advice.
 > Per pre-registered protocol, all model outputs are descriptive estimates, never guarantees.
-> **Coverage Ledger**: Active logged forward predictions: 0 | Missed forward rows: 0
+> **Coverage Ledger**: Active logged forward predictions: 1 | Missed forward rows: 0
 
 ## Active Forward Predictions (Awaiting Listing)
 
-No active forward predictions awaiting listing.
+| Company | Bidding Dates | Listing Date | Days to Listing | Model Estimate | Probability (>10%) | 80% Interval | GMP at Scoring | Confidence Flag | Scored At (IST) | Notes |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|---|
+| **Foodlink F&B Holdings (India)** | 2026-11-26 to 2026-11-30 | 2026-12-03 | 3 | +2.54% | not shown: out-of-range input (confidence LOW) | [-20.59%, +25.67%] | +0.52% | LOW CONF | 2026-11-30T20:47:09 | with-GMP regime |
 
 ## Listed, Outcome Pending
 
