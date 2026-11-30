@@ -16,7 +16,7 @@
 - Follow `PHASE_PROTOCOL.md`: every `FIXED` defect in `DEFECTS.md` must cite an existing, passing `tests/<file>.py::<test_name>`.
 - Stage 1 non-goals: do not modify `app/main.py`, `D-026` in `DEFECTS.md`, GitHub Pages docs, or merge to `main`.
 - All unit tests must mock HTTP/network calls under `tests/conftest.py` network quarantine.
-- Never place `/Users/` paths, `file:///` links, or real secrets in repository files (`scripts/verify_all.py` enforces this).
+- Use relative repository paths only (never place local home paths, file-scheme URLs, or real secrets in repository files; `scripts/verify_all.py` enforces this).
 - Preserve `score_ipo` categorical `exchange` codes (`"BOTH"`, `"BSE"`, `"NSE"`) and never write pre-close live HTML into `data/evidence/`.
 - Run Python checks with `/opt/anaconda3/bin/python`.
 

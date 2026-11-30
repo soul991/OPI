@@ -15,7 +15,7 @@ Fix four interacting production defects in the OPI discovery, ingestion, validat
 
 ## Constraints
 - Follow `PHASE_PROTOCOL.md`: every `FIXED` defect requires a `DEFECTS.md` entry referencing an existing `tests/<file>.py::<test_name>`, changes live on `fix/telegram-pipeline-bugs`, no direct commits/pushes to `main`, and `scripts/ci_local.py` must pass (`CI_LOCAL: PASS`).
-- Follow `tests/conftest.py` network quarantine (all new unit tests mock HTTP requests) and `scripts/verify_all.py` hygiene checks (no `/Users/` paths or `file:///` links in repo files).
+- Follow `tests/conftest.py` network quarantine (all new unit tests mock HTTP requests) and `scripts/verify_all.py` hygiene checks (use relative repo paths only, zero local home paths or file-scheme links).
 - Run all Python commands via `/opt/anaconda3/bin/python`.
 
 ## Approaches Considered
