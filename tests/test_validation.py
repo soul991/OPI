@@ -1,6 +1,6 @@
 """Unit tests for Phase 9 validation, mainboard discipline, and PREVIEW vs FORWARD gating."""
 
-from datetime import datetime, date, timedelta
+from datetime import datetime, date, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 import numpy as np
@@ -383,4 +383,122 @@ def test_validation_rejects_leaked_and_garbage_raw_gmp_dates():
         )
         assert ok_bad is False, f"Expected rejection for {bad_val!r}"
         assert any("invalid gmp as_of_date" in i.lower() for i in issues_bad), f"Missing invalid msg for {bad_val!r}: {issues_bad}"
+
+
+def test_utc_runner_evening_scoring_uses_ist_cutoff(tmp_path, monkeypatch):
+    """D-138: Simulated UTC runner at 14:55 UTC (20:25 IST) must pass IST +05:30 timestamp for 18:00 IST cutoff."""
+    from opi.run_daily import run_daily_forward_test
+
+    utc_now = datetime(2026, 11, 30, 14, 55, 53, tzinfo=timezone.utc)
+
+    class _UtcRunnerDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            if tz is None:
+                return utc_now.replace(tzinfo=None)
+            return utc_now.astimezone(tz)
+
+    monkeypatch.setattr("opi.log._TEST_FIXTURE_CLOCK", None)
+    monkeypatch.setattr("opi.validate.datetime", _UtcRunnerDatetime)
+    monkeypatch.setattr("opi.log.datetime", _UtcRunnerDatetime)
+    monkeypatch.setattr("opi.run_daily.datetime", _UtcRunnerDatetime)
+
+    real_validate_timing = validate_timing_and_leakage
+    validate_calls = []
+    run_daily_calls = []
+
+    def spy_validate_timing(*args, **kwargs):
+        scored_at_val = kwargs["scored_at_str"] if "scored_at_str" in kwargs else args[2]
+        validate_calls.append(scored_at_val)
+        return real_validate_timing(*args, **kwargs)
+
+    def spy_run_daily_timing(*args, **kwargs):
+        scored_at_val = kwargs["scored_at_str"] if "scored_at_str" in kwargs else args[2]
+        notes_val = kwargs["notes"] if "notes" in kwargs else (args[3] if len(args) > 3 else None)
+        run_daily_calls.append({"scored_at_str": scored_at_val, "notes": notes_val})
+        return real_validate_timing(*args, **kwargs)
+
+    monkeypatch.setattr("opi.validate.validate_timing_and_leakage", spy_validate_timing)
+    monkeypatch.setattr("opi.run_daily.validate_timing_and_leakage", spy_run_daily_timing)
+
+    # 1. validate_candidate_for_forward_logging without explicit scored_at
+    cand_features = {
+        "company": "Foodlink F&B Holdings (India)",
+        "close_date": "2026-11-30",
+        "listing_date": "2026-12-03",
+        "issue_size_cr": 500.0,
+        "lot_size": 50,
+        "sub_qib": 2.5,
+        "sub_nii": 1.8,
+        "sub_retail": 3.1,
+        "sub_total": 2.4,
+        "exchange": "BOTH",
+        "gmp_as_of_date": "2026-11-30 17:30",
+        "notes": "Closed 2026-11-30",
+    }
+    ok, issues = validate_candidate_for_forward_logging(cand_features)
+    assert ok is True, f"Expected closed IPO at 20:25 IST (14:55 UTC) to pass forward gate: {issues}"
+    assert issues == []
+    assert len(validate_calls) == 1
+    assert validate_calls[0].endswith("+05:30"), f"Expected IST +05:30 timestamp, got {validate_calls[0]!r}"
+    assert validate_calls[0].startswith("2026-11-30T20:25:53")
+
+    # 2. run_daily_forward_test timing validation on simulated UTC runner
+    pred_log = tmp_path / "prediction_log.csv"
+    run_log = tmp_path / "run_log.csv"
+    missed_log = tmp_path / "missed_forward.csv"
+
+    discovered_cand = {
+        "company": "Foodlink F&B Holdings (India)",
+        "status": "CLOSED_UNLISTED",
+        "open_date": "2026-11-26",
+        "close_date": "2026-11-30",
+        "listing_date": "2026-12-03",
+        "overview_url": "https://example.com/foodlink-overview",
+        "sub_url": "https://example.com/foodlink-sub",
+        "gmp_url": "https://example.com/foodlink-gmp",
+        "gmp_as_of_date": "2026-11-30 17:30",
+        "notes": None,
+    }
+    scored_calls = []
+
+    monkeypatch.setattr("opi.run_daily.ROOT_DIR", tmp_path)
+    monkeypatch.setattr("opi.run_daily.discover_ipos", lambda: [discovered_cand])
+    monkeypatch.setattr("opi.run_daily.is_company_in_master", lambda c: (False, None))
+    monkeypatch.setattr("opi.run_daily.get_today_ist", lambda: "2026-11-30")
+    monkeypatch.setattr(
+        "opi.run_daily.execute_two_tier_outcome_chain",
+        lambda *a, **kw: {"status": "SKIPPED_ALREADY_RECORDED"},
+    )
+    monkeypatch.setattr(
+        "opi.market.ensure_market_evidence_for_listed_dates",
+        lambda *a, **kw: {"status": "OK", "needed_dates": [], "recorded": [], "skipped": []},
+    )
+    monkeypatch.setattr("opi.run_daily.render_dashboard_html", lambda *a, **kw: tmp_path / "dash.html")
+    monkeypatch.setattr("scripts.score_ipo.score_and_log_ipo", lambda **kw: scored_calls.append(kw) or {})
+    monkeypatch.setattr("scripts.watchdog.check_missing_outcomes", lambda *a, **kw: (True, "OK", []))
+    monkeypatch.setattr("scripts.watchdog.check_unlogged_closing_ipos", lambda *a, **kw: (True, "OK", []))
+
+    run_daily_forward_test(
+        dry_run=False,
+        log_path=pred_log,
+        run_log_path=run_log,
+        missed_path=missed_log,
+    )
+
+    assert len(run_daily_calls) == 1
+    assert run_daily_calls[0]["scored_at_str"].endswith("+05:30"), (
+        f"Expected IST +05:30 timestamp from run_daily, got {run_daily_calls[0]['scored_at_str']!r}"
+    )
+    assert run_daily_calls[0]["scored_at_str"].startswith("2026-11-30T20:25:53")
+    assert run_daily_calls[0]["notes"] == ""
+    assert len(scored_calls) == 1
+    assert scored_calls[0]["company"] == "Foodlink F&B Holdings (India)"
+    assert run_log.exists()
+    run_df = pd.read_csv(run_log)
+    rejected = run_df[
+        (run_df["company"] == "Foodlink F&B Holdings (India)")
+        & (run_df["status"] == "REJECTED_FORWARD_VALIDATION")
+    ]
+    assert rejected.empty
 

@@ -241,7 +241,7 @@ def validate_candidate_for_forward_logging(features: Dict[str, Any]) -> Tuple[bo
         all_issues.extend(mb_issues)
 
     # 2. Timing and leakage check
-    scored_at = str(features.get("scored_at")) if features.get("scored_at") else datetime.now().isoformat()
+    scored_at = str(features.get("scored_at")) if features.get("scored_at") else datetime.now(IST).isoformat()
     t_ok, t_issues = validate_timing_and_leakage(
         close_date_str=str(features.get("close_date", "")),
         listing_date_str=str(features.get("listing_date", "")),
