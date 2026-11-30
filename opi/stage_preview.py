@@ -102,6 +102,38 @@ def get_n_listed(log_path: Optional[Path] = None) -> int:
         return 0
 
 
+_MISSING_TEXT_VALUES = {"", "TBD", "₹TBD", "NONE", "NAN"}
+
+
+def _is_missing(val: Any) -> bool:
+    """Return True if val is None, NaN, or a blank/placeholder string; never treat 0/0.0 as missing."""
+    if val is None:
+        return True
+    if isinstance(val, bool):
+        return False
+    if isinstance(val, (int, float)):
+        return bool(pd.isna(val))
+    try:
+        if not isinstance(val, (str, bytes, list, dict, tuple, set)) and pd.isna(val):
+            return True
+    except Exception:
+        pass
+    s = str(val).strip()
+    if s.upper() in _MISSING_TEXT_VALUES:
+        return True
+    if s.lstrip("₹").strip().upper() in _MISSING_TEXT_VALUES:
+        return True
+    return False
+
+
+def _first_present(*values: Any, default: Any = None) -> Any:
+    """Return the first non-missing value (preserving 0 and 0.0)."""
+    for val in values:
+        if not _is_missing(val):
+            return val
+    return default
+
+
 def format_preview_message(
     company: str,
     close_date: str,
@@ -129,22 +161,36 @@ def format_preview_message(
         n_listed = get_n_listed()
     # Min bid amount
     min_bid = "TBD"
-    try:
-        s_price = str(issue_price).replace("₹", "").replace(",", "").strip()
-        nums = re.findall(r"\d+(?:\.\d+)?", s_price)
-        p_val = float(nums[-1]) if nums else float(s_price)
-        l_nums = re.findall(r"\d+", str(lot_size).replace(",", ""))
-        l_val = int(l_nums[0]) if l_nums else int(lot_size)
-        min_bid = f"₹{int(p_val * l_val):,}"
-    except Exception:
-        pass
+    if not _is_missing(issue_price) and not _is_missing(lot_size):
+        try:
+            s_price = str(issue_price).replace("₹", "").replace(",", "").strip()
+            nums = re.findall(r"\d+(?:\.\d+)?", s_price)
+            p_val = float(nums[-1]) if nums else float(s_price)
+            l_nums = re.findall(r"\d+", str(lot_size).replace(",", ""))
+            l_val = int(l_nums[0]) if l_nums else int(lot_size)
+            min_bid = f"₹{int(p_val * l_val):,}"
+        except Exception:
+            pass
+
+    if _is_missing(issue_price):
+        price_display = "TBD"
+    else:
+        cleaned_price = str(issue_price).strip().lstrip("₹").strip()
+        price_display = "TBD" if _is_missing(cleaned_price) else f"₹{cleaned_price}"
+
+    lot_display = "TBD" if _is_missing(lot_size) else str(lot_size).strip()
+    listing_display = "TBD" if _is_missing(listing_date) else str(listing_date).strip()
+    sub_as_of_display = "TBD" if _is_missing(sub_as_of) else str(sub_as_of).strip()
 
     # Format live subscription
     def fmt_sub(val: Any) -> str:
+        if _is_missing(val):
+            return "TBD"
         try:
-            return f"{float(val):.2f}x"
+            num = float(val)
+            return "TBD" if pd.isna(num) else f"{num:.2f}x"
         except Exception:
-            return str(val) if val else "TBD"
+            return str(val).strip() or "TBD"
 
     # Format GMP line (never print +-X.X%)
     if gmp_pct is not None and not pd.isna(gmp_pct):
@@ -165,7 +211,7 @@ def format_preview_message(
     else:
         prob_line = "Not available"
 
-    if pi_lower is not None and pi_upper is not None:
+    if pi_lower is not None and pi_upper is not None and not pd.isna(pi_lower) and not pd.isna(pi_upper):
         pi_line = f"[{float(pi_lower):+.1f}%, {float(pi_upper):+.1f}%]"
     else:
         pi_line = "[N/A]"
@@ -175,9 +221,9 @@ def format_preview_message(
         f"Status: Bidding Closes Today (11:45 AM IST Snapshot)\n\n"
         f"📅 Key Dates:\n"
         f"  • Bidding Closes: Today ({close_date})\n"
-        f"  • Expected Listing: {listing_date or 'TBD'}\n"
-        f"💰 Issue Price: ₹{issue_price} (Lot Size: {lot_size} shares = {min_bid})\n\n"
-        f"📊 Live Subscription Status (as of {sub_as_of}):\n"
+        f"  • Expected Listing: {listing_display}\n"
+        f"💰 Issue Price: {price_display} (Lot Size: {lot_display} shares = {min_bid})\n\n"
+        f"📊 Live Subscription Status (as of {sub_as_of_display}):\n"
         f"  • QIB: {fmt_sub(sub_qib)}\n"
         f"  • NII: {fmt_sub(sub_nii)}\n"
         f"  • Retail: {fmt_sub(sub_retail)}\n"
@@ -206,18 +252,23 @@ def ensure_preview_log_file(csv_path: Optional[Path] = None) -> Path:
 
 def parse_numeric_or_cutoff(v: Any) -> Optional[float]:
     """Parse numeric value or extract upper end of price band (cutoff price)."""
-    if v is None:
+    if _is_missing(v):
         return None
     s = str(v).replace("₹", "").replace(",", "").strip()
-    if not s or s.lower() == "tbd":
-        return None
     try:
-        return float(s)
+        val = float(s)
+        return None if pd.isna(val) else val
     except (ValueError, TypeError):
         nums = re.findall(r"\d+(?:\.\d+)?", s)
         if nums:
             return float(nums[-1])  # Upper end of band (cut-off)
         return None
+
+
+def _float_or_default(val: Any, default: float) -> float:
+    """Parse float/cutoff from val, returning default only when val is missing/unparseable."""
+    parsed_val = parse_numeric_or_cutoff(val)
+    return default if parsed_val is None else parsed_val
 
 
 def run_preview_stage(
@@ -247,15 +298,15 @@ def run_preview_stage(
     sent_previews: List[Dict[str, Any]] = []
 
     for cand in raw_candidates:
-        company = cand.get("company", "").strip()
-        close_date = str(cand.get("close_date", "")).strip()
-        listing_date = str(cand.get("listing_date", "")).strip()
-        status = cand.get("status", "").upper()
-        ipo_type = cand.get("type", "Mainboard")
+        company = str(cand.get("company") or "").strip()
+        close_date = "" if _is_missing(cand.get("close_date")) else str(cand.get("close_date")).strip()
+        listing_date = "" if _is_missing(cand.get("listing_date")) else str(cand.get("listing_date")).strip()
+        status = str(cand.get("status") or "").strip().upper()
+        ipo_type = cand.get("type") or "Mainboard"
 
         if not company or close_date != today_str:
             continue
-        if ipo_type and "sme" in ipo_type.lower():
+        if ipo_type and "sme" in str(ipo_type).lower():
             continue
         if status not in ("BIDDING_OPEN", "UPCOMING"):
             continue
@@ -275,9 +326,19 @@ def run_preview_stage(
             logger.warning(f"Unexpected prediction mode '{mode}' for preview candidate {company}: {reasons}")
 
         # Extract features
-        overview_url = cand.get("overview_url")
-        sub_url = cand.get("sub_url")
-        gmp_url = cand.get("gmp_url")
+        raw_overview = cand.get("overview_url")
+        overview_url = None if _is_missing(raw_overview) else str(raw_overview).strip()
+        raw_sub = _first_present(cand.get("sub_url"), cand.get("subscription_url"))
+        sub_url = None if raw_sub is None else str(raw_sub).strip()
+        if overview_url and not sub_url:
+            try:
+                from opi.discover import derive_subscription_url
+                sub_url = derive_subscription_url(overview_url)
+            except Exception:
+                pass
+
+        raw_gmp_url = cand.get("gmp_url")
+        gmp_url = None if _is_missing(raw_gmp_url) else str(raw_gmp_url).strip()
         if not gmp_url and overview_url:
             try:
                 from opi.gmp import discover_gmp_url
@@ -285,39 +346,63 @@ def run_preview_stage(
             except Exception:
                 pass
 
-        parsed = {}
+        parsed: Dict[str, Any] = {}
         if overview_url and sub_url:
             try:
                 from opi.ingest import ingest_ipo_data
                 parsed = ingest_ipo_data(
                     company=company,
+                    listing_date=listing_date or close_date,
+                    close_date=close_date,
                     overview_url=overview_url,
-                    sub_url=sub_url,
+                    subscription_url=sub_url,
                     gmp_url=gmp_url,
+                    save_evidence=False,
                 )
             except Exception as ing_err:
                 logger.warning(f"Live ingestion failed for {company}: {ing_err}")
 
-        # Extract features (prefer parsed live data, fallback to cand values)
-        issue_price = cand.get("issue_price") or parsed.get("issue_price") or "TBD"
-        lot_size = cand.get("lot_size") or parsed.get("lot_size") or "TBD"
-        sub_qib = cand.get("sub_qib") if cand.get("sub_qib") is not None else parsed.get("sub_qib")
-        sub_nii = cand.get("sub_nii") if cand.get("sub_nii") is not None else parsed.get("sub_nii")
-        sub_retail = cand.get("sub_retail") if cand.get("sub_retail") is not None else parsed.get("sub_retail")
-        sub_total = cand.get("sub_total") if cand.get("sub_total") is not None else parsed.get("sub_total")
-        sub_as_of = cand.get("sub_as_of") or parsed.get("sub_as_of") or datetime.now(IST).strftime("%H:%M IST")
+        # Extract features without clobbering 0 / 0.0 and treating blank/TBD as missing
+        issue_price = _first_present(
+            cand.get("issue_price"),
+            parsed.get("issue_price"),
+            parsed.get("price_band"),
+            default="TBD",
+        )
+        lot_size = _first_present(cand.get("lot_size"), parsed.get("lot_size"), default="TBD")
+        sub_qib = _first_present(cand.get("sub_qib"), parsed.get("sub_qib"))
+        sub_nii = _first_present(cand.get("sub_nii"), parsed.get("sub_nii"))
+        sub_retail = _first_present(cand.get("sub_retail"), parsed.get("sub_retail"))
+        sub_total = _first_present(cand.get("sub_total"), parsed.get("sub_total"))
+        sub_as_of = _first_present(
+            cand.get("sub_as_of"),
+            parsed.get("sub_as_of"),
+            default=datetime.now(IST).strftime("%H:%M IST"),
+        )
 
-        raw_gmp = cand.get("gmp_pct") if cand.get("gmp_pct") is not None else parsed.get("gmp_pct")
-        gmp_source = cand.get("gmp_source") or parsed.get("gmp_source") or cand.get("source_url") or "Market"
-        gmp_as_of = cand.get("gmp_as_of") or parsed.get("gmp_as_of") or datetime.now(IST).strftime("%Y-%m-%d %H:%M IST")
+        raw_gmp = _first_present(cand.get("gmp_pct"), parsed.get("gmp_pct"))
+        gmp_source = _first_present(
+            cand.get("gmp_source"),
+            parsed.get("gmp_source"),
+            cand.get("source_url"),
+            default="Market",
+        )
+        gmp_as_of = _first_present(
+            cand.get("gmp_as_of"),
+            parsed.get("gmp_as_of_date"),
+            parsed.get("gmp_as_of"),
+            default=datetime.now(IST).strftime("%Y-%m-%d %H:%M IST"),
+        )
 
         # Safely parse gmp_pct (empty or 'TBD' must not raise ValueError)
         gmp_pct = None
-        if raw_gmp is not None and not pd.isna(raw_gmp):
+        if not _is_missing(raw_gmp):
             raw_gmp_clean = str(raw_gmp).strip().rstrip("%").replace("+", "")
             if raw_gmp_clean and raw_gmp_clean.upper() not in ("TBD", "NONE", "UNKNOWN", "N/A", "—", "-"):
                 try:
-                    gmp_pct = float(raw_gmp_clean)
+                    parsed_gmp_val = float(raw_gmp_clean)
+                    if not pd.isna(parsed_gmp_val):
+                        gmp_pct = parsed_gmp_val
                 except (ValueError, TypeError):
                     gmp_pct = None
 
@@ -328,11 +413,9 @@ def run_preview_stage(
         pi_upper = None
         features_json = "{}"
 
-        _to_float = parse_numeric_or_cutoff
-
-        ip_num = _to_float(issue_price)
-        lot_num = _to_float(lot_size)
-        sub_tot_num = _to_float(sub_total)
+        ip_num = parse_numeric_or_cutoff(issue_price)
+        lot_num = parse_numeric_or_cutoff(lot_size)
+        sub_tot_num = parse_numeric_or_cutoff(sub_total)
 
         if ip_num is not None and lot_num is not None and sub_tot_num is not None:
             # Fetch macro market features
@@ -345,15 +428,33 @@ def run_preview_stage(
             except Exception as me_err:
                 logger.debug(f"Market macro fetch fallback for preview: {me_err}")
 
-            issue_size_cr = cand.get("issue_size_cr") or parsed.get("issue_size_cr")
-            size_num = _to_float(issue_size_cr) or 500.0
-            fresh_pct = _to_float(cand.get("fresh_issue_pct") or parsed.get("fresh_issue_pct")) or 50.0
-            ofs_pct = _to_float(cand.get("ofs_pct") or parsed.get("ofs_pct")) or 50.0
+            size_num = _float_or_default(
+                _first_present(cand.get("issue_size_cr"), parsed.get("issue_size_cr")),
+                500.0,
+            )
+            fresh_pct = _float_or_default(
+                _first_present(
+                    cand.get("fresh_issue_pct"),
+                    cand.get("fresh_pct"),
+                    parsed.get("fresh_issue_pct"),
+                ),
+                50.0,
+            )
+            ofs_pct = _float_or_default(
+                _first_present(cand.get("ofs_pct"), parsed.get("ofs_pct")),
+                50.0,
+            )
+
+            exchange = str(
+                _first_present(cand.get("exchange"), parsed.get("exchange"), default="BOTH")
+            ).strip()
+            open_date_val = str(_first_present(cand.get("open_date"), default=close_date)).strip()
+            gmp_as_of_feature = str(_first_present(parsed.get("gmp_as_of_date"), default=close_date)).strip()
 
             score_features = {
                 "company": company,
-                "exchange": cand.get("exchange", "BOTH"),
-                "open_date": cand.get("open_date", close_date),
+                "exchange": exchange,
+                "open_date": open_date_val,
                 "close_date": close_date,
                 "listing_date": listing_date or "2099-01-01",
                 "issue_price": ip_num,
@@ -361,15 +462,15 @@ def run_preview_stage(
                 "fresh_issue_pct": fresh_pct,
                 "ofs_pct": ofs_pct,
                 "lot_size": lot_num,
-                "sub_qib": _to_float(sub_qib) or 0.0,
-                "sub_nii": _to_float(sub_nii) or 0.0,
-                "sub_retail": _to_float(sub_retail) or 0.0,
+                "sub_qib": _float_or_default(sub_qib, 0.0),
+                "sub_nii": _float_or_default(sub_nii, 0.0),
+                "sub_retail": _float_or_default(sub_retail, 0.0),
                 "sub_total": sub_tot_num,
                 "pe_ratio": None,
                 "peer_median_pe": None,
                 "debt_equity": None,
                 "gmp_pct": gmp_pct,
-                "gmp_as_of_date": close_date,
+                "gmp_as_of_date": gmp_as_of_feature,
                 "nifty_30d_return": nifty_30d,
                 "india_vix": vix_val,
                 "recent_ipo_avg_gain": recent_avg,
@@ -428,7 +529,7 @@ def run_preview_stage(
                 row_data = {
                     "scored_at_ist": sent_at,
                     "company": company,
-                    "open_date": str(cand.get("open_date", "")),
+                    "open_date": str(_first_present(cand.get("open_date"), default="")),
                     "close_date": close_date,
                     "listing_date": listing_date,
                     "issue_price": str(issue_price),

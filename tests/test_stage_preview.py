@@ -278,3 +278,369 @@ def test_get_n_listed_dynamic(tmp_path):
         n_listed=n,
     )
     assert "n listed = 3 of 30" in msg
+
+
+def test_format_preview_message_no_rupee_tbd():
+    for raw_price in ("TBD", "tbd", "₹TBD", "", "  ", None):
+        msg = format_preview_message(
+            company="TBD Price Corp",
+            close_date="2026-11-30",
+            listing_date="2026-12-03",
+            issue_price=raw_price,
+            lot_size="TBD",
+            sub_qib=0.0,
+            sub_nii=None,
+            sub_retail="",
+            sub_total="TBD",
+            sub_as_of="11:45 IST",
+            gmp_pct=None,
+            gmp_source="Market",
+            gmp_as_of="2026-11-30 11:45 IST",
+            pred_gain=None,
+            prob_gt10=None,
+            pi_lower=None,
+            pi_upper=None,
+            suggestion="NO SUGGESTION",
+            suggestion_basis="Insufficient data to compute recommendation",
+            n_listed=13,
+        )
+        assert "₹TBD" not in msg
+        assert "₹₹" not in msg
+        assert "₹None" not in msg
+        assert "💰 Issue Price: TBD" in msg
+        assert "• QIB: 0.00x" in msg
+        assert "• NII: TBD" in msg
+        assert "• Retail: TBD" in msg
+        assert "• Total: TBD" in msg
+
+    msg_rupee = format_preview_message(
+        company="Rupee Prefixed Corp",
+        close_date="2026-11-30",
+        listing_date="2026-12-03",
+        issue_price="₹191",
+        lot_size=78,
+        sub_qib=1.77,
+        sub_nii=2.98,
+        sub_retail=7.31,
+        sub_total=3.10,
+        sub_as_of="11:45 IST",
+        gmp_pct=0.52,
+        gmp_source="Investorgain",
+        gmp_as_of="2026-11-30 11:40",
+        pred_gain=3.5,
+        prob_gt10=0.35,
+        pi_lower=-19.6,
+        pi_upper=26.6,
+        suggestion="SKIP",
+        suggestion_basis="Observed GMP (+0.5%) below 5.0% minimum threshold",
+        n_listed=13,
+    )
+    assert "₹₹" not in msg_rupee
+    assert "₹TBD" not in msg_rupee
+    assert "💰 Issue Price: ₹191 (Lot Size: 78 shares = ₹14,898)" in msg_rupee
+
+
+def test_preview_stage_calls_ingest_with_correct_kwargs_and_preserves_zero_fresh(tmp_path):
+    alerts_csv = tmp_path / "alerts.csv"
+    preview_csv = tmp_path / "preview_log.csv"
+    ensure_alerts_file(alerts_csv)
+
+    candidates = [
+        {
+            "company": "Foodlink F&B Holdings (India)",
+            "open_date": "2026-11-26",
+            "close_date": "2026-11-30",
+            "listing_date": "2026-12-03",
+            "status": "BIDDING_OPEN",
+            "type": "Mainboard",
+            "overview_url": "https://www.chittorgarh.com/ipo/foodlink-fb-ipo/2588/",
+            "sub_url": "https://www.chittorgarh.com/ipo_subscription/foodlink-fb-ipo/2588/",
+            "gmp_url": "https://www.investorgain.com/gmp/foodlink-fb-ipo/1234/",
+            "issue_price": "",
+            "issue_size_cr": "",
+        }
+    ]
+
+    parsed_payload = {
+        "issue_price": 191.0,
+        "price_band": "182 - 191",
+        "lot_size": 78,
+        "issue_size_cr": 360.76,
+        "fresh_issue_pct": 0.0,
+        "ofs_pct": 100.0,
+        "exchange": "BOTH",
+        "sub_qib": 1.77,
+        "sub_nii": 2.98,
+        "sub_retail": 7.31,
+        "sub_total": 3.1,
+        "gmp_pct": 0.52,
+        "gmp_as_of_date": "2026-11-30 11:40",
+    }
+
+    mock_score_res = {
+        "predicted_gain_pct": 4.2,
+        "prob_gt10": 0.35,
+        "conformal_interval_80": [-18.93, 27.33],
+    }
+
+    with patch("opi.ingest.ingest_ipo_data", return_value=parsed_payload) as mock_ingest, \
+         patch("scripts.score_ipo.get_market_data", return_value=(2.0, 14.0, 10.0)), \
+         patch("opi.stage_preview.score_ipo", return_value=mock_score_res) as mock_score, \
+         patch("opi.stage_preview.send_telegram", return_value=True) as mock_send:
+        sent = run_preview_stage(
+            candidates=candidates,
+            alerts_csv=alerts_csv,
+            preview_csv=preview_csv,
+            as_of_date="2026-11-30",
+        )
+
+    assert len(sent) == 1
+    assert sent[0]["suggestion"] == "SKIP"
+
+    mock_ingest.assert_called_once_with(
+        company="Foodlink F&B Holdings (India)",
+        listing_date="2026-12-03",
+        close_date="2026-11-30",
+        overview_url="https://www.chittorgarh.com/ipo/foodlink-fb-ipo/2588/",
+        subscription_url="https://www.chittorgarh.com/ipo_subscription/foodlink-fb-ipo/2588/",
+        gmp_url="https://www.investorgain.com/gmp/foodlink-fb-ipo/1234/",
+        save_evidence=False,
+    )
+
+    mock_score.assert_called_once()
+    scored_features = mock_score.call_args[0][0]
+    assert scored_features["fresh_issue_pct"] == 0.0
+    assert scored_features["ofs_pct"] == 100.0
+    assert scored_features["exchange"] == "BOTH"
+    assert scored_features["issue_price"] == 191.0
+    assert scored_features["lot_size"] == 78
+    assert scored_features["issue_size_cr"] == 360.76
+
+    mock_send.assert_called_once()
+    msg = mock_send.call_args[0][0]
+    assert "2026-11-30 11:40" in msg
+    assert "₹191" in msg
+    assert "₹TBD" not in msg
+    assert "Decision Suggestion: SKIP" in msg
+
+
+def test_preview_stage_derives_sub_url_and_preserves_zero_subs_and_ofs(tmp_path):
+    alerts_csv = tmp_path / "alerts.csv"
+    preview_csv = tmp_path / "preview_log.csv"
+    ensure_alerts_file(alerts_csv)
+
+    candidates = [
+        {
+            "company": "Pure Fresh Zero Sub Corp",
+            "open_date": "2026-11-28",
+            "close_date": "2026-11-30",
+            "listing_date": "",
+            "status": "BIDDING_OPEN",
+            "type": "Mainboard",
+            "overview_url": "https://www.chittorgarh.com/ipo/pure-fresh-corp/9999/",
+            "sub_url": "",
+            "gmp_url": "https://www.investorgain.com/gmp/pure-fresh-corp/9999/",
+            "issue_price": "TBD",
+            "lot_size": "TBD",
+            "issue_size_cr": "TBD",
+            "exchange": "TBD",
+        }
+    ]
+
+    parsed_payload = {
+        "issue_price": 250.0,
+        "lot_size": 60,
+        "issue_size_cr": 500.0,
+        "fresh_issue_pct": 100.0,
+        "ofs_pct": 0.0,
+        "exchange": "NSE",
+        "sub_qib": 0.0,
+        "sub_nii": 0.0,
+        "sub_retail": 0.0,
+        "sub_total": 0.0,
+        "gmp_pct": 0.0,
+        "gmp_as_of_date": "2026-11-30 11:30",
+    }
+
+    mock_score_res = {
+        "predicted_gain_pct": 2.0,
+        "prob_gt10": 0.25,
+        "conformal_interval_80": [-20.0, 20.0],
+    }
+
+    with patch("opi.ingest.ingest_ipo_data", return_value=parsed_payload) as mock_ingest, \
+         patch("scripts.score_ipo.get_market_data", return_value=(1.5, 13.5, 8.0)), \
+         patch("opi.stage_preview.score_ipo", return_value=mock_score_res) as mock_score, \
+         patch("opi.stage_preview.send_telegram", return_value=True) as mock_send:
+        sent = run_preview_stage(
+            candidates=candidates,
+            alerts_csv=alerts_csv,
+            preview_csv=preview_csv,
+            as_of_date="2026-11-30",
+        )
+
+    assert len(sent) == 1
+    assert sent[0]["suggestion"] == "SKIP"
+
+    mock_ingest.assert_called_once_with(
+        company="Pure Fresh Zero Sub Corp",
+        listing_date="2026-11-30",
+        close_date="2026-11-30",
+        overview_url="https://www.chittorgarh.com/ipo/pure-fresh-corp/9999/",
+        subscription_url="https://www.chittorgarh.com/ipo_subscription/pure-fresh-corp/9999/",
+        gmp_url="https://www.investorgain.com/gmp/pure-fresh-corp/9999/",
+        save_evidence=False,
+    )
+
+    scored_features = mock_score.call_args[0][0]
+    assert scored_features["fresh_issue_pct"] == 100.0
+    assert scored_features["ofs_pct"] == 0.0
+    assert scored_features["sub_qib"] == 0.0
+    assert scored_features["sub_nii"] == 0.0
+    assert scored_features["sub_retail"] == 0.0
+    assert scored_features["sub_total"] == 0.0
+    assert scored_features["gmp_pct"] == 0.0
+    assert scored_features["exchange"] == "NSE"
+
+    msg = mock_send.call_args[0][0]
+    assert "Expected Listing: TBD" in msg
+    assert "• QIB: 0.00x" in msg
+    assert "• NII: 0.00x" in msg
+    assert "• Retail: 0.00x" in msg
+    assert "• Total: 0.00x" in msg
+    assert "+0.0% (Market, as of 2026-11-30 11:30)" in msg
+
+
+def test_preview_stage_end_to_end_no_evidence_files_created(tmp_path, monkeypatch):
+    from unittest.mock import MagicMock
+
+    alerts_csv = tmp_path / "alerts.csv"
+    preview_csv = tmp_path / "preview_log.csv"
+    ensure_alerts_file(alerts_csv)
+    monkeypatch.setattr("opi.ingest.ROOT_DIR", tmp_path)
+
+    overview_html = """
+    <table>
+      <tr><td>Price Band</td><td>₹182 to ₹191</td></tr>
+      <tr><td>Lot Size</td><td>78 Shares</td></tr>
+      <tr><td>Total Issue Size</td><td>1,88,88,000 shares (agg. up to ₹ 360.76 Cr)</td></tr>
+      <tr><td>Sale Type</td><td>OFS only</td></tr>
+      <tr><td>Offer for Sale</td><td>₹ 360.76 Cr</td></tr>
+      <tr><td>Listing At</td><td>BSE, NSE</td></tr>
+    </table>
+    """
+    sub_html = """
+    <table>
+      <tr><th>Category</th><th>Subscription (x)</th></tr>
+      <tr><td>QIB</td><td>1.77</td></tr>
+      <tr><td>NII</td><td>2.98</td></tr>
+      <tr><td>Retail</td><td>7.31</td></tr>
+      <tr><td>Total**</td><td>3.10</td></tr>
+    </table>
+    """
+    gmp_html = """
+    <table>
+      <tr><th>GMP Date</th><th>GMP</th><th>Est</th></tr>
+      <tr><td>30-Nov 11:40Sub: 3.10xC</td><td>₹1(0.52%)</td><td>₹192</td></tr>
+    </table>
+    """
+
+    def fake_get(url, headers=None, timeout=15):
+        resp = MagicMock()
+        resp.status_code = 200
+        if "ipo_subscription" in url:
+            resp.text = sub_html
+        elif "investorgain.com" in url:
+            resp.text = gmp_html
+        else:
+            resp.text = overview_html
+        return resp
+
+    candidates = [
+        {
+            "company": "Foodlink F&B Holdings (India)",
+            "open_date": "2026-11-26",
+            "close_date": "2026-11-30",
+            "listing_date": "2026-12-03",
+            "status": "BIDDING_OPEN",
+            "type": "Mainboard",
+            "overview_url": "https://www.chittorgarh.com/ipo/foodlink-fb-ipo/2588/",
+            "sub_url": "",
+            "gmp_url": "https://www.investorgain.com/gmp/foodlink-fb-ipo/1234/",
+            "issue_price": "",
+            "issue_size_cr": "",
+        }
+    ]
+
+    with patch("opi.ingest.requests.get", side_effect=fake_get), \
+         patch("scripts.score_ipo.get_market_data", return_value=(2.0, 14.0, 10.0)), \
+         patch("opi.stage_preview.score_ipo", return_value={"predicted_gain_pct": 4.2, "prob_gt10": 0.35, "conformal_interval_80": [-18.9, 27.3]}) as mock_score, \
+         patch("opi.stage_preview.send_telegram", return_value=True) as mock_send:
+        sent = run_preview_stage(
+            candidates=candidates,
+            alerts_csv=alerts_csv,
+            preview_csv=preview_csv,
+            as_of_date="2026-11-30",
+        )
+
+    assert len(sent) == 1
+    assert not (tmp_path / "data" / "evidence").exists()
+    scored_features = mock_score.call_args[0][0]
+    assert scored_features["fresh_issue_pct"] == 0.0
+    assert scored_features["ofs_pct"] == 100.0
+    assert scored_features["exchange"] == "BOTH"
+    msg = mock_send.call_args[0][0]
+    assert "2026-11-30 11:40" in msg
+    assert "₹191" in msg
+    assert "₹TBD" not in msg
+
+
+def test_preview_stage_fresh_pct_alias_and_missing_scoring_defaults(tmp_path):
+    alerts_csv = tmp_path / "alerts.csv"
+    preview_csv = tmp_path / "preview_log.csv"
+    ensure_alerts_file(alerts_csv)
+
+    candidates = [
+        {
+            "company": "Alias And Defaults Corp",
+            "open_date": "2026-11-28",
+            "close_date": "2026-11-30",
+            "listing_date": "2026-12-03",
+            "status": "BIDDING_OPEN",
+            "type": "Mainboard",
+            "issue_price": "200",
+            "lot_size": "50",
+            "sub_total": 2.5,
+            "fresh_pct": 0.0,
+            "ofs_pct": "TBD",
+            "issue_size_cr": "",
+            "exchange": "",
+            "gmp_pct": 6.5,
+        }
+    ]
+
+    mock_score_res = {
+        "predicted_gain_pct": 7.0,
+        "prob_gt10": 0.45,
+        "conformal_interval_80": [-15.0, 29.0],
+    }
+
+    with patch("scripts.score_ipo.get_market_data", return_value=(2.0, 14.0, 10.0)), \
+         patch("opi.stage_preview.score_ipo", return_value=mock_score_res) as mock_score, \
+         patch("opi.stage_preview.send_telegram", return_value=True):
+        sent = run_preview_stage(
+            candidates=candidates,
+            alerts_csv=alerts_csv,
+            preview_csv=preview_csv,
+            as_of_date="2026-11-30",
+        )
+
+    assert len(sent) == 1
+    scored_features = mock_score.call_args[0][0]
+    assert scored_features["fresh_issue_pct"] == 0.0
+    assert scored_features["ofs_pct"] == 50.0
+    assert scored_features["issue_size_cr"] == 500.0
+    assert scored_features["exchange"] == "BOTH"
+    assert scored_features["sub_qib"] == 0.0
+    assert scored_features["sub_nii"] == 0.0
+    assert scored_features["sub_retail"] == 0.0

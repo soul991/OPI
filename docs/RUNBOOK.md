@@ -14,7 +14,7 @@ Every day, running in GitHub Actions cloud infrastructure (independent of any pe
 - **Extracts & Grounded Scores** features (issue parameters, subscription levels, market macro indices, and pre-listing grey market quotes).
 - **Prospectively Logs Predictions** in `predictions/prediction_log.csv` strictly before listing.
 - **Records Actual Outcomes** from verified official exchange opening price notices.
-- **Publishes the Live Audit Dashboard** at [https://soul991.github.io/OPI/dashboard/](https://soul991.github.io/OPI/dashboard/).
+- **Updates the Live Audit Dashboard** at `dashboard/index.html` (public GitHub Pages URL [https://soul991.github.io/OPI/dashboard/](https://soul991.github.io/OPI/dashboard/) is inactive while the repository is private — `has_pages: false`, returning HTTP 404; `scripts/verify_pages.py` falls back to local `dashboard/index.html`).
 
 ---
 
@@ -24,8 +24,8 @@ When checking system health, look at these three sources:
 1. **GitHub Actions Tab** (`https://github.com/soul991/OPI/actions`):
    - Shows the status of the twice-daily automated runs (`Daily Forward Test & Verification`, 06:00 & 14:00 UTC), the daily watchdog health check (10:00 UTC), and weekly canary builds.
    - *Operational Note*: GitHub Actions `schedule` events experience inherent platform queue lag (mean 4.66 hours, measured in `phases/Phase 12/actions_schedule_lag.md`). Scheduled runs at 06:00 UTC (11:30 IST) will typically execute hours later; real-time operations requiring precise timing (e.g. 12 PM close-day previews) use external scheduler triggers via `workflow_dispatch`.
-2. **The Public Web Dashboard** (`https://soul991.github.io/OPI/dashboard/`):
-   - Visualizes live running model MAE, GMP MAE, conformal prediction bounds, recent IPO outcomes, and cloud run timestamps.
+2. **The Audit Dashboard** (`dashboard/index.html`; GitHub Pages URL `https://soul991.github.io/OPI/dashboard/`):
+   - Visualizes live running model MAE, GMP MAE, conformal prediction bounds, recent IPO outcomes, and cloud run timestamps. While the repository is private (`has_pages: false`), GitHub Pages is disabled and returns HTTP 404, so inspect the committed `dashboard/index.html` directly (verified by `scripts/verify_pages.py`'s local fallback on HTTP 404).
 3. **The Defect Ledger** (`DEFECTS.md`):
    - Comprehensive audit register of all identified anomalies, open/closed issues, and regression test proofs.
 
@@ -40,7 +40,7 @@ When an automated workflow fails, an issue titled `Daily run failed: <run_id>` o
 | `Daily run failed: <id>` (Verification) | Pytest or `scripts/verify_all.py` detected a data integrity violation. | Click the Actions run URL in the issue. Inspect the step failure. If an IPO entry had an invalid date or formatting anomaly, fix the input. |
 | `Daily run failed: <id>` (SKIPPED_BLOCKED_SOURCE) | Upstream exchange (NSE/BSE) or data aggregator blocked cloud scraping. | Run the manual outcome recording flow using a local browser snapshot (Section 5). |
 | `Watchdog run failed: <id>` (Scheduled Run Staleness) | No scheduled run succeeded in the last 36 hours. | Check GitHub Actions tab for disabled workflows or runner outage. Manually trigger `daily.yml`. |
-| `Watchdog run failed: <id>` (Dashboard Staleness) | The GitHub Pages dashboard rendered timestamp is older than 36 hours. | Verify GitHub Pages deployment under Settings > Pages. Manually dispatch `daily.yml` to trigger Pages rebuild. |
+| `Watchdog run failed: <id>` (Dashboard Staleness) | The dashboard rendered timestamp (from GitHub Pages or local `dashboard/index.html` private-repo fallback) is older than 36 hours. | Manually dispatch `daily.yml` to regenerate `dashboard/index.html` (and if the repository is public with Pages enabled, verify deployment under Settings > Pages). |
 | `Watchdog run failed: <id>` (OpenRouter Model Unavailability) | None of the free models in `config/research_models.json` are listed on OpenRouter. | Follow Section 6 to update the free model list. |
 | `Daily run failed: <id>` / `Watchdog run failed` (Missing Listing Outcomes) | One or more FORWARD rows have been listed for more than 2 calendar days without an actual listing outcome recorded. | Check whether the two-tier chain encountered `PENDING_REVIEW` (sources disagreed or second source missing). Inspect run logs or resolve manually using Section 5. |
 
@@ -137,7 +137,7 @@ When 30 genuine forward IPOs have listed with verified exchange actuals:
 ## 8. Monthly 10-Minute Maintainer Checklist
 
 Perform this 10-minute audit on the 1st of every month:
-- [ ] **Dashboard Freshness**: Open [https://soul991.github.io/OPI/dashboard/](https://soul991.github.io/OPI/dashboard/); confirm the "Last Cloud Run" badge is within 24 hours.
+- [ ] **Dashboard Freshness**: Open `dashboard/index.html` (or [https://soul991.github.io/OPI/dashboard/](https://soul991.github.io/OPI/dashboard/) when public; while private, `has_pages: false` returns HTTP 404 and `scripts/verify_pages.py` falls back to local `dashboard/index.html`); confirm the "Last Cloud Run" badge is within 24 hours.
 - [ ] **Issues Tab Empty**: Check repository Issues; confirm zero open alert issues.
 - [ ] **Defect Counter**: Confirm dashboard defect counter equals the count of open/partial rows in `DEFECTS.md`.
 - [ ] **Scheduled Runs**: Verify the last 5 scheduled runs in Actions tab are green.

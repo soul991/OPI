@@ -30,7 +30,7 @@ The model was evaluated using a strict expanding walk-forward protocol across 20
 - Status: **Provisional (n = 13 of 30), descriptive only, no performance claims permitted below n = 30** (per pre-registered rules).
 
 ### 4a. Champion Replay and Live Accuracy Dashboard
-- **Live Public Dashboard**: [https://soul991.github.io/OPI/dashboard/](https://soul991.github.io/OPI/dashboard/) (served via GitHub Pages from branch `main`, verified HTTP 200).
+- **Live Dashboard (`dashboard/index.html`)**: [https://soul991.github.io/OPI/dashboard/](https://soul991.github.io/OPI/dashboard/) (GitHub Pages is inactive while the repository is private — `has_pages: false`, public URL returns HTTP 404; the live dashboard is committed at `dashboard/index.html` and checked via `scripts/verify_pages.py`'s private-repo local fallback).
 - **Autopilot Operations Guide**: [docs/AUTOPILOT.md](docs/AUTOPILOT.md) (autonomous cloud operations, scheduled pipelines, alert explanations, and human intervention points).
 - **Operational Runbook**: [docs/RUNBOOK.md](docs/RUNBOOK.md) (maintainer operational manual, alerting guide, key rotation, and monthly handover checklist).
 - The registered champion remains `v4.0.0-champion`, with a training window ending 2021-12-31; its artifact hash matches the registry. The master contains 333 IPOs through 2021 and 398 later rows. No training or model promotion was performed for this replay.

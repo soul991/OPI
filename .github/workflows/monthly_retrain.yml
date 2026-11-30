@@ -86,8 +86,12 @@ jobs:
             git push origin main
             echo "Successfully pushed retrained shadow model and promotion log directly to main."
             if git diff-tree --no-commit-id --name-only -r HEAD | grep -q "^dashboard/"; then
-              echo "Dashboard modified in push; requesting GitHub Pages deployment..."
-              gh api --method POST /repos/${{ github.repository }}/pages/builds || echo "Pages build request returned non-zero, continuing."
+              if gh api "/repos/${{ github.repository }}/pages" >/dev/null 2>&1; then
+                echo "Dashboard modified in push; requesting GitHub Pages deployment..."
+                gh api --method POST /repos/${{ github.repository }}/pages/builds || echo "Pages build request returned non-zero, continuing."
+              else
+                echo "GitHub Pages not enabled on this repository; skipping Pages build trigger."
+              fi
             fi
           fi
 

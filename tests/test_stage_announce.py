@@ -3,11 +3,13 @@ Unit tests for opi.stage_announce (WS-C: Stage 'announce').
 """
 
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 import pytest
+import requests
 
 from opi.alert_state import already_sent, ensure_alerts_file
 from opi.discover import parse_discovery_html
+from opi.ingest import DEFAULT_HEADERS
 from opi.stage_announce import format_announce_message, run_announce_stage
 
 
@@ -134,3 +136,241 @@ def test_announce_dry_run_does_not_write_state(tmp_path):
     assert len(sent) == 1
     assert sent[0]["status"] == "DRY_RUN"
     assert not already_sent("DryRun Announce Corp", "2026-12-03", "announce", csv_path=alerts_csv)
+
+
+@patch("opi.stage_announce.send_telegram", return_value=True)
+def test_announce_enriches_strategy2_candidate_from_overview(mock_send, tmp_path):
+    alerts_csv = tmp_path / "alerts.csv"
+    ensure_alerts_file(alerts_csv)
+
+    overview_html = """
+    <table>
+      <tr><td>Price Band</td><td>₹259 to ₹272</td></tr>
+      <tr><td>Lot Size</td><td>55 Shares</td></tr>
+      <tr><td>Sale Type</td><td>Fresh capital cum OFS</td></tr>
+      <tr><td>Listing At</td><td>BSE, NSE</td></tr>
+      <tr><td>Total Issue Size</td><td>1,67,54,274 shares (agg. up to ₹ 455.49 Cr)</td></tr>
+      <tr><td>Fresh Issue</td><td>1,30,51,580 shares (agg. up to ₹ 354.77 Cr)</td></tr>
+      <tr><td>Offer for Sale</td><td>37,02,694 shares of ₹ 10 (agg. up to ₹ 100.71 Cr)</td></tr>
+    </table>
+    """
+    fake_resp = MagicMock()
+    fake_resp.status_code = 200
+    fake_resp.text = overview_html
+
+    candidates = [
+        {
+            "company": "Encube Ethicals Limited",
+            "open_date": "2026-12-01",
+            "close_date": "2026-12-03",
+            "listing_date": "2026-12-10",
+            "status": "UPCOMING",
+            "overview_url": "https://www.chittorgarh.com/ipo/encube-ethicals-ipo/9999/",
+            "sub_url": "https://www.chittorgarh.com/ipo_subscription/encube-ethicals-ipo/9999/",
+            "type": "Mainboard",
+            "issue_price": "",
+            "issue_size_cr": "",
+        }
+    ]
+
+    with patch("requests.get", return_value=fake_resp) as mock_get:
+        sent = run_announce_stage(candidates=candidates, alerts_csv=alerts_csv)
+        assert len(sent) == 1
+        assert mock_get.call_count == 1
+        mock_get.assert_called_once_with(
+            "https://www.chittorgarh.com/ipo/encube-ethicals-ipo/9999/",
+            headers=DEFAULT_HEADERS,
+            timeout=15,
+        )
+        assert mock_send.call_count == 1
+        sent_text = mock_send.call_args[0][0]
+        assert "₹259 - 272" in sent_text
+        assert "55 shares" in sent_text
+        assert "₹14,960" in sent_text
+        assert "₹455.49 Cr" in sent_text
+        assert "77.9%" in sent_text
+        assert "22.1%" in sent_text
+        assert "NSE / BSE" in sent_text
+        assert "TBD" not in sent_text
+        # Original dict should not be mutated in place
+        assert candidates[0]["issue_price"] == ""
+        assert candidates[0]["issue_size_cr"] == ""
+
+        # Rerun when already_sent is True must NOT refetch HTTP
+        sent_second = run_announce_stage(candidates=candidates, alerts_csv=alerts_csv)
+        assert len(sent_second) == 0
+        assert mock_get.call_count == 1
+        assert mock_send.call_count == 1
+
+
+@patch("opi.stage_announce.send_telegram", return_value=True)
+def test_announce_handles_overview_fetch_failure_gracefully(mock_send, tmp_path):
+    alerts_csv = tmp_path / "alerts.csv"
+    ensure_alerts_file(alerts_csv)
+
+    candidates_timeout = [
+        {
+            "company": "Timeout Overview Corp",
+            "open_date": "2026-12-01",
+            "close_date": "2026-12-03",
+            "listing_date": "",
+            "status": "UPCOMING",
+            "overview_url": "https://www.chittorgarh.com/ipo/timeout-corp-ipo/1111/",
+            "type": "Mainboard",
+            "issue_price": "",
+            "issue_size_cr": "",
+        }
+    ]
+
+    with patch("requests.get", side_effect=requests.exceptions.Timeout("Read timed out")):
+        sent = run_announce_stage(candidates=candidates_timeout, alerts_csv=alerts_csv)
+    assert len(sent) == 1
+    assert mock_send.call_count == 1
+    msg_timeout = mock_send.call_args[0][0]
+    assert "📢 OPI IPO ANNOUNCEMENT: Timeout Overview Corp" in msg_timeout
+    assert "• Listing Date: TBD" in msg_timeout
+    assert "• Price Band / Price: TBD" in msg_timeout
+    assert "• Issue Size: TBD" in msg_timeout
+    assert "₹TBD" not in msg_timeout
+    assert "TBD%" not in msg_timeout
+    assert "₹ Cr" not in msg_timeout
+    assert "🏢 Exchange: TBD" in msg_timeout
+
+    # Non-200 HTTP response should also complete gracefully without crashing
+    bad_resp = MagicMock()
+    bad_resp.status_code = 503
+    bad_resp.text = "Service Unavailable"
+    candidates_503 = [
+        {
+            "company": "Unavailable Overview Corp",
+            "open_date": "2026-12-01",
+            "close_date": "2026-12-04",
+            "listing_date": "",
+            "status": "UPCOMING",
+            "overview_url": "https://www.chittorgarh.com/ipo/unavailable-corp-ipo/2222/",
+            "type": "Mainboard",
+            "issue_price": "",
+            "issue_size_cr": "",
+        }
+    ]
+    with patch("requests.get", return_value=bad_resp):
+        sent_503 = run_announce_stage(candidates=candidates_503, alerts_csv=alerts_csv)
+    assert len(sent_503) == 1
+    assert mock_send.call_count == 2
+
+
+def test_format_announce_message_edge_cases():
+    # 1. fresh_issue_pct=0.0 alias and 0.0 formatting, BOTH -> NSE / BSE, ₹259 to ₹272 min_bid
+    msg_ofs = format_announce_message(
+        {
+            "company": "Mahanadi Coalfields Limited",
+            "open_date": "2026-12-01",
+            "close_date": "2026-12-03",
+            "listing_date": None,
+            "price_band": "₹259 to ₹272",
+            "lot_size": 55,
+            "issue_size_cr": 8981.12,
+            "fresh_issue_pct": 0.0,
+            "ofs_pct": 100.0,
+            "exchange": "both",
+        }
+    )
+    assert "• Listing Date: TBD" in msg_ofs
+    assert "(Minimum Bid: ₹14,960)" in msg_ofs
+    assert "(Fresh: 0.0%, OFS: 100.0%)" in msg_ofs
+    assert "🏢 Exchange: NSE / BSE" in msg_ofs
+
+    # 2. Single fixed price, ofs_pct=0.0, exchange='NSE'
+    msg_nse = format_announce_message(
+        {
+            "company": "Single Price Corp",
+            "open_date": "",
+            "close_date": "TBD",
+            "listing_date": " ",
+            "price_band": "191",
+            "lot_size": "78",
+            "issue_size_cr": "183",
+            "fresh_pct": 100.0,
+            "ofs_pct": 0.0,
+            "exchange": "NSE",
+        }
+    )
+    assert "• Bidding Opens: TBD" in msg_nse
+    assert "• Bidding Closes: TBD" in msg_nse
+    assert "• Listing Date: TBD" in msg_nse
+    assert "• Price Band / Price: ₹191" in msg_nse
+    assert "(Minimum Bid: ₹14,898)" in msg_nse
+    assert "(Fresh: 100.0%, OFS: 0.0%)" in msg_nse
+    assert "🏢 Exchange: NSE" in msg_nse
+
+    # 3. Empty/None/TBD everywhere
+    msg_empty = format_announce_message(
+        {
+            "company": "Blank Corp",
+            "open_date": "",
+            "close_date": None,
+            "listing_date": "TBD",
+            "price_band": "",
+            "issue_price": "TBD",
+            "lot_size": "",
+            "issue_size_cr": "",
+            "issue_size": None,
+            "fresh_pct": "",
+            "ofs_pct": None,
+            "exchange": "",
+        }
+    )
+    assert "₹TBD" not in msg_empty
+    assert "TBD%" not in msg_empty
+    assert "₹ Cr" not in msg_empty
+    assert "• Price Band / Price: TBD" in msg_empty
+    assert "• Lot Size: TBD shares (Minimum Bid: TBD)" in msg_empty
+    assert "• Issue Size: TBD (Fresh: TBD, OFS: TBD)" in msg_empty
+    assert "🏢 Exchange: TBD" in msg_empty
+
+
+@patch("opi.stage_announce.send_telegram", return_value=True)
+def test_announce_preserves_explicit_fields_when_enriching(mock_send, tmp_path):
+    alerts_csv = tmp_path / "alerts.csv"
+    ensure_alerts_file(alerts_csv)
+
+    overview_html = """
+    <table>
+      <tr><td>Price Band</td><td>₹259 to ₹272</td></tr>
+      <tr><td>Lot Size</td><td>55 Shares</td></tr>
+      <tr><td>Sale Type</td><td>Fresh capital cum OFS</td></tr>
+      <tr><td>Listing At</td><td>BSE, NSE</td></tr>
+      <tr><td>Total Issue Size</td><td>₹ 455.49 Cr</td></tr>
+      <tr><td>Fresh Issue</td><td>₹ 354.77 Cr</td></tr>
+      <tr><td>Offer for Sale</td><td>₹ 100.71 Cr</td></tr>
+    </table>
+    """
+    fake_resp = MagicMock()
+    fake_resp.status_code = 200
+    fake_resp.text = overview_html
+
+    candidates = [
+        {
+            "company": "Explicit Override Corp",
+            "open_date": "2026-12-01",
+            "close_date": "2026-12-03",
+            "listing_date": "2026-12-10",
+            "status": "UPCOMING",
+            "overview_url": "https://www.chittorgarh.com/ipo/explicit-corp/3333/",
+            "type": "Mainboard",
+            "price_band": "300 - 320",
+            "issue_size_cr": "",
+            "fresh_issue_pct": 0.0,
+            "exchange": "BSE",
+        }
+    ]
+
+    with patch("requests.get", return_value=fake_resp) as mock_get:
+        sent = run_announce_stage(candidates=candidates, alerts_csv=alerts_csv)
+    assert len(sent) == 1
+    assert mock_get.call_count == 1
+    sent_text = mock_send.call_args[0][0]
+    assert "• Price Band / Price: ₹300 - 320" in sent_text
+    assert "• Lot Size: 55 shares (Minimum Bid: ₹17,600)" in sent_text
+    assert "• Issue Size: ₹455.49 Cr (Fresh: 0.0%, OFS: 22.1%)" in sent_text
+    assert "🏢 Exchange: BSE" in sent_text

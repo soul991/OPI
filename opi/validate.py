@@ -11,6 +11,62 @@ REQUIRED_NUMERIC_FIELDS = [
     "issue_size_cr", "lot_size", "sub_qib", "sub_nii", "sub_retail", "sub_total"
 ]
 
+_MONTH_NAMES = {
+    "jan": 1, "january": 1,
+    "feb": 2, "february": 2,
+    "mar": 3, "march": 3,
+    "apr": 4, "april": 4,
+    "may": 5,
+    "jun": 6, "june": 6,
+    "jul": 7, "july": 7,
+    "aug": 8, "august": 8,
+    "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10,
+    "nov": 11, "november": 11,
+    "dec": 12, "december": 12,
+}
+
+
+def _parse_gmp_as_of_date(raw_str: str, close_dt: date) -> date:
+    """Parse GMP as_of_date from ISO timestamps or raw InvestorGain date strings."""
+    cleaned = re.sub(r"\s*sub\s*:.*$", "", str(raw_str).strip(), flags=re.IGNORECASE).strip()
+    cleaned = re.sub(r"[^0-9a-zA-Z)\]]+$", "", cleaned).strip()
+    cleaned = re.sub(r"\s*[\(\[][^)\]]*[\)\]]$", "", cleaned).strip()
+    cleaned = re.sub(r"[^0-9a-zA-Z]+$", "", cleaned).strip()
+    cleaned = re.sub(r"(\d{1,2}:\d{2}(?::\d{2})?)\s*[CO]$", r"\1", cleaned)
+    if not cleaned:
+        raise ValueError(f"Empty GMP as_of_date: {raw_str!r}")
+
+    if re.search(r"(?<!\d)\d{4}(?!\d)", cleaned):
+        if re.fullmatch(r"\d{4}", cleaned):
+            raise ValueError(f"Incomplete GMP as_of_date: {raw_str!r}")
+        parsed_ts = pd.to_datetime(cleaned)
+        if pd.isna(parsed_ts):
+            raise ValueError(f"Unparseable GMP as_of_date: {raw_str!r}")
+        return parsed_ts.date()
+
+    m = re.match(
+        r"^(\d{1,2})[-\s]([A-Za-z]{3,9})(?:\s+(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:\s*(?:AM|PM|IST|UTC))?)?$",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if not m:
+        raise ValueError(f"Unrecognized GMP as_of_date format: {raw_str!r}")
+
+    day = int(m.group(1))
+    month = _MONTH_NAMES.get(m.group(2).lower())
+    if month is None:
+        raise ValueError(f"Unknown month in GMP as_of_date: {raw_str!r}")
+
+    year = close_dt.year
+    if close_dt.month == 1 and month == 12:
+        year -= 1
+    elif close_dt.month == 12 and month == 1:
+        year += 1
+
+    return date(year, month, day)
+
+
 def validate_timing_and_leakage(
     close_date_str: str,
     listing_date_str: str,
@@ -60,7 +116,7 @@ def validate_timing_and_leakage(
     # 5. GMP leakage check
     if gmp_as_of_date_str:
         try:
-            gmp_as_of = pd.to_datetime(gmp_as_of_date_str).date()
+            gmp_as_of = _parse_gmp_as_of_date(gmp_as_of_date_str, close_dt)
             if gmp_as_of > close_dt:
                 issues.append(f"GMP as_of_date ({gmp_as_of}) cannot be after close date ({close_dt})")
             if gmp_as_of >= listing_dt:
