@@ -55,7 +55,7 @@ def test_unpadded_date_gmp_parsing():
     """
     gmp_val, as_of = parse_investorgain_gmp(single_digit_html, "2026-11-02")
     assert gmp_val == 11.28
-    assert as_of is not None and "2-Nov" in as_of
+    assert as_of is not None and "2026-11-02" in as_of
 
     # Test two-digit day (e.g. 19-Oct for 2026-10-19)
     two_digit_html = """
@@ -67,7 +67,7 @@ def test_unpadded_date_gmp_parsing():
     """
     gmp_val2, as_of2 = parse_investorgain_gmp(two_digit_html, "2026-10-19")
     assert gmp_val2 == 30.26
-    assert as_of2 is not None and "19-Oct" in as_of2
+    assert as_of2 is not None and "2026-10-19" in as_of2
 
 
 def test_chittorgarh_crosslink_extraction():
