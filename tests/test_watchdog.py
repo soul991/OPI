@@ -722,4 +722,209 @@ def test_record_schedule_lag_empty_runs():
     assert "No scheduled runs found" in md
 
 
+def test_watchdog_resolves_blank_listing_date_via_overview(tmp_path):
+    """D-136: Closed unlogged IPOs missing listing_date resolve via confirm_listing_date_from_overview."""
+    from scripts.watchdog import check_unlogged_closing_ipos
+
+    log_csv = tmp_path / "synthetic_log.csv"
+    log_csv.write_text("company,listing_date,status\n", encoding="utf-8")
+    missed_csv = tmp_path / "missed.csv"
+    today = dt.date(2026, 11, 30)
+
+    # 1. Closed IPO with blank listing_date resolves to impending listing (<= threshold_days) -> FAIL
+    cands_impending = [
+        {
+            "company": "Synthetic Resolved Blank Listing Corp",
+            "close_date": "2026-11-28",
+            "listing_date": "",
+            "status": "UNKNOWN_LISTING_DATE",
+            "overview_url": "https://example.com/ipo/test/1/",
+        }
+    ]
+    with patch("opi.discover.confirm_listing_date_from_overview", return_value=dt.date(2026, 12, 2)) as mock_confirm:
+        ok, msg, urgent = check_unlogged_closing_ipos(
+            candidates=cands_impending,
+            log_path=log_csv,
+            missed_path=missed_csv,
+            current_date=today,
+            threshold_days=2,
+        )
+    mock_confirm.assert_called_once_with("https://example.com/ipo/test/1/")
+    assert ok is False
+    assert len(urgent) == 1
+    assert urgent[0]["type"] == "IMPENDING_LISTING_UNSCORED"
+    assert urgent[0]["company"] == "Synthetic Resolved Blank Listing Corp"
+    assert urgent[0]["listing_date"] == "2026-12-02"
+    assert "Synthetic Resolved Blank Listing Corp" in msg
+
+    # 2. Resolved to far-future listing (> threshold_days) -> PASS with [WARN]
+    with patch("opi.discover.confirm_listing_date_from_overview", return_value=dt.date(2026, 12, 5)):
+        ok_far, msg_far, urgent_far = check_unlogged_closing_ipos(
+            candidates=cands_impending,
+            log_path=log_csv,
+            missed_path=missed_csv,
+            current_date=today,
+            threshold_days=2,
+        )
+    assert ok_far is True
+    assert len(urgent_far) == 0
+    assert "[WARN]" in msg_far
+    assert "2026-12-05" in msg_far
+
+    # 3. Resolved to past listing date -> MISSED_FORWARD recorded (D-080) and idempotent on rerun (D-124)
+    cands_past = [
+        {
+            "company": "Synthetic Resolved Past Listed Corp",
+            "close_date": "2026-11-25",
+            "listing_date": "",
+            "status": "UNKNOWN_LISTING_DATE",
+            "overview_url": "https://example.com/ipo/test/2/",
+        }
+    ]
+    with patch("opi.discover.confirm_listing_date_from_overview", return_value=dt.date(2026, 11, 29)):
+        ok_past, _, urgent_past = check_unlogged_closing_ipos(
+            candidates=cands_past,
+            log_path=log_csv,
+            missed_path=missed_csv,
+            current_date=today,
+        )
+        assert ok_past is False
+        assert len(urgent_past) == 1
+        assert urgent_past[0]["type"] == "MISSED_FORWARD"
+        assert missed_csv.exists()
+
+        ok_rerun, msg_rerun, urgent_rerun = check_unlogged_closing_ipos(
+            candidates=cands_past,
+            log_path=log_csv,
+            missed_path=missed_csv,
+            current_date=today,
+        )
+        assert ok_rerun is True
+        assert len(urgent_rerun) == 0
+        assert "[WARN]" in msg_rerun
+        assert "already recorded as MISSED_FORWARD" in msg_rerun
+
+
+def test_watchdog_flags_unresolved_blank_listing_date_closed_ipo(tmp_path):
+    """D-136: Closed unlogged IPOs whose listing_date remains unresolved must alert (>=2d) or warn (<2d)."""
+    from scripts.watchdog import check_unlogged_closing_ipos
+
+    log_csv = tmp_path / "synthetic_log.csv"
+    log_csv.write_text("company,listing_date,status\n", encoding="utf-8")
+    missed_csv = tmp_path / "missed.csv"
+    today = dt.date(2026, 11, 30)
+
+    # 1. Closed 3 days ago with blank listing_date and confirm returning None -> urgent FAIL
+    cands_3d = [
+        {
+            "company": "Synthetic Unresolved Stale Corp",
+            "close_date": "2026-11-27",
+            "listing_date": "",
+            "status": "UNKNOWN_LISTING_DATE",
+            "overview_url": "https://example.com/ipo/unresolved/1/",
+        }
+    ]
+    with patch("opi.discover.confirm_listing_date_from_overview", return_value=None) as mock_confirm:
+        ok_3d, msg_3d, urgent_3d = check_unlogged_closing_ipos(
+            candidates=cands_3d,
+            log_path=log_csv,
+            missed_path=missed_csv,
+            current_date=today,
+        )
+    mock_confirm.assert_called_once_with("https://example.com/ipo/unresolved/1/")
+    assert ok_3d is False
+    assert len(urgent_3d) == 1
+    assert urgent_3d[0]["type"] == "UNKNOWN_LISTING_DATE_UNSCORED"
+    assert urgent_3d[0]["company"] == "Synthetic Unresolved Stale Corp"
+    assert urgent_3d[0]["close_date"] == "2026-11-27"
+    assert "Synthetic Unresolved Stale Corp" in msg_3d
+    assert "UNKNOWN_LISTING_DATE_UNSCORED" in msg_3d
+
+    # 2. Boundary: closed exactly 2 days ago with missing listing_date -> urgent FAIL
+    cands_2d = [
+        {
+            "company": "Synthetic Unresolved TwoDay Corp",
+            "close_date": "2026-11-28",
+            "listing_date": "TBD",
+            "status": "CLOSED_UNLISTED",
+            "overview_url": "",
+        }
+    ]
+    with patch("opi.discover.confirm_listing_date_from_overview", return_value=None):
+        ok_2d, msg_2d, urgent_2d = check_unlogged_closing_ipos(
+            candidates=cands_2d,
+            log_path=log_csv,
+            missed_path=missed_csv,
+            current_date=today,
+        )
+    assert ok_2d is False
+    assert len(urgent_2d) == 1
+    assert urgent_2d[0]["type"] == "UNKNOWN_LISTING_DATE_UNSCORED"
+    assert "Synthetic Unresolved TwoDay Corp" in msg_2d
+
+    # 3. Closed < 2 days ago (1 day ago) with missing listing_date -> PASS with [WARN]
+    cands_1d = [
+        {
+            "company": "Synthetic Unresolved Fresh Corp",
+            "close_date": "2026-11-29",
+            "listing_date": "",
+            "status": "UNKNOWN_LISTING_DATE",
+            "overview_url": "https://example.com/ipo/unresolved/2/",
+        }
+    ]
+    with patch("opi.discover.confirm_listing_date_from_overview", return_value=None):
+        ok_1d, msg_1d, urgent_1d = check_unlogged_closing_ipos(
+            candidates=cands_1d,
+            log_path=log_csv,
+            missed_path=missed_csv,
+            current_date=today,
+        )
+    assert ok_1d is True
+    assert len(urgent_1d) == 0
+    assert "[WARN]" in msg_1d
+    assert "Synthetic Unresolved Fresh Corp" in msg_1d
+
+    # 4. Closed with missing close_date and missing listing_date -> urgent FAIL
+    cands_no_cd = [
+        {
+            "company": "Synthetic Unresolved NoCloseDate Corp",
+            "close_date": "",
+            "listing_date": "",
+            "status": "UNKNOWN_LISTING_DATE",
+            "overview_url": "",
+        }
+    ]
+    ok_nocd, msg_nocd, urgent_nocd = check_unlogged_closing_ipos(
+        candidates=cands_no_cd,
+        log_path=log_csv,
+        missed_path=missed_csv,
+        current_date=today,
+    )
+    assert ok_nocd is False
+    assert len(urgent_nocd) == 1
+    assert urgent_nocd[0]["type"] == "UNKNOWN_LISTING_DATE_UNSCORED"
+    assert "Synthetic Unresolved NoCloseDate Corp" in msg_nocd
+
+    # 5. BIDDING_OPEN IPO with blank listing_date must not fetch overview or warn/fail
+    cands_open = [
+        {
+            "company": "Synthetic Still Open Corp",
+            "close_date": "2026-12-03",
+            "listing_date": "",
+            "status": "BIDDING_OPEN",
+            "overview_url": "https://example.com/ipo/open/1/",
+        }
+    ]
+    with patch("opi.discover.confirm_listing_date_from_overview") as mock_open_confirm:
+        ok_open, msg_open, urgent_open = check_unlogged_closing_ipos(
+            candidates=cands_open,
+            log_path=log_csv,
+            missed_path=missed_csv,
+            current_date=today,
+        )
+    mock_open_confirm.assert_not_called()
+    assert ok_open is True
+    assert len(urgent_open) == 0
+    assert "[WARN]" not in msg_open
+
 

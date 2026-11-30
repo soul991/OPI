@@ -291,6 +291,17 @@ def record_missed_forward(
     return True
 
 
+def _parse_iso_date(raw: Any) -> Optional[dt.date]:
+    """Parse a leading YYYY-MM-DD date string, returning None if blank or invalid."""
+    text = str(raw or "").strip()[:10]
+    if not text:
+        return None
+    try:
+        return dt.datetime.strptime(text, "%Y-%m-%d").date()
+    except Exception:
+        return None
+
+
 def check_unlogged_closing_ipos(
     candidates: Optional[List[Dict[str, Any]]] = None,
     log_path: Optional[Path] = None,
@@ -298,13 +309,23 @@ def check_unlogged_closing_ipos(
     current_date: Optional[dt.date] = None,
     threshold_days: int = 2,
 ) -> Tuple[bool, str, List[Dict[str, Any]]]:
-    """Check (e): Detect closed IPOs lacking forward predictions near or past listing (D-080).
+    """Check (e): Detect closed IPOs lacking forward predictions near or past listing (D-080, D-136).
 
     - If closed and unlogged with listing_date <= today + threshold_days: FAIL (urgent alert).
     - If closed and unlogged with listing_date > today + threshold_days: PASS with WARN.
     - If already listed without a forward prediction: record as MISSED_FORWARD and FAIL.
+    - If closed and unlogged with missing/invalid listing_date: attempt overview confirmation;
+      if still unknown, FAIL (UNKNOWN_LISTING_DATE_UNSCORED) when >= 2 days past close or
+      close_date is missing, else PASS with WARN.
     """
-    from opi.discover import normalize_company_name, load_logged_companies, load_master_companies, is_company_in_master, get_today_ist
+    from opi.discover import (
+        confirm_listing_date_from_overview,
+        get_today_ist,
+        is_company_in_master,
+        load_logged_companies,
+        load_master_companies,
+        normalize_company_name,
+    )
 
     if current_date is not None:
         today = current_date
@@ -329,35 +350,66 @@ def check_unlogged_closing_ipos(
     warnings: List[str] = []
 
     for cand in cands:
-        comp = cand.get("company", "").strip()
+        comp = str(cand.get("company") or "").strip()
         if not comp:
             continue
         norm = normalize_company_name(comp)
         if norm in logged or norm in master or is_company_in_master(comp, master)[0]:
             continue
 
-        raw_ld = str(cand.get("listing_date", "")).strip()[:10]
-        raw_cd = str(cand.get("close_date", "")).strip()[:10]
-        cand_status = str(cand.get("status", "")).strip()
+        raw_ld = str(cand.get("listing_date") or "").strip()[:10]
+        raw_cd = str(cand.get("close_date") or "").strip()[:10]
+        cand_status = str(cand.get("status") or "").strip()
 
-        try:
-            ld = dt.datetime.strptime(raw_ld, "%Y-%m-%d").date()
-        except Exception:
+        cd = _parse_iso_date(raw_cd)
+
+        # Check if bidding has closed before discarding missing/invalid listing_date (D-136)
+        is_closed = (
+            cand_status in ("CLOSED_UNLISTED", "LISTED", "UNKNOWN_LISTING_DATE")
+            or (cd is not None and cd <= today)
+        )
+        if not is_closed:
             continue
 
-        cd = None
-        if raw_cd:
-            try:
-                cd = dt.datetime.strptime(raw_cd, "%Y-%m-%d").date()
-            except Exception:
-                pass
+        ld = _parse_iso_date(raw_ld)
+        if ld is None:
+            overview_url = str(cand.get("overview_url") or "").strip()
+            if overview_url:
+                try:
+                    resolved = confirm_listing_date_from_overview(overview_url)
+                except Exception:
+                    resolved = None
+                if isinstance(resolved, dt.datetime):
+                    ld = resolved.date()
+                elif isinstance(resolved, dt.date):
+                    ld = resolved
+                elif isinstance(resolved, str):
+                    ld = _parse_iso_date(resolved)
+                if ld is not None:
+                    raw_ld = ld.isoformat()
 
-        # Check if bidding has closed
-        is_closed = cand_status in ("CLOSED_UNLISTED", "LISTED")
-        if cd and cd <= today:
-            is_closed = True
-
-        if not is_closed:
+        if ld is None:
+            if cd is None or (today - cd).days >= 2:
+                age_detail = (
+                    f"{(today - cd).days} days ago"
+                    if cd is not None
+                    else "close_date unknown"
+                )
+                urgent_issues.append({
+                    "company": comp,
+                    "close_date": raw_cd,
+                    "listing_date": "",
+                    "type": "UNKNOWN_LISTING_DATE_UNSCORED",
+                    "message": (
+                        f"{comp} bidding closed on {raw_cd or 'N/A'} ({age_detail}), "
+                        "but listing_date is unknown and no FORWARD prediction row exists!"
+                    ),
+                })
+            else:
+                warnings.append(
+                    f"[WARN] {comp} bidding closed on {raw_cd} with missing listing_date; "
+                    "awaiting listing date confirmation and forward scoring."
+                )
             continue
 
         days_to_listing = (ld - today).days
