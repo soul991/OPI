@@ -597,3 +597,130 @@ def test_market_data_unavailable_caller_handling(tmp_path, monkeypatch, caplog, 
     errs = dr_df[(dr_df["action"] == "SCORE") & (dr_df["status"] == "SKIPPED_SCORING_ERROR")]
     assert len(errs) == 1
     assert close_date in errs.iloc[0]["details"]
+
+
+def test_score_and_log_ipo_rejects_future_close_date_including_dry_run(tmp_path, monkeypatch):
+    from opi.discover import get_today_ist
+
+    today_ist = date.fromisoformat(get_today_ist())
+    future_close = (today_ist + timedelta(days=2)).isoformat()
+    future_listing = (today_ist + timedelta(days=5)).isoformat()
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    tmp_master = data_dir / "ipo_master.csv"
+    shutil.copy2(ROOT_DIR / "data" / "ipo_master.csv", tmp_master)
+    df = pd.read_csv(tmp_master)
+    future_row = pd.DataFrame([
+        {
+            **df.iloc[-1].to_dict(),
+            "company": "Future Master Leak Co",
+            "listing_date": (today_ist + timedelta(days=1)).isoformat(),
+            "listing_gain_pct": 500.0,
+        }
+    ])
+    pd.concat([df, future_row], ignore_index=True).to_csv(tmp_master, index=False)
+
+    monkeypatch.setattr(score_mod, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(ingest_mod, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(score_mod, "is_company_in_master", lambda *a, **kw: (False, None))
+
+    dry_run_log = tmp_path / "dry_run_log.csv"
+    pred_log = tmp_path / "prediction_log.csv"
+    run_log = tmp_path / "run_log.csv"
+
+    with patch("scripts.score_ipo.ingest_ipo_data") as mock_ingest, \
+         patch("scripts.score_ipo.get_market_data") as mock_gmd, \
+         patch("opi.gmp.discover_gmp_url") as mock_gmp:
+        with pytest.raises(ValueError, match="REJECTED_FUTURE_CLOSE_DATE"):
+            score_mod.score_and_log_ipo(
+                company="Future Close DryRun Corp",
+                listing_date=future_listing,
+                close_date=future_close,
+                overview_url="https://example.com/overview",
+                sub_url="https://example.com/sub",
+                dry_run=True,
+                log_path=pred_log,
+                run_log_path=dry_run_log,
+            )
+        mock_gmp.assert_not_called()
+        mock_ingest.assert_not_called()
+        mock_gmd.assert_not_called()
+        assert not dry_run_log.exists()
+        assert not pred_log.exists()
+
+        with pytest.raises(ValueError, match="REJECTED_FUTURE_CLOSE_DATE"):
+            score_mod.score_and_log_ipo(
+                company="Future Close Live Corp",
+                listing_date=future_listing,
+                close_date=future_close,
+                overview_url="https://example.com/overview",
+                sub_url="https://example.com/sub",
+                dry_run=False,
+                log_path=pred_log,
+                run_log_path=run_log,
+                run_id="run_future_close",
+            )
+        mock_gmp.assert_not_called()
+        mock_ingest.assert_not_called()
+        mock_gmd.assert_not_called()
+        assert not pred_log.exists()
+        assert run_log.exists()
+        rl_df = pd.read_csv(run_log)
+        assert len(rl_df) == 1
+        assert rl_df.iloc[0]["status"] == "REJECTED_FORWARD_VALIDATION"
+
+        # Invalid close_date string also rejected before ingest / get_market_data
+        with pytest.raises(ValueError):
+            score_mod.score_and_log_ipo(
+                company="Invalid Close Corp",
+                listing_date=future_listing,
+                close_date="TBD",
+                overview_url="https://example.com/overview",
+                sub_url="https://example.com/sub",
+                dry_run=True,
+            )
+        mock_ingest.assert_not_called()
+        mock_gmd.assert_not_called()
+
+
+def test_run_preview_stage_rejects_future_as_of_date(tmp_path):
+    from opi.discover import get_today_ist
+
+    today_ist = date.fromisoformat(get_today_ist())
+    future_as_of = (today_ist + timedelta(days=2)).isoformat()
+    future_listing = (today_ist + timedelta(days=5)).isoformat()
+
+    alerts_csv = tmp_path / "alerts.csv"
+    preview_csv = tmp_path / "preview_log.csv"
+    ensure_alerts_file(alerts_csv)
+
+    candidates = [
+        {
+            "company": "Future Preview Date Corp",
+            "open_date": today_ist.isoformat(),
+            "close_date": future_as_of,
+            "listing_date": future_listing,
+            "status": "BIDDING_OPEN",
+            "type": "Mainboard",
+            "issue_price": "250",
+            "lot_size": "60",
+            "sub_total": 5.0,
+            "gmp_pct": 18.0,
+        }
+    ]
+
+    with patch("scripts.score_ipo.get_market_data") as mock_gmd, \
+         patch("opi.stage_preview.discover_ipos") as mock_discover, \
+         patch("opi.stage_preview.send_telegram") as mock_send:
+        with pytest.raises(ValueError, match="future as_of_date"):
+            run_preview_stage(
+                candidates=candidates,
+                alerts_csv=alerts_csv,
+                preview_csv=preview_csv,
+                as_of_date=future_as_of,
+                dry_run=True,
+            )
+        mock_gmd.assert_not_called()
+        mock_discover.assert_not_called()
+        mock_send.assert_not_called()

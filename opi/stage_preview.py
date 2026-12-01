@@ -287,7 +287,19 @@ def run_preview_stage(
     4. Log exclusively to preview_log.csv (never prediction_log.csv).
     5. Deliver alert and record in alerts_sent.csv.
     """
-    today_str = as_of_date or get_today_ist()
+    today_ist_str = get_today_ist()
+    raw_as_of = as_of_date.strip() if isinstance(as_of_date, str) else as_of_date
+    today_str = raw_as_of or today_ist_str
+    parsed_as_of_ts = pd.to_datetime(today_str, errors="coerce")
+    if pd.isna(parsed_as_of_ts):
+        raise ValueError(f"Invalid as_of_date: {today_str!r}")
+    if parsed_as_of_ts.tzinfo is not None:
+        parsed_as_of_ts = parsed_as_of_ts.tz_convert(IST).tz_localize(None)
+    parsed_as_of = parsed_as_of_ts.normalize().date()
+    today_ist_dt = pd.to_datetime(today_ist_str).normalize().date()
+    if parsed_as_of > today_ist_dt:
+        raise ValueError(f"Refusing preview with future as_of_date {today_str} after today ({today_ist_str})")
+    today_str = parsed_as_of.isoformat()
     target_preview_csv = Path(preview_csv) if preview_csv else DEFAULT_PREVIEW_CSV
 
     if candidates is None:

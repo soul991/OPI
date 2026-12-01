@@ -252,9 +252,10 @@ def score_and_log_ipo(
             append_run_log(run_id, "SCORE", company, "SKIPPED_UNKNOWN_LISTING_DATE", msg, run_log_path=run_log_path)
         raise ValueError(f"SKIPPED_UNKNOWN_LISTING_DATE: {msg}")
 
+    today_dt = datetime.strptime(get_today_ist(), "%Y-%m-%d").date()
+
     try:
         l_dt = datetime.strptime(str(listing_date)[:10], "%Y-%m-%d").date()
-        today_dt = datetime.strptime(get_today_ist(), "%Y-%m-%d").date()
         if l_dt <= today_dt:
             msg = f"Refusing to score {company}: listing date {listing_date} is on or before today ({today_dt})"
             print(f"  [SKIPPED_ALREADY_LISTED] {msg}")
@@ -269,6 +270,22 @@ def score_and_log_ipo(
         if not dry_run:
             append_run_log(run_id, "SCORE", company, "SKIPPED_UNKNOWN_LISTING_DATE", msg, run_log_path=run_log_path)
         raise ValueError(f"SKIPPED_UNKNOWN_LISTING_DATE: {msg}")
+
+    try:
+        close_dt = _parse_normalized_date(close_date, label="close_date")
+    except ValueError as ve:
+        msg = f"Refusing to score {company}: invalid close date '{close_date}' ({ve})"
+        print(f"  [REJECTED_FORWARD_VALIDATION] {msg}")
+        if not dry_run:
+            append_run_log(run_id, "VALIDATE", company, "REJECTED_FORWARD_VALIDATION", msg, run_log_path=run_log_path)
+        raise ValueError(f"REJECTED_FORWARD_VALIDATION: {msg}") from ve
+
+    if close_dt.date() > today_dt:
+        msg = f"Refusing to score {company}: close_date {close_date} is after today ({today_dt})"
+        print(f"  [REJECTED_FUTURE_CLOSE_DATE] {msg}")
+        if not dry_run:
+            append_run_log(run_id, "VALIDATE", company, "REJECTED_FORWARD_VALIDATION", msg, run_log_path=run_log_path)
+        raise ValueError(f"REJECTED_FUTURE_CLOSE_DATE: {msg}")
 
     # 1. Deterministic Ingestion & Grounding
     if not gmp_url:
