@@ -497,3 +497,53 @@ def test_execute_chain_tier1_blocks_redirect_to_non_official_or_private_host(env
     assert not any(u == "https://www.chittorgarh.com/hijack" for u in fetched)
     assert res["status"] == "RECORDED"
     assert "source not permitted" in res["manifest"]["tier1_error"]
+
+
+def test_fetch_exchange_page_rejects_more_than_three_redirects(monkeypatch):
+    """_fetch_exchange_page aligns MAX_REDIRECTS=3 with net_guard and rejects >3 redirects."""
+    from opi.net_guard import NetworkGuardError
+
+    assert actuals.MAX_REDIRECTS == 3
+
+    # 3 redirects (4 total hops) on official host succeeds
+    ok_hops = []
+
+    def fake_get_three_redirects(url, *a, **k):
+        ok_hops.append(url)
+        idx = len(ok_hops)
+        if idx <= 3:
+            return _FakeNetResp(
+                status_code=302,
+                headers={"Location": f"https://www.nseindia.com/hop-{idx}"},
+                url=url,
+            )
+        return _FakeNetResp(
+            status_code=200,
+            headers={"Content-Type": "text/html"},
+            content=b"<html><body>ok</body></html>",
+            url=url,
+        )
+
+    monkeypatch.setattr(actuals.requests, "get", fake_get_three_redirects)
+    final_url, body, content_type = actuals._fetch_exchange_page(URL)
+    assert len(ok_hops) == 4
+    assert final_url == "https://www.nseindia.com/hop-3"
+    assert body == b"<html><body>ok</body></html>"
+    assert content_type == "text/html"
+
+    # 4 redirects (>3) must be rejected cleanly with ActualsEvidenceError wrapping NetworkGuardError
+    too_many_hops = []
+
+    def fake_get_four_redirects(url, *a, **k):
+        too_many_hops.append(url)
+        return _FakeNetResp(
+            status_code=302,
+            headers={"Location": f"https://www.nseindia.com/loop-{len(too_many_hops)}"},
+            url=url,
+        )
+
+    monkeypatch.setattr(actuals.requests, "get", fake_get_four_redirects)
+    with pytest.raises(actuals.ActualsEvidenceError, match="redirect limit") as exc_info:
+        actuals._fetch_exchange_page(URL)
+    assert isinstance(exc_info.value.__cause__, NetworkGuardError)
+    assert len(too_many_hops) == 4

@@ -30,7 +30,7 @@ from opi.net_guard import (
 )
 
 MAX_RESPONSE_BYTES = 12 * 1024 * 1024
-MAX_REDIRECTS = 4
+MAX_REDIRECTS = 3
 OFFICIAL_EXCHANGE_DOMAINS = ("nseindia.com", "bseindia.com")
 TOLERANCE_PCT: float = 1.0  # Inviolable 1.0% relative tolerance constant (D-100)
 PRICE_TOKEN = re.compile(r"(?<![\w])(?:₹\s*)?([0-9][0-9,]*(?:\.[0-9]+)?)(?![\w])")

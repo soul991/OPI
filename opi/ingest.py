@@ -475,7 +475,7 @@ def _fetch_live_html_with_meta(url: str, timeout: int = 15) -> Tuple[str, str]:
 
 
 def _fetch_live_html(url: str, timeout: int = 15) -> str:
-    """Fetch HTML directly via requests.get and raise IngestionError on non-200 status."""
+    """Fetch HTML via opi.net_guard.guarded_get and raise IngestionError on non-200 status."""
     html, _ = _fetch_live_html_with_meta(url, timeout=timeout)
     return html
 
