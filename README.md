@@ -178,12 +178,27 @@ This project targets Python `3.11` (see `.python-version` and `pyproject.toml`).
 ```
 
 
-### 1. Environment Configuration
-Copy `.env.example` to `.env` (gitignored) and configure your LLM provider:
+### 1. Environment Configuration & GitHub Secrets
+Set local variables in your shell or gitignored `.env` (no `.env.example` template is committed), and configure repository secrets in GitHub Settings (`OPI_LLM_PROVIDER` defaults to `openrouter` in `opi/research_agent.py` and `scripts/score_ipo.py`; `scripts/score_ipo.py` selects `mock` only under test mode without an API key):
+
 ```bash
-OPI_LLM_PROVIDER=gemini       # Options: gemini, mock (for offline hermetic runs)
-GEMINI_API_KEY=your_key_here
+OPI_LLM_PROVIDER=openrouter   # Default: openrouter | Options: openrouter, gemini, mock (hermetic offline)
+OPENROUTER_API_KEY=your_key   # Required when OPI_LLM_PROVIDER=openrouter
 ```
+
+| Variable / Secret | Default / Source | Workflows Using It | Purpose |
+|---|---|---|---|
+| `OPI_LLM_PROVIDER` | `openrouter` | — | Research LLM backend (`openrouter`, `gemini`, `mock`) |
+| `OPENROUTER_API_KEY` | GitHub Secret | `daily.yml`, `notify.yml` *(env passthrough; unused by `opi.notify_run`)* | OpenRouter API authentication (`opi/research_agent.py`) |
+| `GEMINI_API_KEY` | Local env *(unused in CI)* | None | Unused by all workflows; read locally only when `OPI_LLM_PROVIDER=gemini` |
+| `TELEGRAM_BOT_TOKEN` | GitHub Secret | `notify.yml` | Telegram Bot token (`opi/notify.py`) |
+| `TELEGRAM_CHAT_ID` | GitHub Secret | `notify.yml` | Telegram target chat ID (`opi/notify.py`) |
+| `GITHUB_TOKEN` / `GH_TOKEN` | Built-in `secrets.GITHUB_TOKEN` | `canary.yml`, `daily.yml`, `monthly_retrain.yml`, `notify.yml`, `probe_sources.yml`, `watchdog.yml` | Issue alerting (`manage_alerts.py`), `gh` workflow queries (`watchdog.py`), and git push/PR steps |
+| `GITHUB_RUN_ID` | Runner env (explicit in `notify.yml`) | `canary.yml`, `daily.yml`, `monthly_retrain.yml`, `notify.yml`, `watchdog.yml` | Run traceability (`alert_state.py`, `stage_preview.py`, `probe_sources.py`, `manage_alerts.py`) |
+| `PYTHONPATH` | `.` (workflow env) | `watchdog.yml` | Allows direct `python scripts/watchdog.py` module resolution |
+| `OPI_PROMOTION_APPROVED` | `1` (manual job env) | `monthly_retrain.yml` (`model-promotion`) | Explicit manual promotion gate (`workflow_dispatch` + `model-promotion` environment; `opi/retrain.py`) |
+
+*(Workflows/scripts also rely on standard GitHub Actions variables `GITHUB_EVENT_NAME`, `GITHUB_REPOSITORY`, `GITHUB_SHA`, and `GITHUB_STEP_SUMMARY`.)*
 
 ### 2. Run the Streamlit Analysis Console
 Launch the interactive decision-aid console:
