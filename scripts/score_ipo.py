@@ -38,6 +38,10 @@ from opi.report import render_dashboard_html
 from opi.validate import validate_candidate_for_forward_logging
 
 
+class MarketDataUnavailable(RuntimeError):
+    """Raised when required public market data (Nifty 50 or India VIX) is missing or invalid."""
+
+
 def _parse_normalized_date(date_val: str, label: str = "as_of_date") -> pd.Timestamp:
     """Parse a date-like string into a tz-naive normalized pandas Timestamp."""
     if date_val is None or str(date_val).strip() == "":
@@ -89,33 +93,116 @@ def compute_recent_ipo_avg_gain(
     return round(float(recent["_listing_gain_pct"].mean()), 2)
 
 
+def _download_and_normalize_close(
+    ticker: str,
+    start_date: str,
+    end_date: str,
+    as_of_dt: pd.Timestamp,
+    date_range_label: str,
+) -> pd.DataFrame:
+    """Download yfinance bars for `ticker` and return sorted, tz-naive Close bars with index <= as_of_dt."""
+    try:
+        raw_df = yf.download(ticker, start=start_date, end=end_date, progress=False)
+    except Exception as exc:
+        raise MarketDataUnavailable(
+            f"Failed to download {ticker} market data for {date_range_label}: {exc}"
+        ) from exc
+
+    if raw_df is None or not isinstance(raw_df, pd.DataFrame) or raw_df.empty:
+        raise MarketDataUnavailable(
+            f"Empty market data returned for {ticker} in {date_range_label}"
+        )
+
+    df = raw_df.copy()
+    if isinstance(df.columns, pd.MultiIndex):
+        if "Close" in df.columns.get_level_values(0):
+            df.columns = df.columns.get_level_values(0)
+        elif df.columns.nlevels > 1 and "Close" in df.columns.get_level_values(1):
+            df.columns = df.columns.get_level_values(1)
+        else:
+            df.columns = df.columns.get_level_values(0)
+
+    if "Close" not in df.columns:
+        raise MarketDataUnavailable(
+            f"Missing 'Close' column for {ticker} in {date_range_label}"
+        )
+
+    close_col = df["Close"]
+    if isinstance(close_col, pd.DataFrame):
+        close_col = close_col.iloc[:, 0]
+
+    idx = pd.to_datetime(df.index, errors="coerce")
+    if getattr(idx, "tz", None) is not None:
+        idx = idx.tz_localize(None)
+    idx = idx.normalize()
+
+    close_vals = pd.to_numeric(close_col, errors="coerce")
+    norm = pd.DataFrame({"Close": close_vals.to_numpy()}, index=idx)
+    norm = norm[norm.index.notna()]
+    norm = norm[norm["Close"].notna() & np.isfinite(norm["Close"])]
+    norm = norm.sort_index(kind="mergesort")
+    # Explicitly drop any returned bar strictly after as_of_date
+    norm = norm.loc[norm.index <= as_of_dt]
+
+    if norm.empty:
+        raise MarketDataUnavailable(
+            f"No valid {ticker} close bars on or before {as_of_dt.strftime('%Y-%m-%d')} in {date_range_label}"
+        )
+    return norm
+
+
 def get_market_data(as_of_date: str) -> tuple[float, float, float]:
     """Fetch market macro data, save raw response with SHA-256 hash, and return (nifty_30d, vix, recent_avg)."""
     print(f"Fetching public market data for Nifty 50 and India VIX as of {as_of_date}...")
-    dt = pd.to_datetime(as_of_date)
-    end_date = (dt + pd.Timedelta(days=2)).strftime("%Y-%m-%d")
-    nifty = yf.download("^NSEI", start="2026-08-01", end=end_date, progress=False)
-    if isinstance(nifty.columns, pd.MultiIndex):
-        nifty.columns = nifty.columns.get_level_values(0)
+    dt = _parse_normalized_date(as_of_date, label="as_of_date")
+    as_of_str = dt.strftime("%Y-%m-%d")
+    start_date = (dt - pd.Timedelta(days=60)).strftime("%Y-%m-%d")
+    end_date = (dt + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+    date_range_label = f"[{start_date} .. {as_of_str}]"
 
-    vix = yf.download("^INDIAVIX", start="2026-08-01", end=end_date, progress=False)
-    if isinstance(vix.columns, pd.MultiIndex):
-        vix.columns = vix.columns.get_level_values(0)
+    nifty = _download_and_normalize_close("^NSEI", start_date, end_date, dt, date_range_label)
+    vix = _download_and_normalize_close("^INDIAVIX", start_date, end_date, dt, date_range_label)
 
-    sub1 = nifty.loc[:dt]
-    sub0 = nifty.loc[:(dt - pd.Timedelta(days=30))]
+    sub1 = nifty.loc[nifty.index <= dt]
+    if sub1.empty:
+        raise MarketDataUnavailable(
+            f"Missing ^NSEI close bar on or before {as_of_str} in {date_range_label}"
+        )
+
+    lookback_dt = dt - pd.Timedelta(days=30)
+    sub0 = nifty.loc[nifty.index <= lookback_dt]
+    if sub0.empty:
+        raise MarketDataUnavailable(
+            f"Missing ^NSEI 30-day lookback bar (<= {lookback_dt.strftime('%Y-%m-%d')}) in {date_range_label}"
+        )
+
     p1 = float(sub1.iloc[-1]["Close"])
     p0 = float(sub0.iloc[-1]["Close"])
+    if not (np.isfinite(p1) and np.isfinite(p0) and p0 > 0):
+        raise MarketDataUnavailable(
+            f"Invalid ^NSEI close prices (p1={p1}, p0={p0}) in {date_range_label}"
+        )
     nifty_30d_return = round((p1 - p0) / p0 * 100, 2)
 
-    sub_v = vix.loc[:dt]
-    india_vix = round(float(sub_v.iloc[-1]["Close"]), 2)
+    sub_v = vix.loc[vix.index <= dt]
+    if sub_v.empty:
+        raise MarketDataUnavailable(
+            f"Missing ^INDIAVIX close bar on or before {as_of_str} in {date_range_label}"
+        )
+    vix_close = float(sub_v.iloc[-1]["Close"])
+    if not np.isfinite(vix_close):
+        raise MarketDataUnavailable(
+            f"Invalid ^INDIAVIX close price ({vix_close}) in {date_range_label}"
+        )
+    india_vix = round(vix_close, 2)
 
     recent_ipo_avg_gain = compute_recent_ipo_avg_gain(as_of_date=as_of_date)
 
     # Save raw market data with hash
     raw_payload = json.dumps({
         "as_of_date": as_of_date,
+        "window_start": start_date,
+        "window_end": end_date,
         "nifty_close": p1,
         "nifty_30d_ago_close": p0,
         "nifty_30d_return": nifty_30d_return,
@@ -202,7 +289,20 @@ def score_and_log_ipo(
     )
 
     # 2. Market Macro
-    nifty_30d, vix_val, recent_avg = get_market_data(as_of_date=close_date)
+    try:
+        nifty_30d, vix_val, recent_avg = get_market_data(as_of_date=close_date)
+    except MarketDataUnavailable as mdu_err:
+        print(f"  [SKIPPED_MARKET_DATA_UNAVAILABLE] {mdu_err}")
+        if not dry_run:
+            append_run_log(
+                run_id,
+                "SCORE",
+                company,
+                "SKIPPED_MARKET_DATA_UNAVAILABLE",
+                str(mdu_err),
+                run_log_path=run_log_path,
+            )
+        raise
 
     # 3. Assemble Feature Vector
     resolved_sector = sector or parsed.get("sector")
@@ -380,18 +480,22 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="Perform ingest and scoring without writing log")
 
     args = parser.parse_args()
-    score_and_log_ipo(
-        company=args.company,
-        listing_date=args.listing_date,
-        close_date=args.close_date,
-        overview_url=args.overview_url,
-        sub_url=args.sub_url,
-        gmp_url=args.gmp_url,
-        open_date=args.open_date,
-        sector=args.sector,
-        exchange=args.exchange,
-        dry_run=args.dry_run,
-    )
+    try:
+        score_and_log_ipo(
+            company=args.company,
+            listing_date=args.listing_date,
+            close_date=args.close_date,
+            overview_url=args.overview_url,
+            sub_url=args.sub_url,
+            gmp_url=args.gmp_url,
+            open_date=args.open_date,
+            sector=args.sector,
+            exchange=args.exchange,
+            dry_run=args.dry_run,
+        )
+    except MarketDataUnavailable as exc:
+        print(f"ERROR: Market data unavailable: {exc}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
