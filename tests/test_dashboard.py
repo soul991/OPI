@@ -2,6 +2,7 @@
 """tests/test_dashboard.py - Regression tests for D-056 / D-071: Dashboard defect counter and cloud run time."""
 
 import re
+import sys
 from pathlib import Path
 import pytest
 from opi.report import parse_defects_summary, render_dashboard_html, generate_dashboard_data, count_valid_shadow_models
@@ -19,7 +20,7 @@ def isolated_dashboard(tmp_path, monkeypatch):
     pred_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr("opi.report.DASHBOARD_DIR", dash_dir)
     monkeypatch.setattr("opi.report.PRE_LISTING_MD_PATH", pred_dir / "pre_listing_predictions.md")
-    monkeypatch.setattr("tests.test_dashboard.DASHBOARD_PATH", dash_dir / "index.html")
+    monkeypatch.setattr(sys.modules[__name__], "DASHBOARD_PATH", dash_dir / "index.html")
 
 
 def test_dashboard_defect_counter_matches_register():
