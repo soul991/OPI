@@ -20,10 +20,8 @@ Usage:
 import os
 import sys
 import argparse
-import joblib
 import numpy as np
 import pandas as pd
-from sklearn.metrics import mean_absolute_error, roc_auc_score, accuracy_score
 
 # Ensure model directory is on import path for prep function
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -152,83 +150,9 @@ def create_splits(master_path="data/ipo_master.csv",
     return train, val, test
 
 
-def score_phase2_model(test_df, train_df, model_path="model/ipo_model.joblib"):
-    """Evaluate Phase 2 model artifact on the frozen final test set for benchmark reference."""
-    print(f"\n================================================================================")
-    print(f"  PHASE 2 MODEL BENCHMARK EVALUATION ON FROZEN FINAL TEST SET")
-    print(f"================================================================================")
-    if not os.path.exists(model_path):
-        print(f"Warning: Model artifact '{model_path}' not found. Skipping Phase 2 scoring.")
-        return None
-
-    art = joblib.load(model_path)
-    print(f"Loaded Phase 2 artifact from: {model_path}")
-    print(f"Artifact training history   : {art.get('train_rows', '?')} rows ({art.get('train_date_range', '?')})")
-
-    y_true_r = test_df["listing_gain_pct"].astype(float)
-    y_true_c = (y_true_r > 10.0).astype(int)
-
-    X_test, _ = prep(test_df, art["levels"])
-    pred_r = art["reg"].predict(X_test)
-    pred_proba = art["clf"].predict_proba(X_test)[:, 1]
-    pred_c = (pred_proba > 0.5).astype(int)
-
-    # Core required metrics
-    mae = mean_absolute_error(y_true_r, pred_r)
-    auc = roc_auc_score(y_true_c, pred_proba)
-    acc = accuracy_score(y_true_c, pred_c) * 100.0
-
-    # Baselines
-    train_mean = train_df["listing_gain_pct"].mean()
-    baseline_mae_mean = mean_absolute_error(y_true_r, np.full(len(y_true_r), train_mean))
-    baseline_mae_zero = mean_absolute_error(y_true_r, np.zeros(len(y_true_r)))
-    majority_acc = max(y_true_c.mean(), 1.0 - y_true_c.mean()) * 100.0
-
-    print("\n--- Regression (Listing Gain % Prediction) ---")
-    print(f"  Phase 2 Model MAE          : {mae:.2f}%")
-    print(f"  Baseline (Train Mean) MAE  : {baseline_mae_mean:.2f}% (train mean = {train_mean:+.2f}%)")
-    print(f"  Baseline (Zero Gain) MAE   : {baseline_mae_zero:.2f}%")
-    print(f"  Model Advantage vs Mean    : {baseline_mae_mean - mae:+.2f}% lower error")
-
-    # GMP Subset evaluation
-    gmp_mask = test_df["gmp_pct"].notna()
-    gmp_cnt = gmp_mask.sum()
-    if gmp_cnt > 0:
-        y_gmp_r = y_true_r[gmp_mask]
-        gmp_val = test_df.loc[gmp_mask, "gmp_pct"].astype(float)
-        mae_raw_gmp = mean_absolute_error(y_gmp_r, gmp_val)
-        mae_model_gmp = mean_absolute_error(y_gmp_r, pred_r[gmp_mask])
-        print(f"\n  [On {gmp_cnt} Test IPOs with GMP]")
-        print(f"    Raw GMP Baseline MAE     : {mae_raw_gmp:.2f}%")
-        print(f"    Phase 2 Model MAE        : {mae_model_gmp:.2f}%")
-        print(f"    Raw GMP Advantage        : {mae_model_gmp - mae_raw_gmp:+.2f}%")
-
-    print("\n--- Classification (Probability Gain > 10%) ---")
-    print(f"  Phase 2 Model ROC-AUC      : {auc:.4f} (0.50 = random guess, 1.00 = perfect)")
-    print(f"  Phase 2 Model Accuracy     : {acc:.2f}% (threshold = 0.50)")
-    print(f"  Majority Class Baseline    : {majority_acc:.2f}%")
-
-    if gmp_cnt > 0:
-        y_gmp_c = y_true_c[gmp_mask]
-        gmp_val = test_df.loc[gmp_mask, "gmp_pct"].astype(float)
-        auc_raw_gmp = roc_auc_score(y_gmp_c, gmp_val)
-        print(f"  Raw GMP ROC-AUC (subset)   : {auc_raw_gmp:.4f}")
-
-    print("\n================================================================================")
-    print("  SUMMARY OF BENCHMARK METRICS TO BEAT IN PHASE 4 (FINAL TEST SET):")
-    print(f"  * Regression Target : MAE <= {mae:.2f}%")
-    print(f"  * Classif. Target   : ROC-AUC >= {auc:.4f}")
-    print(f"  * Accuracy Target   : Accuracy >= {acc:.2f}%")
-    print("================================================================================\n")
-
-    return {
-        "mae": round(mae, 4),
-        "roc_auc": round(auc, 4),
-        "accuracy_pct": round(acc, 2),
-        "baseline_mae_mean": round(baseline_mae_mean, 4),
-        "majority_acc_pct": round(majority_acc, 2),
-        "test_rows": len(test_df)
-    }
+def score_phase2_model(test_df=None, train_df=None, model_path="model/ipo_model.joblib"):
+    """Refuse deprecated unverified Phase 2 model loading."""
+    raise RuntimeError("deprecated, unverified joblib.load")
 
 
 def main():

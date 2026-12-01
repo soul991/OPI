@@ -5,6 +5,8 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import subprocess
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -431,3 +433,208 @@ def test_no_raw_joblib_load_outside_verified_helper_in_opi():
                 ):
                     violations.append(f"{py_file.name}:{sub.lineno} at module level")
     assert violations == [], f"Unverified joblib.load calls found in opi/: {violations}"
+
+
+def _find_joblib_load_calls(py_file: Path) -> list[tuple[int, str]]:
+    """Return (lineno, scope_name) for every joblib.load-style call in a Python module."""
+    tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+    joblib_aliases = {"joblib"}
+    load_aliases: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "joblib":
+                    joblib_aliases.add(alias.asname or alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module == "joblib":
+            for alias in node.names:
+                if alias.name == "load":
+                    load_aliases.add(alias.asname or alias.name)
+
+    parent_fn: dict[int, str] = {}
+    for fn in [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]:
+        for sub in ast.walk(fn):
+            parent_fn[id(sub)] = fn.name
+
+    hits: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        is_attr_load = (
+            isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in joblib_aliases
+            and node.func.attr == "load"
+        )
+        is_direct_load = isinstance(node.func, ast.Name) and node.func.id in load_aliases
+        if is_attr_load or is_direct_load:
+            hits.append((node.lineno, parent_fn.get(id(node), "<module>")))
+    return hits
+
+
+def test_no_raw_joblib_load_outside_opi_score_across_repo():
+    """Zero raw joblib.load calls may exist outside opi/score.py::verified_joblib_load across opi/, scripts/, model/, app/, catalyst/."""
+    violations = []
+    for folder in ("opi", "scripts", "model", "app", "catalyst"):
+        base = ROOT_DIR / folder
+        if not base.is_dir():
+            continue
+        for py_file in sorted(base.rglob("*.py")):
+            if "__pycache__" in py_file.parts:
+                continue
+            rel = py_file.relative_to(ROOT_DIR).as_posix()
+            for lineno, scope in _find_joblib_load_calls(py_file):
+                if not (rel == "opi/score.py" and scope == "verified_joblib_load"):
+                    violations.append(f"{rel}:{lineno} in {scope}")
+    assert violations == [], f"Unverified joblib.load calls found outside opi/score.py: {violations}"
+
+
+def test_legacy_joblib_scripts_refuse_execution(tmp_path: Path):
+    """Deprecated legacy scripts refuse unverified joblib.load while preserving phase4_split.create_splits."""
+    import model.evaluate_holdout as evaluate_holdout
+    import model.predict as legacy_predict
+    import scripts.phase4_split as phase4_split
+
+    with pytest.raises(RuntimeError, match="deprecated, unverified joblib\\.load"):
+        evaluate_holdout.main()
+
+    with pytest.raises(RuntimeError, match="deprecated, unverified joblib\\.load"):
+        legacy_predict.load_model()
+
+    with pytest.raises(RuntimeError, match="deprecated, unverified joblib\\.load"):
+        legacy_predict.predict_ipo(None)
+
+    with pytest.raises(RuntimeError, match="deprecated, unverified joblib\\.load"):
+        legacy_predict.main()
+
+    with pytest.raises(RuntimeError, match="deprecated, unverified joblib\\.load"):
+        phase4_split.score_phase2_model(None, None)
+
+    for rel_script in ("model/evaluate_holdout.py", "model/predict.py"):
+        res = subprocess.run(
+            [sys.executable, str(ROOT_DIR / rel_script)],
+            capture_output=True,
+            text=True,
+            cwd=ROOT_DIR,
+        )
+        assert res.returncode != 0
+        assert "deprecated, unverified joblib.load" in res.stderr
+
+    # Preserve create_splits used by scripts/legacy/phase4_fix_sectors.py
+    master_csv = tmp_path / "master.csv"
+    pd.DataFrame(
+        [
+            {"company": "CoA", "listing_date": "2024-01-10", "listing_gain_pct": 12.0, "gmp_pct": 10.0},
+            {"company": "CoB", "listing_date": "2025-07-15", "listing_gain_pct": 5.0, "gmp_pct": 4.0},
+            {"company": "CoC", "listing_date": "2026-07-20", "listing_gain_pct": -2.0, "gmp_pct": None},
+        ]
+    ).to_csv(master_csv, index=False)
+    train_df, val_df, test_df = phase4_split.create_splits(
+        master_path=str(master_csv),
+        train_path=str(tmp_path / "train.csv"),
+        val_path=str(tmp_path / "val.csv"),
+        test_path=str(tmp_path / "test.csv"),
+    )
+    assert len(train_df) == 1
+    assert len(val_df) == 1
+    assert len(test_df) == 1
+
+
+def test_log_prediction_cli_help_and_verified_load_model(tmp_path: Path, monkeypatch):
+    """scripts/log_prediction.py --help works and load_model enforces registry SHA-256 verification."""
+    import scripts.log_prediction as log_prediction
+
+    help_res = subprocess.run(
+        [sys.executable, str(ROOT_DIR / "scripts" / "log_prediction.py"), "--help"],
+        capture_output=True,
+        text=True,
+        cwd=ROOT_DIR,
+    )
+    assert help_res.returncode == 0, f"--help failed: {help_res.stderr}"
+    assert "usage:" in help_res.stdout.lower()
+
+    # Real repo default load uses load_champion_model()
+    art, path, version = log_prediction.load_model()
+    assert version == "v4.0.0-champion"
+    assert "cal_clf" in art
+    assert Path(path).name == "ipo_model_phase4.joblib"
+
+    # Real repo unregistered legacy artifact must be refused before joblib.load
+    with pytest.raises(ModelIntegrityError):
+        log_prediction.load_model("model/ipo_model.joblib")
+
+    # Isolated tmp_path verification
+    monkeypatch.setattr("opi.score.ROOT_DIR", tmp_path)
+    model_dir = tmp_path / "model"
+    _write_dummy_joblib(model_dir / "ipo_model.joblib", {"legacy": True})
+    champ_path, champ_sha = _write_dummy_joblib(model_dir / "ipo_model_phase4.joblib", {"role": "champ"})
+    shadow_path, shadow_sha = _write_dummy_joblib(
+        model_dir / "challengers" / "v4.2.0-202611.joblib", {"role": "shadow"}
+    )
+    retired_path, retired_sha = _write_dummy_joblib(
+        model_dir / "challengers" / "v4.1.0-202611.joblib", {"role": "retired"}
+    )
+    extra_path, _ = _write_dummy_joblib(model_dir / "extra_unregistered.joblib", {"extra": True})
+
+    real_joblib_load = joblib.load
+    load_calls = []
+
+    def tracking_forbid_load(*args, **kwargs):
+        load_calls.append(str(args[0]) if args else "")
+        raise AssertionError(f"joblib.load must NOT be called on integrity failure: {args}")
+
+    # Missing registry.json -> fail closed without fallback to ipo_model.joblib
+    monkeypatch.setattr(joblib, "load", tracking_forbid_load)
+    with pytest.raises(ModelIntegrityError):
+        log_prediction.load_model()
+    assert load_calls == []
+
+    # Populate valid registry.json
+    reg = {
+        "active_champion": "v4.0.0-champion",
+        "models": {
+            "v4.0.0-champion": {
+                "model_version": "v4.0.0-champion",
+                "role": "champion",
+                "artifact_path": "model/ipo_model_phase4.joblib",
+                "sha256": champ_sha,
+            },
+            "v4.1.0-202611": {
+                "model_version": "v4.1.0-202611",
+                "role": "retired",
+                "artifact_path": "model/challengers/v4.1.0-202611.joblib",
+                "sha256": retired_sha,
+            },
+            "v4.2.0-202611": {
+                "model_version": "v4.2.0-202611",
+                "role": "shadow",
+                "artifact_path": "model/challengers/v4.2.0-202611.joblib",
+                "sha256": shadow_sha,
+            },
+        },
+    }
+    (model_dir / "registry.json").write_text(json.dumps(reg), encoding="utf-8")
+
+    # Unregistered, empty, and retired paths must still fail closed before joblib.load
+    for bad_path in ("", "   ", "model/ipo_model.joblib", str(extra_path), str(retired_path)):
+        with pytest.raises(ModelIntegrityError):
+            log_prediction.load_model(bad_path)
+    assert load_calls == []
+
+    # Valid registered champion and shadow load via verified_joblib_load
+    monkeypatch.setattr(joblib, "load", real_joblib_load)
+    c_art, c_path, c_ver = log_prediction.load_model()
+    assert c_art == {"role": "champ"}
+    assert Path(c_path) == champ_path.resolve()
+    assert c_ver == "v4.0.0-champion"
+
+    s_art, s_path, s_ver = log_prediction.load_model("model/challengers/v4.2.0-202611.joblib")
+    assert s_art == {"role": "shadow"}
+    assert Path(s_path) == shadow_path.resolve()
+    assert s_ver == "v4.2.0-202611"
+
+    # Tampered bytes fail closed before joblib.load
+    shadow_path.write_bytes(b"tampered-shadow-bytes")
+    monkeypatch.setattr(joblib, "load", tracking_forbid_load)
+    with pytest.raises(ModelIntegrityError):
+        log_prediction.load_model(str(shadow_path))
+    assert load_calls == []
