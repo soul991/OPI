@@ -275,6 +275,11 @@ def _score_and_record_shadow_models(
             continue
         if not isinstance(mod_meta, dict):
             continue
+        if (
+            str(mod_meta.get("role", "")).strip().lower() == "retired"
+            or str(mod_meta.get("status", "")).strip().lower() == "retired"
+        ):
+            continue
         role = mod_meta.get("role") or ("champion" if mod_meta.get("champion") else "shadow")
         if role != "shadow":
             continue

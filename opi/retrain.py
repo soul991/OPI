@@ -473,6 +473,11 @@ def evaluate_shadow_promotions(
     for mod_name, mod_meta in list(models.items()):
         if mod_name == champ_version:
             continue
+        if (
+            str(mod_meta.get("role", "")).strip().lower() == "retired"
+            or str(mod_meta.get("status", "")).strip().lower() == "retired"
+        ):
+            continue
         role = mod_meta.get("role") or ("champion" if mod_meta.get("champion") else "shadow")
         if role != "shadow":
             continue

@@ -638,3 +638,119 @@ def test_log_prediction_cli_help_and_verified_load_model(tmp_path: Path, monkeyp
     with pytest.raises(ModelIntegrityError):
         log_prediction.load_model(str(shadow_path))
     assert load_calls == []
+
+
+def test_retired_models_never_loaded_by_any_active_path(tmp_path: Path, monkeypatch):
+    """No active path may load a retired registry entry, even when its artifact and SHA-256 exist on disk."""
+    import scripts.log_prediction as log_prediction
+    from opi.log import append_prediction_log
+    from opi.retrain import evaluate_shadow_promotions
+    from opi.score import score_ipo
+
+    monkeypatch.setattr("opi.score.ROOT_DIR", tmp_path)
+    monkeypatch.setattr("opi.log.ROOT_DIR", tmp_path)
+    monkeypatch.setattr("opi.retrain.ROOT_DIR", tmp_path)
+
+    model_dir = tmp_path / "model"
+    champ_path, champ_sha = _write_dummy_joblib(model_dir / "ipo_model_phase4.joblib", {"ok": "champ"})
+    retired_path, retired_sha = _write_dummy_joblib(
+        model_dir / "challengers" / "v4.1.0-202611.joblib", {"ok": "retired"}
+    )
+
+    real_joblib_load = joblib.load
+    loaded_paths = []
+
+    def tracking_load(path, *args, **kwargs):
+        loaded_paths.append(Path(path).resolve())
+        return real_joblib_load(path, *args, **kwargs)
+
+    monkeypatch.setattr(joblib, "load", tracking_load)
+
+    # 1. Even if active_champion mistakenly points to a role='retired' entry on disk, fail closed
+    reg_retired_champ = {
+        "active_champion": "v4.1.0-202611",
+        "models": {
+            "v4.1.0-202611": {
+                "model_version": "v4.1.0-202611",
+                "role": "retired",
+                "artifact_path": "model/challengers/v4.1.0-202611.joblib",
+                "sha256": retired_sha,
+            }
+        },
+    }
+    (model_dir / "registry.json").write_text(json.dumps(reg_retired_champ), encoding="utf-8")
+    with pytest.raises(ModelIntegrityError, match="retired"):
+        load_champion_model()
+    with pytest.raises(ModelIntegrityError, match="retired"):
+        score_ipo({"issue_price": 100.0, "sub_total": 5.0})
+    with pytest.raises(ModelIntegrityError, match="retired"):
+        log_prediction.load_model()
+    assert loaded_paths == []
+
+    # 2. Normal champion alongside retired role and retired status entries -> never loads retired
+    reg_normal = {
+        "active_champion": "v4.0.0-champion",
+        "models": {
+            "v4.0.0-champion": {
+                "model_version": "v4.0.0-champion",
+                "role": "champion",
+                "champion": True,
+                "artifact_path": "model/ipo_model_phase4.joblib",
+                "sha256": champ_sha,
+            },
+            "v4.1.0-202611": {
+                "model_version": "v4.1.0-202611",
+                "role": "retired",
+                "artifact_path": "model/challengers/v4.1.0-202611.joblib",
+                "sha256": retired_sha,
+            },
+            "v4.1.1-status-retired": {
+                "model_version": "v4.1.1-status-retired",
+                "status": "retired",
+                "artifact_path": "model/challengers/v4.1.0-202611.joblib",
+                "sha256": retired_sha,
+            },
+        },
+    }
+    (model_dir / "registry.json").write_text(json.dumps(reg_normal), encoding="utf-8")
+
+    # scripts/log_prediction explicit custom retired path fails closed
+    with pytest.raises(ModelIntegrityError, match="retired"):
+        log_prediction.load_model(str(retired_path))
+    assert loaded_paths == []
+
+    # opi/log._score_and_record_shadow_models skips retired entries
+    pred_log = tmp_path / "predictions" / "prediction_log.csv"
+    versions_csv = tmp_path / "predictions" / "model_versions.csv"
+    append_prediction_log(
+        company="Retired Guard Co",
+        open_date="2026-11-10",
+        close_date="2026-11-12",
+        listing_date="2026-11-18",
+        features={"issue_price": 100.0, "sub_total": 5.0},
+        pred_gain_pct=12.0,
+        pred_prob_gt10=0.65,
+        gmp_pct_at_scoring=10.0,
+        status="FORWARD",
+        model_version="v4.0.0-champion",
+        _fixture_clock=lambda: "2026-11-13T10:00:00+05:30",
+        log_path=pred_log,
+    )
+    mv_df = pd.read_csv(versions_csv)
+    assert list(mv_df["role"]) == ["champion"]
+    assert retired_path.resolve() not in loaded_paths
+
+    # opi/retrain.evaluate_shadow_promotions skips retired entries
+    mv_eval = tmp_path / "model_versions_eval.csv"
+    pl_eval = tmp_path / "prediction_log_eval.csv"
+    _seed_promotion_csvs(mv_eval, pl_eval, n_pairs=25)
+    decisions = evaluate_shadow_promotions(
+        registry_path=model_dir / "registry.json",
+        model_versions_path=mv_eval,
+        prediction_log_path=pl_eval,
+        holdout_path=tmp_path / "missing_holdout.csv",
+        promotions_log_path=tmp_path / "promotions_log.csv",
+        execute=False,
+    )
+    assert decisions == []
+    assert retired_path.resolve() not in loaded_paths

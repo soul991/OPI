@@ -195,6 +195,11 @@ def load_champion_model(custom_artifact_path: Optional[str] = None) -> Tuple[Dic
         raise ModelIntegrityError(f"Active champion '{champ_key}' missing from registry['models']")
 
     champ_meta = models[champ_key]
+    if (
+        str(champ_meta.get("role", "")).strip().lower() == "retired"
+        or str(champ_meta.get("status", "")).strip().lower() == "retired"
+    ):
+        raise ModelIntegrityError(f"Refusing to load retired model '{champ_key}' as active champion")
     artifact_rel = custom_artifact_path or champ_meta.get("artifact_path")
     if not isinstance(artifact_rel, str) or not artifact_rel.strip():
         raise ModelIntegrityError(f"Champion '{champ_key}' missing 'artifact_path' in registry")

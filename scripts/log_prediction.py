@@ -113,7 +113,10 @@ def load_model(custom_path=None):
             raise ModelIntegrityError(
                 f"Refusing to load unregistered or unverified model artifact: {custom_path}"
             )
-        if str(matched_meta.get("role", "")).strip().lower() == "retired":
+        if (
+            str(matched_meta.get("role", "")).strip().lower() == "retired"
+            or str(matched_meta.get("status", "")).strip().lower() == "retired"
+        ):
             raise ModelIntegrityError(
                 f"Refusing to load retired model artifact '{matched_key}': {matched_path}"
             )
