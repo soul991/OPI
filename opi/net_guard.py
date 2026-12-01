@@ -15,19 +15,11 @@ SAFE_UI_NET_ERROR = "source not permitted"
 
 ALLOWED_COLLECTOR_HOSTS: frozenset[str] = frozenset({
     "www.chittorgarh.com",
-    "chittorgarh.com",
     "www.investorgain.com",
-    "investorgain.com",
     "www.nseindia.com",
-    "nseindia.com",
-    "www.bseindia.com",
     "api.bseindia.com",
-    "bseindia.com",
     "groww.in",
-    "www.groww.in",
-    "www.moneycontrol.com",
     "api.moneycontrol.com",
-    "moneycontrol.com",
 })
 
 ALLOWED_LLM_HOSTS: frozenset[str] = frozenset({
@@ -41,10 +33,8 @@ ALLOWED_RAW_DATA_HOSTS: frozenset[str] = frozenset({
 
 OFFICIAL_EXCHANGE_HOSTS: frozenset[str] = frozenset({
     "www.nseindia.com",
-    "nseindia.com",
     "www.bseindia.com",
     "api.bseindia.com",
-    "bseindia.com",
 })
 
 _REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})

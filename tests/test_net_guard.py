@@ -11,6 +11,7 @@ import requests
 from opi.net_guard import (
     ALLOWED_COLLECTOR_HOSTS,
     ALLOWED_LLM_HOSTS,
+    OFFICIAL_EXCHANGE_HOSTS,
     SAFE_UI_NET_ERROR,
     NetworkGuardError,
     guarded_get,
@@ -69,24 +70,24 @@ class _FakeRespNoIter:
 def test_allowed_collector_hosts_strict():
     expected = frozenset({
         "www.chittorgarh.com",
-        "chittorgarh.com",
         "www.investorgain.com",
-        "investorgain.com",
         "www.nseindia.com",
-        "nseindia.com",
-        "www.bseindia.com",
         "api.bseindia.com",
-        "bseindia.com",
         "groww.in",
-        "www.groww.in",
-        "www.moneycontrol.com",
         "api.moneycontrol.com",
-        "moneycontrol.com",
     })
     assert ALLOWED_COLLECTOR_HOSTS == expected
     for forbidden in (
         "example.com",
         "mock.chittorgarh.com",
+        "chittorgarh.com",
+        "investorgain.com",
+        "nseindia.com",
+        "www.bseindia.com",
+        "bseindia.com",
+        "www.groww.in",
+        "www.moneycontrol.com",
+        "moneycontrol.com",
         "finance.yahoo.com",
         "query1.finance.yahoo.com",
         "query2.finance.yahoo.com",
@@ -94,13 +95,20 @@ def test_allowed_collector_hosts_strict():
         "openrouter.ai",
     ):
         assert forbidden not in ALLOWED_COLLECTOR_HOSTS
+    assert OFFICIAL_EXCHANGE_HOSTS == frozenset({
+        "www.nseindia.com",
+        "www.bseindia.com",
+        "api.bseindia.com",
+    })
+    for forbidden_exch in ("nseindia.com", "bseindia.com", "www.chittorgarh.com", "groww.in"):
+        assert forbidden_exch not in OFFICIAL_EXCHANGE_HOSTS
     assert ALLOWED_LLM_HOSTS == frozenset({"openrouter.ai", "generativelanguage.googleapis.com"})
     assert SAFE_UI_NET_ERROR == "source not permitted"
 
 
 @pytest.mark.parametrize("url", [
     "https://www.chittorgarh.com/ipo/test/1/",
-    "https://chittorgarh.com:443/ipo/test/1/",
+    "https://www.chittorgarh.com:443/ipo/test/1/",
     "HTTPS://WWW.INVESTORGAIN.COM/gmp/test/2/",
     "https://www.nseindia.com/api/quote-equity?symbol=TCS",
     "https://api.bseindia.com/BseIndiaAPI/api/StockReachGraph/w",
@@ -134,6 +142,10 @@ def test_validate_url_accepts_allowlisted_https(url):
     "https://[::ffff:127.0.0.1]/",
     "https://93.184.216.34/",
     "https://example.com/overview",
+    "https://chittorgarh.com/ipo/test/1/",
+    "https://investorgain.com/gmp/test/2/",
+    "https://www.groww.in/blog/test",
+    "https://www.moneycontrol.com/ipo",
     "https://mock.chittorgarh.com/ipo",
     "https://evil.chittorgarh.com/ipo",
     "https://chittorgarh.com.evil.com/ipo",
