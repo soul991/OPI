@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import sys
 import subprocess
 from pathlib import Path
@@ -261,10 +262,154 @@ def test_no_workflow_cron_uses_minute_zero_or_thirty():
     assert crons_found >= 4, f"Expected at least 4 scheduled workflow crons, found {crons_found}"
 
 
+def _parse_yaml_scalar(raw: str) -> Any:
+    """Parse a YAML scalar literal cleanly for pure-Python fallback validation."""
+    s = raw.strip()
+    if s in ("true", "True", "TRUE", "yes", "Yes"):
+        return True
+    if s in ("false", "False", "FALSE", "no", "No"):
+        return False
+    if s in ("null", "Null", "NULL", "~", ""):
+        return None
+    if (s.startswith('"') and s.endswith('"')) or (s.startswith("'") and s.endswith("'")):
+        return s[1:-1]
+    if re.fullmatch(r"-?\d+", s):
+        return int(s)
+    if re.fullmatch(r"-?\d+\.\d+", s):
+        return float(s)
+    return s
+
+
+def _strip_yaml_comment(line: str) -> str:
+    in_sq = False
+    in_dq = False
+    for idx, ch in enumerate(line):
+        if ch == "'" and not in_dq:
+            in_sq = not in_sq
+        elif ch == '"' and not in_sq:
+            in_dq = not in_dq
+        elif ch == "#" and not in_sq and not in_dq:
+            if idx == 0 or line[idx - 1].isspace():
+                return line[:idx]
+    return line
+
+
+def _parse_simple_yaml(text: str, wf_name: str) -> dict:
+    """Strict pure-Python YAML block/list/scalar parser for workflows when PyYAML is unavailable."""
+    raw_lines = text.splitlines()
+    tokens = []
+    idx = 0
+    while idx < len(raw_lines):
+        raw_line = raw_lines[idx]
+        if "\t" in raw_line[: len(raw_line) - len(raw_line.lstrip(" \t"))]:
+            raise ValueError(f"{wf_name}:{idx + 1} uses tabs for indentation")
+        cleaned = _strip_yaml_comment(raw_line).rstrip()
+        if not cleaned.strip():
+            idx += 1
+            continue
+        indent = len(cleaned) - len(cleaned.lstrip(" "))
+        content = cleaned.lstrip(" ")
+        tokens.append((indent, content, idx + 1, raw_lines))
+        idx += 1
+
+    # Iterative stack parser supporting mappings, lists of scalars/mappings, and block '|' scalars
+    root: dict = {}
+    stack: list[tuple[int, Any]] = [(-1, root)]
+    i = 0
+    while i < len(tokens):
+        indent, content, line_no, all_lines = tokens[i]
+        while len(stack) > 1 and indent <= stack[-1][0]:
+            stack.pop()
+        container = stack[-1][1]
+
+        if content.startswith("- "):
+            item_text = content[2:].strip()
+            if not isinstance(container, list):
+                raise ValueError(f"{wf_name}:{line_no} unexpected list item")
+            if ":" in item_text and not item_text.startswith(("'", '"')):
+                k, _, v = item_text.partition(":")
+                key = k.strip().strip("'\"")
+                val_raw = v.strip()
+                item_dict: dict = {}
+                container.append(item_dict)
+                if val_raw == "|":
+                    block, i = _consume_block_scalar(all_lines, tokens, i, indent + 2)
+                    item_dict[key] = block
+                    stack.append((indent + 1, item_dict))
+                    continue
+                if val_raw == "":
+                    # Peek next token to distinguish child list vs mapping
+                    next_val: Any = {}
+                    if i + 1 < len(tokens) and tokens[i + 1][1].startswith("- "):
+                        next_val = []
+                    item_dict[key] = next_val
+                    stack.append((indent + 1, item_dict))
+                    stack.append((indent + 2, next_val))
+                else:
+                    item_dict[key] = _parse_yaml_scalar(val_raw)
+                    stack.append((indent + 1, item_dict))
+            else:
+                container.append(_parse_yaml_scalar(item_text))
+            i += 1
+            continue
+
+        if ":" not in content:
+            raise ValueError(f"{wf_name}:{line_no} expected key: value, got {content!r}")
+        k, _, v = content.partition(":")
+        key = k.strip().strip("'\"")
+        val_raw = v.strip()
+        if not isinstance(container, dict):
+            raise ValueError(f"{wf_name}:{line_no} expected mapping container")
+        if val_raw == "|":
+            block, i = _consume_block_scalar(all_lines, tokens, i, indent)
+            container[key] = block
+            continue
+        if val_raw == "":
+            next_val = {}
+            if i + 1 < len(tokens) and tokens[i + 1][0] > indent and tokens[i + 1][1].startswith("- "):
+                next_val = []
+            container[key] = next_val
+            stack.append((indent, next_val))
+        else:
+            container[key] = _parse_yaml_scalar(val_raw)
+        i += 1
+    return root
+
+
+def _consume_block_scalar(all_lines: list[str], tokens: list, cur_idx: int, key_indent: int) -> tuple[str, int]:
+    """Consume a YAML literal block scalar starting after tokens[cur_idx]."""
+    start_raw_idx = tokens[cur_idx][2]  # 1-based line of `key: |` == 0-based index of next line
+    block_lines = []
+    block_indent = None
+    j = start_raw_idx
+    while j < len(all_lines):
+        line = all_lines[j]
+        if not line.strip():
+            block_lines.append("")
+            j += 1
+            continue
+        ind = len(line) - len(line.lstrip(" "))
+        if ind <= key_indent:
+            break
+        if block_indent is None:
+            block_indent = ind
+        block_lines.append(line[block_indent:] if len(line) >= block_indent else line.lstrip(" "))
+        j += 1
+    next_tok = cur_idx + 1
+    while next_tok < len(tokens) and tokens[next_tok][2] <= j:
+        next_tok += 1
+    return "\n".join(block_lines).rstrip("\n"), next_tok
+
+
 def _load_workflow_yaml(wf_path: Path) -> dict:
-    """Parse a GitHub Actions workflow YAML safely using PyYAML."""
-    yaml = pytest.importorskip("yaml", reason="PyYAML is required for workflow YAML structure tests")
-    data = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
+    """Parse a GitHub Actions workflow YAML safely using PyYAML when present or strict fallback."""
+    text = wf_path.read_text(encoding="utf-8")
+    try:
+        import yaml  # type: ignore
+
+        data = yaml.safe_load(text)
+    except ModuleNotFoundError:
+        data = _parse_simple_yaml(text, wf_path.name)
     assert isinstance(data, dict), f"{wf_path.name} must parse as a YAML mapping"
     return data
 
