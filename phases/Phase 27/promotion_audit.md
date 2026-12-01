@@ -10,7 +10,7 @@
 | Dataset / Subset | Total Rows | `validate_evidence` PASS | `validate_evidence` FAIL | Notes |
 |---|---:|---:|---:|---|
 | `data/ipo_master.csv` (historical `0..730`) | 731 | 0 | 731 | Pre-Phase-10 historical corpus (`2010-01-04`..`2026-10-08`); no disk manifests in `data/evidence/actuals/` |
-| `data/ipo_master.csv` (promoted forward `731..742`) | 12 | 10 | 2 | `HD Fire Protect Limited` (SHA-256 mismatch) and `Paras Healthcare Limited` (incomplete Tier 2b correction JSON) fail strict validation; 9 of 12 also show back-calculation `listing_price` drift |
+| `data/ipo_master.csv` (promoted forward `731..742`) | 12 | 10 | 2 | `HD Fire Protect Limited` (SHA-256 mismatch) and `Paras Healthcare Limited` (incomplete Tier 2b correction JSON) fail strict validation; 9 of 12 with manifest `official_opening_price` (10 of 12 including Paras vs corrected `720.0`) show back-calculation `listing_price` drift |
 | `data/promotions.csv` | 12 | 10 | 2 | Same 12 promoted forward IPOs; all 12 historical ledger entries logged feature `source_urls` in `evidence_paths` rather than actuals manifest paths |
 | `predictions/prediction_log.csv` (`FORWARD` rows) | 14 | 11 | 3 | 12 already in master (10 pass, 2 fail), 1 eligible unpromoted (`Bombay Coated & Special Steels`), 1 pending listing (`Foodlink F&B Holdings (India)`) |
 
