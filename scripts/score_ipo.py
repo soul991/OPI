@@ -23,7 +23,14 @@ import pandas as pd
 import yfinance as yf
 
 from opi.discover import is_company_in_master, get_today_ist
-from opi.ingest import ingest_ipo_data, save_raw_market_data, IngestionError, slugify
+from opi.ingest import (
+    ingest_ipo_data,
+    save_raw_market_data,
+    IngestionError,
+    slugify,
+    resolve_verified_cached_snapshot,
+    url_cache_hash,
+)
 from opi.score import score_ipo
 from opi.log import append_prediction_log, append_run_log, get_write_timestamp
 from opi.report import render_dashboard_html
@@ -186,14 +193,24 @@ def score_and_log_ipo(
             if has_key or is_test:
                 print(f"  Invoking research agent for missing fields: {missing_fields}...")
                 agent_sources = {}
-                if overview_url:
-                    overview_target = ROOT_DIR / "data" / "evidence" / "research" / f"{listing_date}_{slugify(company)}.html"
-                    if overview_target.exists():
-                        agent_sources[overview_url] = overview_target.read_text(encoding="utf-8", errors="replace")
-                if sub_url:
-                    sub_target = ROOT_DIR / "data" / "evidence" / "subscription" / f"{listing_date}_{slugify(company)}.html"
-                    if sub_target.exists():
-                        agent_sources[sub_url] = sub_target.read_text(encoding="utf-8", errors="replace")
+                for cat_name, src_url in (("research", overview_url), ("subscription", sub_url)):
+                    if not src_url:
+                        continue
+                    cat_dir = ROOT_DIR / "data" / "evidence" / cat_name
+                    slug = slugify(company)
+                    stem = f"{listing_date}_{slug}_{url_cache_hash(src_url)}"
+                    manifest, verified = resolve_verified_cached_snapshot(
+                        cat_dir,
+                        stem,
+                        src_url,
+                        snapshot_pattern=f"{stem}.*.html",
+                    )
+                    if verified is not None:
+                        agent_sources[src_url] = verified[2]
+                    elif manifest is None:
+                        legacy_target = cat_dir / f"{listing_date}_{slug}.html"
+                        if legacy_target.exists():
+                            agent_sources[src_url] = legacy_target.read_text(encoding="utf-8", errors="replace")
 
                 prov_name = "mock" if (is_test and not has_key) else os.getenv("OPI_LLM_PROVIDER", "openrouter")
                 schema = execute_research_run(
@@ -254,6 +271,8 @@ def score_and_log_ipo(
         features["source_urls"] = f"{overview_url};{sub_url};{gmp_url}"
     else:
         features["source_urls"] = f"{overview_url};{sub_url}"
+    if isinstance(parsed, dict) and isinstance(parsed.get("evidence_manifests"), dict):
+        features["evidence_manifests"] = parsed["evidence_manifests"]
     notes = f"Closed {close_date}; final subscription and GMP grounded via opi.ingest | Scheduled listing {listing_date}"
     features["notes"] = notes
 

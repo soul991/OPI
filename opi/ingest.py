@@ -7,14 +7,20 @@ and compares any supplied/proposed values against parsed values, refusing on mis
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
 import re
-from datetime import datetime, date
+from datetime import datetime, date, timezone
 from pathlib import Path
 from typing import Any, Optional, Dict, Tuple
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import requests
 from bs4 import BeautifulSoup
+
+from opi.actuals import latest_manifest, write_immutable, write_manifest_revision
+
+PARSER_VERSION = "1.0"
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_HEADERS = {
@@ -334,12 +340,142 @@ def parse_chittorgarh_overview(html_text: str) -> Dict[str, Any]:
     return out
 
 
-def _fetch_live_html(url: str, timeout: int = 15) -> str:
-    """Fetch HTML directly via requests.get and raise IngestionError on non-200 status."""
+def normalize_url(url: str) -> str:
+    """Canonicalize URL: lowercase scheme/netloc, drop fragment, sort query params, strip trailing path slash."""
+    raw = str(url or "").strip()
+    if not raw:
+        return ""
+    parts = urlsplit(raw)
+    scheme = parts.scheme.lower()
+    netloc = parts.netloc.lower()
+    path = parts.path.rstrip("/")
+    sorted_query = urlencode(
+        sorted(parse_qsl(parts.query, keep_blank_values=True)),
+        doseq=True,
+    )
+    return urlunsplit((scheme, netloc, path, sorted_query, ""))
+
+
+def url_cache_hash(url: str) -> str:
+    """Return the 12-character SHA-256 prefix of the normalized URL."""
+    return hashlib.sha256(normalize_url(url).encode("utf-8")).hexdigest()[:12]
+
+
+def _public_manifest_entry(
+    manifest: Dict[str, Any],
+    *,
+    fallback_url: str,
+    sha256: str,
+) -> Dict[str, Any]:
+    """Extract compact provenance fields for prediction snapshots."""
+    req_url = str(manifest.get("requested_url") or fallback_url)
+    final_url = str(manifest.get("final_url") or req_url)
+    accessed_at = str(
+        manifest.get("accessed_at")
+        or manifest.get("written_at")
+        or datetime.now(timezone.utc).isoformat()
+    )
+    parser_version = str(manifest.get("parser_version") or PARSER_VERSION)
+    return {
+        "requested_url": req_url,
+        "final_url": final_url,
+        "accessed_at": accessed_at,
+        "content_sha256": sha256,
+        "parser_version": parser_version,
+    }
+
+
+def _resolve_snapshot_in_dir(target_dir: Path, snap_ref: Any) -> Optional[Path]:
+    """Resolve a manifest snapshot reference safely inside target_dir."""
+    if not snap_ref:
+        return None
+    ref_p = Path(str(snap_ref))
+    if ".." in ref_p.parts:
+        return None
+    target_resolved = target_dir.resolve()
+    if ref_p.is_absolute():
+        if ref_p.is_file() and ref_p.resolve().parent == target_resolved:
+            return ref_p
+        return None
+    if len(ref_p.parts) == 1:
+        cand = target_dir / ref_p.name
+        if cand.is_file() and cand.resolve().parent == target_resolved:
+            return cand
+        return None
+    for base in (ROOT_DIR, *target_dir.parents):
+        cand = base / ref_p
+        if cand.is_file() and cand.resolve().parent == target_resolved:
+            return cand
+    return None
+
+
+def resolve_verified_cached_snapshot(
+    target_dir: Path,
+    stem: str,
+    url: str,
+    *,
+    snapshot_pattern: Optional[str] = None,
+) -> Tuple[Optional[Dict[str, Any]], Optional[Tuple[Path, str, str, Dict[str, Any]]]]:
+    """Resolve latest manifest for stem and verify normalized URL, snapshot file pattern, and SHA-256.
+
+    Returns (manifest, verified_tuple) where verified_tuple is (path, sha256, html, manifest_entry)
+    when valid, or None when absent/invalid. Distinguishes manifest-absent (None, None) from
+    manifest-present-but-invalid (manifest, None).
+    """
+    manifest = latest_manifest(target_dir, stem)
+    if manifest is None:
+        return None, None
+
+    norm_url = normalize_url(url)
+    req_url = str(manifest.get("requested_url") or "")
+    if not norm_url or not req_url or normalize_url(req_url) != norm_url:
+        return manifest, None
+
+    stored_norm = manifest.get("normalized_url")
+    if stored_norm and str(stored_norm) != norm_url:
+        return manifest, None
+
+    snap_ref = manifest.get("snapshot_file") or manifest.get("snapshot_path")
+    snap_path = _resolve_snapshot_in_dir(target_dir, snap_ref)
+    if snap_path is None:
+        return manifest, None
+
+    pat = snapshot_pattern or f"{stem}.*.html"
+    if not fnmatch.fnmatchcase(snap_path.name, pat):
+        return manifest, None
+
+    expected_sha = str(manifest.get("content_sha256") or "").strip().lower()
+    if not expected_sha:
+        return manifest, None
+
+    raw_bytes = snap_path.read_bytes()
+    actual_sha = hashlib.sha256(raw_bytes).hexdigest().lower()
+    if actual_sha != expected_sha:
+        return manifest, None
+
+    snap_sha = str(manifest.get("snapshot_sha256") or "").strip().lower()
+    if snap_sha and snap_sha != actual_sha:
+        return manifest, None
+
+    html = raw_bytes.decode("utf-8", errors="replace")
+    entry = _public_manifest_entry(manifest, fallback_url=url, sha256=actual_sha)
+    return manifest, (snap_path, actual_sha, html, entry)
+
+
+def _fetch_live_html_with_meta(url: str, timeout: int = 15) -> Tuple[str, str]:
+    """Fetch HTML via requests.get and return (html_text, final_url), raising IngestionError on non-200."""
     resp = requests.get(url, headers=DEFAULT_HEADERS, timeout=timeout)
     if resp.status_code != 200:
         raise IngestionError(f"HTTP {resp.status_code} fetching {url}")
-    return resp.text
+    resp_url = getattr(resp, "url", None)
+    final_url = resp_url.strip() if isinstance(resp_url, str) and resp_url.strip() else url
+    return resp.text, final_url
+
+
+def _fetch_live_html(url: str, timeout: int = 15) -> str:
+    """Fetch HTML directly via requests.get and raise IngestionError on non-200 status."""
+    html, _ = _fetch_live_html_with_meta(url, timeout=timeout)
+    return html
 
 
 def fetch_and_save_evidence(
@@ -348,23 +484,92 @@ def fetch_and_save_evidence(
     listing_date: str,
     company: str,
     timeout: int = 15,
+    offline_cache: bool = False,
 ) -> tuple[Path, str, str]:
-    """Fetch URL, save to data/evidence/<category>/<listing_date>_<company-slug>.html, return (path, sha256, html)."""
+    """Fetch URL (or verified offline cache), save immutable snapshot + manifest, return (path, sha256, html)."""
     slug = slugify(company)
+    norm_url = normalize_url(url)
+    url_hash12 = url_cache_hash(url)
+    stem = f"{listing_date}_{slug}_{url_hash12}"
     target_dir = ROOT_DIR / "data" / "evidence" / category
+
+    if offline_cache:
+        _, verified = resolve_verified_cached_snapshot(
+            target_dir,
+            stem,
+            url,
+            snapshot_pattern=f"{stem}.*.html",
+        )
+        if verified is not None:
+            cached_path, cached_sha, cached_html, _ = verified
+            return cached_path, cached_sha, cached_html
+
+    html, final_url = _fetch_live_html_with_meta(url, timeout=timeout)
+    html_bytes = html.encode("utf-8", errors="replace")
+    sha256 = hashlib.sha256(html_bytes).hexdigest()
+
     target_dir.mkdir(parents=True, exist_ok=True)
-    target_file = target_dir / f"{listing_date}_{slug}.html"
-
-    if target_file.exists():
-        existing_html = target_file.read_text(encoding="utf-8", errors="replace")
-        if "<table" in existing_html:
-            sha256 = hashlib.sha256(existing_html.encode("utf-8", errors="replace")).hexdigest()
-            return target_file, sha256, existing_html
-
-    html = _fetch_live_html(url, timeout=timeout)
-    target_file.write_text(html, encoding="utf-8", errors="replace")
-    sha256 = hashlib.sha256(html.encode("utf-8", errors="replace")).hexdigest()
+    target_file = write_immutable(target_dir, stem, ".html", html_bytes)
+    manifest = {
+        "requested_url": url,
+        "normalized_url": norm_url,
+        "final_url": final_url,
+        "accessed_at": datetime.now(timezone.utc).isoformat(),
+        "content_sha256": sha256,
+        "parser_version": PARSER_VERSION,
+        "snapshot_file": target_file.name,
+        "snapshot_sha256": sha256,
+        "category": category,
+        "company": company,
+        "listing_date": listing_date,
+    }
+    write_manifest_revision(target_dir, stem, manifest)
     return target_file, sha256, html
+
+
+def fetch_and_save_evidence_with_manifest(
+    url: str,
+    category: str,
+    listing_date: str,
+    company: str,
+    timeout: int = 15,
+    offline_cache: bool = False,
+) -> tuple[Path, str, str, Dict[str, Any]]:
+    """Fetch or reuse verified cached evidence and return (path, sha256, html, manifest_entry)."""
+    target_file, sha256, html = fetch_and_save_evidence(
+        url,
+        category,
+        listing_date,
+        company,
+        timeout=timeout,
+        offline_cache=offline_cache,
+    )
+    stem = f"{listing_date}_{slugify(company)}_{url_cache_hash(url)}"
+    target_dir = ROOT_DIR / "data" / "evidence" / category
+    manifest = latest_manifest(target_dir, stem) or {}
+    entry = _public_manifest_entry(manifest, fallback_url=url, sha256=sha256)
+    return target_file, sha256, html, entry
+
+
+def _retrieve_html_with_manifest(
+    url: str,
+    category: str,
+    listing_date: str,
+    company: str,
+    save_evidence: bool,
+    offline_cache: bool = False,
+) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """Retrieve HTML and optional manifest metadata via evidence cache or direct HTTP."""
+    if save_evidence:
+        _, _, html, manifest_entry = fetch_and_save_evidence_with_manifest(
+            url,
+            category,
+            listing_date,
+            company,
+            offline_cache=offline_cache,
+        )
+        return html, manifest_entry
+    return _fetch_live_html(url, timeout=15), None
 
 
 def _retrieve_html(
@@ -373,12 +578,18 @@ def _retrieve_html(
     listing_date: str,
     company: str,
     save_evidence: bool,
+    offline_cache: bool = False,
 ) -> str:
     """Retrieve HTML via evidence cache when save_evidence=True, or directly via HTTP when False."""
-    if save_evidence:
-        _, _, html = fetch_and_save_evidence(url, category, listing_date, company)
-        return html
-    return _fetch_live_html(url, timeout=15)
+    html, _ = _retrieve_html_with_manifest(
+        url,
+        category,
+        listing_date,
+        company,
+        save_evidence,
+        offline_cache=offline_cache,
+    )
+    return html
 
 
 def ingest_ipo_data(
@@ -390,22 +601,37 @@ def ingest_ipo_data(
     gmp_url: Optional[str] = None,
     proposed_values: Optional[Dict[str, Any]] = None,
     save_evidence: bool = True,
+    offline_cache: bool = False,
 ) -> Dict[str, Any]:
     """Ingest, snapshot (unless save_evidence=False), deterministically parse, and enforce that supplied values match parsed values."""
+    evidence_manifests: Dict[str, Dict[str, Any]] = {}
+
     # 1. Fetch & parse overview
-    overview_html = _retrieve_html(overview_url, "research", listing_date, company, save_evidence)
+    overview_html, overview_manifest = _retrieve_html_with_manifest(
+        overview_url, "research", listing_date, company, save_evidence, offline_cache=offline_cache
+    )
     parsed_overview = parse_chittorgarh_overview(overview_html)
+    if overview_manifest is not None:
+        evidence_manifests["overview"] = overview_manifest
 
     # 2. Fetch & parse subscription
-    sub_html = _retrieve_html(subscription_url, "subscription", listing_date, company, save_evidence)
+    sub_html, sub_manifest = _retrieve_html_with_manifest(
+        subscription_url, "subscription", listing_date, company, save_evidence, offline_cache=offline_cache
+    )
     parsed_sub = parse_chittorgarh_subscription(sub_html)
+    if sub_manifest is not None:
+        evidence_manifests["subscription"] = sub_manifest
 
     # 3. Fetch & parse GMP
     parsed_gmp = None
     gmp_as_of = None
-    if gmp_url:
-        gmp_html = _retrieve_html(gmp_url, "gmp", listing_date, company, save_evidence)
+    if gmp_url and str(gmp_url).strip():
+        gmp_html, gmp_manifest = _retrieve_html_with_manifest(
+            gmp_url, "gmp", listing_date, company, save_evidence, offline_cache=offline_cache
+        )
         parsed_gmp, gmp_as_of = parse_investorgain_gmp(gmp_html, close_date)
+        if gmp_manifest is not None:
+            evidence_manifests["gmp"] = gmp_manifest
 
     combined_parsed: Dict[str, Any] = {
         **parsed_overview,
@@ -430,5 +656,8 @@ def ingest_ipo_data(
                 raise IngestionError(
                     f"Refused mismatch for '{k}': proposed {prop_val} != parsed {parsed_val}"
                 )
+
+    if save_evidence and evidence_manifests:
+        combined_parsed["evidence_manifests"] = evidence_manifests
 
     return combined_parsed

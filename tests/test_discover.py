@@ -188,17 +188,20 @@ def test_is_company_in_master_word_boundaries():
 
 
 def test_confirm_listing_date_prefers_html_over_filename_prefix(tmp_path, monkeypatch):
-    """D-126: confirm_listing_date_from_overview must parse HTML before falling back to filename date prefix."""
-    from opi.discover import confirm_listing_date_from_overview
+    """D-126 / A06: confirm_listing_date_from_overview reads verified URL-hashed manifest HTML over stem date prefix."""
     import datetime as dt
+    import hashlib
+    from opi.actuals import write_immutable, write_manifest_revision
+    from opi.discover import confirm_listing_date_from_overview
+    from opi.ingest import PARSER_VERSION, normalize_url, url_cache_hash
 
     research_dir = tmp_path / "data" / "evidence" / "research"
     research_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr("opi.discover.ROOT_DIR", tmp_path)
 
-    # Snapshot with discovery/snapshot date prefix 2026-11-14, but table specifies listing date 26 Nov 2026
-    snap_file = research_dir / "2026-11-14_crystal-crop-protection.html"
-    snap_file.write_text(
+    overview_url = "https://www.chittorgarh.com/ipo/crystal-crop-protection-ipo/3180/"
+    stem = f"2026-11-14_crystal-crop-protection_{url_cache_hash(overview_url)}"
+    html_bytes = (
         """
         <html>
           <body>
@@ -207,11 +210,28 @@ def test_confirm_listing_date_prefers_html_over_filename_prefix(tmp_path, monkey
             </table>
           </body>
         </html>
-        """,
-        encoding="utf-8",
+        """
+    ).encode("utf-8")
+    snap_file = write_immutable(research_dir, stem, ".html", html_bytes)
+    content_sha256 = hashlib.sha256(html_bytes).hexdigest()
+    write_manifest_revision(
+        research_dir,
+        stem,
+        {
+            "requested_url": overview_url,
+            "normalized_url": normalize_url(overview_url),
+            "final_url": overview_url,
+            "accessed_at": "2026-11-14T10:00:00+00:00",
+            "content_sha256": content_sha256,
+            "parser_version": PARSER_VERSION,
+            "snapshot_file": snap_file.name,
+            "snapshot_sha256": content_sha256,
+            "category": "research",
+            "company": "Crystal Crop Protection",
+            "listing_date": "2026-11-14",
+        },
     )
 
-    overview_url = "https://www.chittorgarh.com/ipo/crystal-crop-protection-ipo/3180/"
     ld = confirm_listing_date_from_overview(overview_url)
     assert ld == dt.date(2026, 11, 26), f"Expected 2026-11-26 from HTML, got {ld}"
 

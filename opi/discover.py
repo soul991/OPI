@@ -18,6 +18,8 @@ import pandas as pd
 import requests
 from bs4 import BeautifulSoup
 
+from opi.ingest import normalize_url, resolve_verified_cached_snapshot, url_cache_hash
+
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_HEADERS = {
     "User-Agent": (
@@ -170,27 +172,53 @@ def derive_subscription_url(overview_url: Optional[str]) -> Optional[str]:
 
 
 def confirm_listing_date_from_overview(overview_url: str, timeout: int = 5) -> Optional[date]:
-    """Try to extract listing date from overview page HTML or local evidence snapshot."""
+    """Try to extract listing date from overview page HTML or verified local evidence snapshot."""
     if not overview_url:
         return None
-    # Check if a snapshot exists in data/evidence/research
+    norm_url = normalize_url(overview_url)
+    if not norm_url:
+        return None
+    uhash = url_cache_hash(overview_url)
+    # Check if a verified manifest + snapshot exists in data/evidence/research
     research_dir = ROOT_DIR / "data" / "evidence" / "research"
-    if research_dir.exists():
-        m_slug = re.search(r"/ipo/([^/]+)/", overview_url.lower())
-        slug = m_slug.group(1).replace("-ipo", "") if m_slug else re.sub(r"[^a-z0-9]+", "-", overview_url.lower()).strip("-")
-        for snap in research_dir.glob("*.html"):
-            if slug in snap.name:
-                try:
-                    txt = snap.read_text(encoding="utf-8")
-                    parsed = parse_listing_date_from_overview_html(txt)
-                    if parsed:
-                        return parsed
-                    # Fallback to filename prefix YYYY-MM-DD if HTML table parsing yielded no date
-                    m_file = re.match(r"^(\d{4}-\d{2}-\d{2})_", snap.name)
-                    if m_file:
-                        return datetime.strptime(m_file.group(1), "%Y-%m-%d").date()
-                except Exception:
-                    pass
+    if research_dir.is_dir():
+        rev_re = re.compile(rf"^(.+_{re.escape(uhash)})\.manifest\.(.+)\.json$")
+        legacy_man_re = re.compile(rf"^(.+_{re.escape(uhash)})\.manifest\.json$")
+        legacy_json_re = re.compile(rf"^(.+_{re.escape(uhash)})\.json$")
+        stems: set[str] = set()
+        for entry in research_dir.iterdir():
+            if not entry.is_file() or entry.suffix != ".json":
+                continue
+            for pat in (rev_re, legacy_man_re, legacy_json_re):
+                m = pat.match(entry.name)
+                if m:
+                    stems.add(m.group(1))
+                    break
+
+        verified_entries: list[tuple[str, str, str, str]] = []
+        for stem in sorted(stems):
+            try:
+                manifest, verified = resolve_verified_cached_snapshot(
+                    research_dir,
+                    stem,
+                    overview_url,
+                    snapshot_pattern=f"*_{uhash}.*.html",
+                )
+            except Exception:
+                continue
+            if manifest is not None and verified is not None:
+                ts_key = str(manifest.get("accessed_at") or manifest.get("written_at") or "")
+                m_name = Path(str(manifest.get("_manifest_path") or "")).name
+                verified_entries.append((ts_key, m_name, stem, verified[2]))
+
+        verified_entries.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+        for _, _, _, txt in verified_entries:
+            try:
+                parsed = parse_listing_date_from_overview_html(txt)
+                if parsed:
+                    return parsed
+            except Exception:
+                pass
     # Live fetch attempt if URL is valid
     if overview_url.startswith("http"):
         try:
