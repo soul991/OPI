@@ -1,0 +1,10 @@
+# Phase 30: Planning and Goals
+
+**Phase Name:** Phase 30 (Audit Remediation 4): `A07`, `A09`, `A11` (+ Python `3.11` version pin)  
+**Branch:** `phase-30-remediation-4` (from `phase-29-remediation-3` @ `e2f347a`)  
+**Scope:**
+1. **Part 1 (`D-164`):** Verify Phase 29 and commit hardening fixes prior to Gate A (`MAX_REDIRECTS=3`, `scripts/watchdog.py` -> `net_guard`, legacy `joblib.load` refusals + verified `scripts/log_prediction.py`, workflow YAML structure/schedule tests, and trimmed exact host allowlists in `opi/net_guard.py`).
+2. **Part 2 (`A07` / `D-161`):** Remove silent fabricated fallback inputs from preview scoring (`opi/stage_preview.py` and `app/main.py` Tab 1), enforce shared model-derived required-field validation returning `INCOMPLETE_INPUTS`, implement opt-in `"Score with defaults anyway"` + `"NON-ACTIONABLE ESTIMATE"` disclosure + `PREVIEW_DEFAULTS`, and add `used_defaults`, `fallback_fields`, `input_source_states` columns additively to `preview_log.csv`.
+3. **Part 3 (`A09` / `D-162`):** Resolve `*tier2b*` and `outcome_corrections.csv` manifest provenance cleanly via `latest_manifest` in `scripts/forward_mae.py` (runnable directly without `PYTHONPATH=.`), flagging legacy incomplete manifests as unverified while preserving exact `n=13` and MAE `5.2962 pp`.
+4. **Part 4 (`A11` / `D-141`, `D-163`):** Pin Python strictly to `3.11` (`.python-version`, `pyproject.toml` `requires-python = ">=3.11,<3.12"`, all 6 workflows), regenerate `requirements.lock` with all transitive dependencies and cross-platform SHA-256 hashes (`linux x86_64` + `macosx arm64`), enforce `--require-hashes -r requirements.lock` across all 5 operational workflows with explicit `canary.yml` exemption + `verify_all.py` `check_hashes()`, build project `.venv311` (gitignored), and run full checks in both `.venv311` and conda base.
+5. **Part 5:** Triage all remaining unresolved defects into `phases/Phase 30/open_defects.md`, update `DEFECTS.md`, write `phases/Phase 30/report.md` (with complete `A01`–`A13` audit closure table), verify clean full runs, and stop for review.
