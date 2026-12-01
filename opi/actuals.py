@@ -13,7 +13,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 
 import pandas as pd
 import requests
@@ -21,6 +21,13 @@ from bs4 import BeautifulSoup
 
 from opi.collect import DEFAULT_HEADERS, extract_clean_text_from_html
 from opi.log import IST, LOG_PATH, ROOT_DIR, get_write_timestamp, update_actual_outcome
+from opi.net_guard import (
+    ALLOWED_COLLECTOR_HOSTS,
+    OFFICIAL_EXCHANGE_HOSTS,
+    SAFE_UI_NET_ERROR,
+    NetworkGuardError,
+    guarded_get,
+)
 
 MAX_RESPONSE_BYTES = 12 * 1024 * 1024
 MAX_REDIRECTS = 4
@@ -53,61 +60,99 @@ def is_official_exchange_url(url: str) -> bool:
         return False
 
 
-def _fetch_exchange_page(url: str, timeout: tuple[int, int] = (6, 20)) -> tuple[str, bytes, str]:
-    """Fetch a bounded HTML/text response, validating every redirect destination."""
-    current = url
-    for redirect_count in range(MAX_REDIRECTS + 1):
-        if not is_official_exchange_url(current):
-            raise ActualsEvidenceError("Source and redirect URLs must use HTTPS on NSE or BSE domains.")
+def _read_exchange_response_bytes(response: Any) -> bytes:
+    """Extract bounded response bytes from a guarded_get response or test double."""
+    raw_content = getattr(response, "content", None)
+    if isinstance(raw_content, (bytes, bytearray)):
+        return bytes(raw_content)
+
+    iter_fn = getattr(response, "iter_content", None)
+    if callable(iter_fn):
+        chunks: list[bytes] = []
+        total = 0
         try:
-            response = requests.get(
-                current,
-                headers=DEFAULT_HEADERS,
-                timeout=timeout,
-                allow_redirects=False,
-                stream=True,
-            )
+            for chunk in iter_fn(chunk_size=64 * 1024):
+                if not chunk:
+                    continue
+                chunk_bytes = chunk.encode("utf-8", errors="replace") if isinstance(chunk, str) else bytes(chunk)
+                total += len(chunk_bytes)
+                if total > MAX_RESPONSE_BYTES:
+                    raise ActualsEvidenceError("Official exchange response exceeded the 12 MiB evidence limit.")
+                chunks.append(chunk_bytes)
         except requests.RequestException as exc:
-            raise ActualsEvidenceError(f"Could not fetch official exchange page: {exc}") from exc
+            raise ActualsEvidenceError(f"Could not read official exchange response: {exc}") from exc
+        return b"".join(chunks)
 
-        with response:
-            if response.is_redirect or response.is_permanent_redirect:
-                if redirect_count >= MAX_REDIRECTS:
-                    raise ActualsEvidenceError("Official exchange page exceeded the redirect limit.")
-                location = response.headers.get("Location")
-                if not location:
-                    raise ActualsEvidenceError("Official exchange returned a redirect without a destination.")
-                current = urljoin(current, location)
-                continue
-            if response.status_code != 200:
-                raise ActualsEvidenceError(f"Official exchange returned HTTP {response.status_code}.")
+    raw_text = getattr(response, "text", None)
+    if isinstance(raw_text, str):
+        return raw_text.encode("utf-8")
+    return b""
 
-            content_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
-            if content_type not in {
-                "text/html", "application/xhtml+xml", "application/json", "text/plain",
-            }:
-                raise ActualsEvidenceError(
-                    f"Unsupported exchange response type '{content_type or 'unknown'}'; expected HTML or text."
-                )
 
-            chunks: list[bytes] = []
-            total = 0
+def _fetch_exchange_page(url: str, timeout: tuple[int, int] = (6, 20)) -> tuple[str, bytes, str]:
+    """Fetch a bounded HTML/text response via net_guard, validating every redirect destination."""
+    try:
+        response = guarded_get(
+            url,
+            headers=DEFAULT_HEADERS,
+            timeout=timeout,
+            max_redirects=MAX_REDIRECTS,
+            max_bytes=MAX_RESPONSE_BYTES,
+            allowed_hosts=OFFICIAL_EXCHANGE_HOSTS,
+            getter=requests.get,
+        )
+    except NetworkGuardError as exc:
+        msg = str(exc)
+        if "redirect limit exceeded" in msg:
+            raise ActualsEvidenceError(
+                f"Official exchange page exceeded the redirect limit ({SAFE_UI_NET_ERROR})."
+            ) from exc
+        if "redirect missing Location" in msg:
+            raise ActualsEvidenceError(
+                f"Official exchange returned a redirect without a destination ({SAFE_UI_NET_ERROR})."
+            ) from exc
+        if "exceeds max_bytes" in msg or "invalid Content-Length" in msg:
+            raise ActualsEvidenceError(
+                f"Official exchange response exceeded the 12 MiB evidence limit ({SAFE_UI_NET_ERROR})."
+            ) from exc
+        raise ActualsEvidenceError(
+            f"Source and redirect URLs must use HTTPS on NSE or BSE domains ({msg})."
+        ) from exc
+    except requests.RequestException as exc:
+        raise ActualsEvidenceError(f"Could not fetch official exchange page: {exc}") from exc
+
+    try:
+        if response.status_code != 200:
+            raise ActualsEvidenceError(f"Official exchange returned HTTP {response.status_code}.")
+
+        resp_headers = getattr(response, "headers", None)
+        raw_ct = (
+            resp_headers.get("Content-Type", "")
+            if resp_headers is not None and hasattr(resp_headers, "get")
+            else ""
+        )
+        content_type = str(raw_ct).split(";", 1)[0].strip().lower()
+        if content_type not in {
+            "text/html", "application/xhtml+xml", "application/json", "text/plain",
+        }:
+            raise ActualsEvidenceError(
+                f"Unsupported exchange response type '{content_type or 'unknown'}'; expected HTML or text."
+            )
+
+        body = _read_exchange_response_bytes(response)
+        if len(body) > MAX_RESPONSE_BYTES:
+            raise ActualsEvidenceError("Official exchange response exceeded the 12 MiB evidence limit.")
+        if not body:
+            raise ActualsEvidenceError("Official exchange returned an empty page.")
+        final_url = response.url if isinstance(getattr(response, "url", None), str) and response.url else url
+        return final_url, body, content_type
+    finally:
+        close_fn = getattr(response, "close", None)
+        if callable(close_fn):
             try:
-                for chunk in response.iter_content(chunk_size=64 * 1024):
-                    if not chunk:
-                        continue
-                    total += len(chunk)
-                    if total > MAX_RESPONSE_BYTES:
-                        raise ActualsEvidenceError("Official exchange response exceeded the 12 MiB evidence limit.")
-                    chunks.append(chunk)
-            except requests.RequestException as exc:
-                raise ActualsEvidenceError(f"Could not read official exchange response: {exc}") from exc
-            body = b"".join(chunks)
-            if not body:
-                raise ActualsEvidenceError("Official exchange returned an empty page.")
-            return current, body, content_type
-
-    raise ActualsEvidenceError("Could not resolve official exchange page.")
+                close_fn()
+            except Exception:
+                pass
 
 
 def _date_variants(value: date) -> tuple[str, ...]:
@@ -1005,7 +1050,13 @@ def resolve_company_symbols_and_urls(company: str, features: Optional[dict[str, 
 
     if result["overview_url"]:
         try:
-            r = requests.get(result["overview_url"], headers=DEFAULT_HEADERS, timeout=12)
+            r = guarded_get(
+                result["overview_url"],
+                headers=DEFAULT_HEADERS,
+                timeout=12,
+                allowed_hosts=ALLOWED_COLLECTOR_HOSTS,
+                getter=requests.get,
+            )
             if r.status_code == 200:
                 text = r.text
                 m_ticker = re.search(r'"tickerSymbol":\s*"([^"]+)"', text)
@@ -1048,6 +1099,9 @@ def resolve_company_symbols_and_urls(company: str, features: Optional[dict[str, 
                     if not q_val.startswith("http"):
                         q_val = "https://www.chittorgarh.com" + q_val
                     result["quote_url"] = q_val
+        except NetworkGuardError as exc:
+            logger.warning("Symbol resolution fetch blocked for %s: %s", company, exc)
+            result["error"] = str(exc)
         except Exception:
             pass
 
@@ -1133,12 +1187,21 @@ def fetch_second_source_open(
         raw_bytes = mock_text.encode("utf-8")
     else:
         try:
-            r = requests.get(overview_url, headers=DEFAULT_HEADERS, timeout=15)
+            r = guarded_get(
+                overview_url,
+                headers=DEFAULT_HEADERS,
+                timeout=15,
+                allowed_hosts=ALLOWED_COLLECTOR_HOSTS,
+                getter=requests.get,
+            )
             if r.status_code != 200:
                 return None, None, f"Chittorgarh overview returned HTTP {r.status_code}", None
             body = r.text
             url_used = overview_url
             raw_bytes = r.content
+        except NetworkGuardError as exc:
+            logger.warning("Second source overview fetch blocked (%s): %s", overview_url, exc)
+            return None, None, f"Second source request blocked: {exc}", None
         except Exception as exc:
             return None, None, f"Second source request failed: {exc}", None
 
@@ -1171,7 +1234,13 @@ def fetch_second_source_open(
 
     if quote_url and quote_url != overview_url:
         try:
-            rq = requests.get(quote_url, headers=DEFAULT_HEADERS, timeout=12)
+            rq = guarded_get(
+                quote_url,
+                headers=DEFAULT_HEADERS,
+                timeout=12,
+                allowed_hosts=ALLOWED_COLLECTOR_HOSTS,
+                getter=requests.get,
+            )
             if rq.status_code == 200:
                 q_text = rq.text
                 q_exch_prices = _extract_exchange_column_table_open(q_text)
@@ -1191,6 +1260,9 @@ def fetch_second_source_open(
                 m_o = re.search(r"<tr><td>Open</td><td>(?:₹|&#8377;)?(?:<!-- -->)?\s*([0-9,.]+)", q_text, re.IGNORECASE)
                 if m_o:
                     return float(m_o.group(1).replace(",", "")), quote_url, None, rq.content
+        except NetworkGuardError as exc:
+            logger.warning("Second source quote fetch blocked (%s): %s", quote_url, exc)
+            return None, None, f"Second source quote request blocked: {exc}", raw_bytes
         except Exception:
             pass
 
@@ -1432,6 +1504,7 @@ def record_actual_from_tier2b(
     url_b = mock_source_b_url
     price_b: Optional[float] = None
     raw_b: Optional[bytes] = None
+    blocked_reason_b: Optional[str] = None
 
     if mock_source_b_text is not None:
         raw_b = mock_source_b_text.encode("utf-8")
@@ -1451,26 +1524,19 @@ def record_actual_from_tier2b(
                 f"https://groww.in/blog/{slug}-ipo-listing-news",
                 f"https://groww.in/ipo/{slug}-ipo",
             ]
-            for cand_url in candidates:
-                try:
-                    r_b = requests.get(cand_url, headers=DEFAULT_HEADERS, timeout=12)
-                    if r_b.status_code == 200:
-                        raw_b = r_b.content
-                        clean_b = re.sub(r"<[^>]+>", " ", r_b.text)
-                        m_b = re.search(
-                            r"(?:listed at|shares listed at|opening price of|open|listed on (?:nse|bse) at)\s*(?:₹|&#8377;|Rs\.?)?\s*([0-9,]+(?:\.[0-9]+)?)",
-                            clean_b,
-                            re.IGNORECASE,
-                        )
-                        if m_b:
-                            price_b = float(m_b.group(1).replace(",", ""))
-                            url_b = cand_url
-                            break
-                except Exception:
-                    pass
-        elif url_b:
+            timeout_b = 12
+        else:
+            candidates = [url_b]
+            timeout_b = 15
+        for cand_url in candidates:
             try:
-                r_b = requests.get(url_b, headers=DEFAULT_HEADERS, timeout=15)
+                r_b = guarded_get(
+                    cand_url,
+                    headers=DEFAULT_HEADERS,
+                    timeout=timeout_b,
+                    allowed_hosts=ALLOWED_COLLECTOR_HOSTS,
+                    getter=requests.get,
+                )
                 if r_b.status_code == 200:
                     raw_b = r_b.content
                     clean_b = re.sub(r"<[^>]+>", " ", r_b.text)
@@ -1481,13 +1547,23 @@ def record_actual_from_tier2b(
                     )
                     if m_b:
                         price_b = float(m_b.group(1).replace(",", ""))
+                        url_b = cand_url
+                        break
+            except NetworkGuardError as exc:
+                logger.warning("Tier 2b Source B fetch blocked (%s): %s", cand_url, exc)
+                blocked_reason_b = str(exc)
             except Exception:
                 pass
 
     if price_b is None or raw_b is None or not url_b:
+        reason_b = (
+            f"Tier 2b independent second source blocked: {blocked_reason_b}"
+            if blocked_reason_b
+            else "Tier 2b independent second source unavailable or unparseable"
+        )
         return {
             "status": "SKIPPED_TIER2B_UNAVAILABLE",
-            "reason": "Tier 2b independent second source unavailable or unparseable",
+            "reason": reason_b,
         }
 
     # Verify both pages name company
@@ -1707,6 +1783,7 @@ def record_actual_from_tier2_arbitrated(
     primary_exchange = "NSE" if (nse_symbol and str(nse_symbol).strip()) else "BSE"
 
     # If additional mock sources are provided, add them
+    blocked_reasons: list[str] = []
     if mock_additional_sources:
         all_sources.extend(mock_additional_sources)
     else:
@@ -1721,7 +1798,13 @@ def record_actual_from_tier2_arbitrated(
         ]
         for g_url in groww_candidates:
             try:
-                rg = requests.get(g_url, headers=DEFAULT_HEADERS, timeout=12)
+                rg = guarded_get(
+                    g_url,
+                    headers=DEFAULT_HEADERS,
+                    timeout=12,
+                    allowed_hosts=ALLOWED_COLLECTOR_HOSTS,
+                    getter=requests.get,
+                )
                 if rg.status_code == 200:
                     g_meta = parse_source_value_metadata(
                         rg.content,
@@ -1734,13 +1817,22 @@ def record_actual_from_tier2_arbitrated(
                         g_meta["raw_bytes"] = rg.content
                         all_sources.append(g_meta)
                         break
+            except NetworkGuardError as exc:
+                logger.warning("Blocked Groww source from %s: %s", g_url, exc)
+                blocked_reasons.append(str(exc))
             except Exception as exc:
                 logger.warning(f"Failed to fetch Groww source from {g_url}: {exc}")
 
         # 2. Chittorgarh quote page if different from overview
         if quote_url and quote_url != overview_url:
             try:
-                rq = requests.get(quote_url, headers=DEFAULT_HEADERS, timeout=12)
+                rq = guarded_get(
+                    quote_url,
+                    headers=DEFAULT_HEADERS,
+                    timeout=12,
+                    allowed_hosts=ALLOWED_COLLECTOR_HOSTS,
+                    getter=requests.get,
+                )
                 if rq.status_code == 200:
                     q_meta = parse_source_value_metadata(
                         rq.content,
@@ -1755,6 +1847,9 @@ def record_actual_from_tier2_arbitrated(
                         q_meta["source_url"] = quote_url
                         q_meta["raw_bytes"] = rq.content
                         all_sources.append(q_meta)
+            except NetworkGuardError as exc:
+                logger.warning("Blocked Chittorgarh quote from %s: %s", quote_url, exc)
+                blocked_reasons.append(str(exc))
             except Exception as exc:
                 logger.warning(f"Failed to fetch Chittorgarh quote from {quote_url}: {exc}")
 
@@ -1780,13 +1875,14 @@ def record_actual_from_tier2_arbitrated(
     ]
 
     if len(primary_labelled) < 2:
+        blocked_suffix = f" ({'; '.join(dict.fromkeys(blocked_reasons))})" if blocked_reasons else ""
         distinct_exchs = set(s.get("exchange") for s in all_sources if s.get("value") is not None)
         if len(distinct_exchs - {"UNKNOWN"}) > 1:
             return {
                 "status": "PENDING_REVIEW",
                 "reason": (
                     f"SKIPPED_POLICY_NO_PRIMARY_EXCHANGE_MAJORITY: "
-                    f"SKIPPED_ARBITRATION_EXCHANGE_MISMATCH: sources quote different exchanges without intra-exchange agreement on primary exchange {primary_exchange}"
+                    f"SKIPPED_ARBITRATION_EXCHANGE_MISMATCH: sources quote different exchanges without intra-exchange agreement on primary exchange {primary_exchange}{blocked_suffix}"
                 ),
                 "all_sources": all_sources,
             }
@@ -1794,7 +1890,7 @@ def record_actual_from_tier2_arbitrated(
             "status": "PENDING_REVIEW",
             "reason": (
                 f"SKIPPED_POLICY_NO_PRIMARY_EXCHANGE_MAJORITY: "
-                f"SKIPPED_ARBITRATION_UNAVAILABLE: fewer than 2 independent labelled sources available on primary exchange {primary_exchange}"
+                f"SKIPPED_ARBITRATION_UNAVAILABLE: fewer than 2 independent labelled sources available on primary exchange {primary_exchange}{blocked_suffix}"
             ),
             "all_sources": all_sources,
         }
@@ -1867,6 +1963,7 @@ def record_actual_from_tier2_arbitrated(
             break
 
     if not best_agreement:
+        blocked_suffix = f" ({'; '.join(dict.fromkeys(blocked_reasons))})" if blocked_reasons else ""
         # Check if exchange mismatch between labelled sources
         exchs = set(s["exchange"] for s in labelled)
         if len(exchs) > 1:
@@ -1874,7 +1971,7 @@ def record_actual_from_tier2_arbitrated(
                 "status": "PENDING_REVIEW",
                 "reason": (
                     f"SKIPPED_POLICY_NO_PRIMARY_EXCHANGE_MAJORITY: "
-                    f"SKIPPED_ARBITRATION_EXCHANGE_MISMATCH: sources quote different exchanges without intra-exchange majority on primary exchange {primary_exchange}"
+                    f"SKIPPED_ARBITRATION_EXCHANGE_MISMATCH: sources quote different exchanges without intra-exchange majority on primary exchange {primary_exchange}{blocked_suffix}"
                 ),
                 "all_sources": all_sources,
             }
@@ -1882,7 +1979,7 @@ def record_actual_from_tier2_arbitrated(
             "status": "PENDING_REVIEW",
             "reason": (
                 f"SKIPPED_POLICY_NO_PRIMARY_EXCHANGE_MAJORITY: "
-                f"SKIPPED_ARBITRATION_NO_MAJORITY: no strict majority among agreeing sources on primary exchange {primary_exchange}"
+                f"SKIPPED_ARBITRATION_NO_MAJORITY: no strict majority among agreeing sources on primary exchange {primary_exchange}{blocked_suffix}"
             ),
             "all_sources": all_sources,
         }
@@ -2049,7 +2146,13 @@ def execute_two_tier_outcome_chain(
     else:
         official_url = f"https://www.nseindia.com/api/quote-equity?symbol={nse_sym}" if nse_sym else f"https://www.bseindia.com/stock-share-price/.../{bse_code}"
         try:
-            r_check = requests.get(official_url, headers=DEFAULT_HEADERS, timeout=8)
+            r_check = guarded_get(
+                official_url,
+                headers=DEFAULT_HEADERS,
+                timeout=8,
+                allowed_hosts=OFFICIAL_EXCHANGE_HOSTS,
+                getter=requests.get,
+            )
             if r_check.status_code == 200:
                 try:
                     data = r_check.json()
@@ -2102,11 +2205,20 @@ def execute_two_tier_outcome_chain(
                     tier1_error = f"Official exchange payload parsing failed: {parse_e}"
             else:
                 tier1_error = f"Official exchange returned HTTP {r_check.status_code} (WAF / Access Control)"
+        except NetworkGuardError as exc:
+            logger.warning("Official exchange Tier 1 fetch blocked (%s): %s", official_url, exc)
+            tier1_error = f"Official exchange connection blocked: {exc}"
         except Exception as exc:
             tier1_error = f"Official exchange connection failed: {exc}"
 
     if not overview_url:
-        return {"status": "PENDING_REVIEW", "reason": "No overview URL available for Tier 2 second-source cross check"}
+        out_missing: dict[str, Any] = {
+            "status": "PENDING_REVIEW",
+            "reason": "No overview URL available for Tier 2 second-source cross check",
+        }
+        if tier1_error:
+            out_missing["tier1_error"] = tier1_error
+        return out_missing
 
     tier2_res = record_actual_from_tier2(
         company=company,
