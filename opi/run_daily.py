@@ -160,9 +160,9 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
                     append_run_log(run_id, "INGEST", company, "SKIPPED_INSUFFICIENT_SOURCES", "Overview or subscription URL missing", run_log_path=target_run_log)
                 continue
 
+            from scripts.score_ipo import MarketDataUnavailable, score_and_log_ipo
             try:
                 # Score candidate
-                from scripts.score_ipo import score_and_log_ipo
                 score_and_log_ipo(
                     company=company,
                     listing_date=listing_date,
@@ -176,6 +176,8 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
                     run_log_path=target_run_log,
                     run_id=run_id,
                 )
+            except MarketDataUnavailable as mdu_err:
+                print(f"  Market data unavailable for {company} (already logged): {mdu_err}")
             except Exception as score_err:
                 print(f"  Scoring failed for {company}: {score_err}")
                 if not dry_run:

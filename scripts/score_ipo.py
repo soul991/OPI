@@ -510,8 +510,9 @@ def main():
             exchange=args.exchange,
             dry_run=args.dry_run,
         )
-    except MarketDataUnavailable as exc:
-        print(f"ERROR: Market data unavailable: {exc}", file=sys.stderr)
+    except (MarketDataUnavailable, ValueError) as exc:
+        label = "Market data unavailable" if isinstance(exc, MarketDataUnavailable) else "Scoring rejected or invalid input"
+        print(f"ERROR: {label}: {exc}", file=sys.stderr)
         sys.exit(1)
 
 

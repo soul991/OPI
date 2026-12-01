@@ -590,13 +590,18 @@ def test_market_data_unavailable_caller_handling(tmp_path, monkeypatch, caplog, 
     monkeypatch.setattr("scripts.watchdog.check_missing_outcomes", lambda **kw: (True, "ok", []))
     monkeypatch.setattr("scripts.watchdog.check_unlogged_closing_ipos", lambda **kw: (True, "ok", []))
 
-    with patch("scripts.score_ipo.score_and_log_ipo", side_effect=mdu_exc):
+    with patch("scripts.score_ipo.ingest_ipo_data", return_value=mock_parsed), \
+         patch("scripts.score_ipo.get_market_data", side_effect=mdu_exc):
         run_daily_forward_test(dry_run=False, log_path=daily_pred_log, run_log_path=daily_run_log)
 
     dr_df = pd.read_csv(daily_run_log)
-    errs = dr_df[(dr_df["action"] == "SCORE") & (dr_df["status"] == "SKIPPED_SCORING_ERROR")]
-    assert len(errs) == 1
-    assert close_date in errs.iloc[0]["details"]
+    score_rows = dr_df[dr_df["action"] == "SCORE"]
+    assert len(score_rows) == 1
+    assert score_rows.iloc[0]["status"] == "SKIPPED_MARKET_DATA_UNAVAILABLE"
+    assert close_date in score_rows.iloc[0]["details"]
+    assert len(score_rows[score_rows["status"] == "SKIPPED_SCORING_ERROR"]) == 0
+    captured_daily = capsys.readouterr()
+    assert "Traceback" not in (captured_daily.out + captured_daily.err)
 
 
 def test_score_and_log_ipo_rejects_future_close_date_including_dry_run(tmp_path, monkeypatch):
@@ -724,3 +729,116 @@ def test_run_preview_stage_rejects_future_as_of_date(tmp_path):
         mock_gmd.assert_not_called()
         mock_discover.assert_not_called()
         mock_send.assert_not_called()
+
+
+def test_run_daily_deduplicates_market_data_unavailable_run_log(tmp_path, monkeypatch, capsys):
+    from opi.discover import get_today_ist
+    from opi.run_daily import run_daily_forward_test
+    from scripts.score_ipo import MarketDataUnavailable
+
+    today_ist = date.fromisoformat(get_today_ist())
+    close_date = (today_ist - timedelta(days=2)).isoformat()
+    listing_date = (today_ist + timedelta(days=5)).isoformat()
+    mdu_exc = MarketDataUnavailable(f"No ^NSEI data for [2026-03-16 .. {close_date}]")
+
+    pred_log = tmp_path / "daily_pred.csv"
+    run_log = tmp_path / "daily_run.csv"
+    cand = {
+        "company": "MDU Dedup Daily Corp",
+        "status": "CLOSED_UNLISTED",
+        "close_date": close_date,
+        "listing_date": listing_date,
+        "overview_url": "https://example.com/overview",
+        "sub_url": "https://example.com/sub",
+        "gmp_url": "https://example.com/gmp",
+    }
+    monkeypatch.setattr("opi.run_daily.discover_ipos", lambda: [cand])
+    monkeypatch.setattr("opi.run_daily.is_company_in_master", lambda c: (False, None))
+    monkeypatch.setattr(score_mod, "is_company_in_master", lambda *a, **kw: (False, None))
+    monkeypatch.setattr("opi.run_daily.render_dashboard_html", lambda: tmp_path / "index.html")
+    monkeypatch.setattr("opi.market.ensure_market_evidence_for_listed_dates", lambda **kw: {"needed_dates": [], "recorded": [], "skipped": []})
+    monkeypatch.setattr("scripts.watchdog.check_missing_outcomes", lambda **kw: (True, "ok", []))
+    monkeypatch.setattr("scripts.watchdog.check_unlogged_closing_ipos", lambda **kw: (True, "ok", []))
+
+    mock_parsed = {"issue_price": 100.0, "lot_size": 50, "sub_total": 3.0}
+    with patch("scripts.score_ipo.ingest_ipo_data", return_value=mock_parsed), \
+         patch("scripts.score_ipo.get_market_data", side_effect=mdu_exc):
+        run_daily_forward_test(dry_run=False, log_path=pred_log, run_log_path=run_log)
+
+    captured = capsys.readouterr()
+    assert "Traceback" not in (captured.out + captured.err)
+    assert run_log.exists()
+    rl_df = pd.read_csv(run_log)
+    score_rows = rl_df[rl_df["action"] == "SCORE"]
+    assert len(score_rows) == 1
+    assert score_rows.iloc[0]["status"] == "SKIPPED_MARKET_DATA_UNAVAILABLE"
+    assert len(score_rows[score_rows["status"] == "SKIPPED_SCORING_ERROR"]) == 0
+
+
+def test_score_ipo_cli_main_exits_1_cleanly_on_value_error(tmp_path, monkeypatch, capsys):
+    import subprocess
+    from opi.discover import get_today_ist
+
+    today_ist = date.fromisoformat(get_today_ist())
+    past_close = (today_ist - timedelta(days=2)).isoformat()
+    future_close = (today_ist + timedelta(days=2)).isoformat()
+    future_listing = (today_ist + timedelta(days=5)).isoformat()
+
+    # 1. Zero eligible master rows -> compute_recent_ipo_avg_gain raises ValueError -> main() exits 1 cleanly
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(columns=["company", "listing_date", "listing_gain_pct"]).to_csv(
+        data_dir / "ipo_master.csv", index=False
+    )
+    monkeypatch.setattr(score_mod, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(ingest_mod, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(score_mod, "is_company_in_master", lambda *a, **kw: (False, None))
+
+    nifty_df = _make_yfinance_frame(past_close, days_back=65, close_start=24000.0, step=15.0)
+    vix_df = _make_yfinance_frame(past_close, days_back=65, close_start=14.0, step=0.02)
+    monkeypatch.setattr(
+        score_mod.yf,
+        "download",
+        lambda ticker, **kw: nifty_df.copy() if ticker == "^NSEI" else vix_df.copy(),
+    )
+    mock_parsed = {"issue_price": 100.0, "lot_size": 50, "sub_total": 3.0}
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "score_ipo.py",
+            "--company", "Zero Eligible Master Corp",
+            "--listing-date", future_listing,
+            "--close-date", past_close,
+            "--overview-url", "https://example.com/overview",
+            "--sub-url", "https://example.com/sub",
+            "--gmp-url", "https://example.com/gmp",
+            "--dry-run",
+        ],
+    )
+    with patch("scripts.score_ipo.ingest_ipo_data", return_value=mock_parsed):
+        with pytest.raises(SystemExit) as sys_exit:
+            score_mod.main()
+    assert sys_exit.value.code == 1
+    captured = capsys.readouterr()
+    assert "Traceback" not in (captured.out + captured.err)
+    assert "No eligible prior IPO listings" in captured.err
+
+    # 2. Subprocess CLI with future close_date -> exits 1 cleanly without traceback
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT_DIR / "scripts" / "score_ipo.py"),
+            "--company", "CLI Future Close Corp",
+            "--listing-date", future_listing,
+            "--close-date", future_close,
+            "--overview-url", "https://example.com/overview",
+            "--sub-url", "https://example.com/sub",
+            "--dry-run",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 1
+    assert "Traceback" not in (proc.stdout + proc.stderr)
+    assert "REJECTED_FUTURE_CLOSE_DATE" in proc.stderr
