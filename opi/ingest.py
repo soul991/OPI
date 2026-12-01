@@ -46,25 +46,26 @@ def save_raw_market_data(
     source: str = "yfinance",
     output_dir: Optional[Path] = None,
 ) -> tuple[Path, Path, str]:
-    """Save raw market response bytes and metadata manifest with SHA-256 hash."""
+    """Save raw market response bytes and metadata manifest immutably with SHA-256 hash."""
     target_dir = Path(output_dir) if output_dir else (ROOT_DIR / "data" / "evidence" / "market")
     target_dir.mkdir(parents=True, exist_ok=True)
 
+    stem = f"{date_str}_market_macro"
     sha256 = hashlib.sha256(raw_bytes).hexdigest()
-    raw_path = target_dir / f"{date_str}_market_macro.raw"
-    raw_path.write_bytes(raw_bytes)
+    raw_path = write_immutable(target_dir, stem, ".raw", raw_bytes)
 
     meta = {
         "date": date_str,
         "source": source,
         "source_type": "unofficial" if source == "yfinance" else "official",
         "confidence": "medium" if source == "yfinance" else "high",
-        "accessed_at": datetime.now().isoformat(),
+        "accessed_at": datetime.now(timezone.utc).isoformat(),
         "sha256": sha256,
         "raw_file": raw_path.name,
+        "snapshot_file": raw_path.name,
+        "snapshot_sha256": sha256,
     }
-    meta_path = target_dir / f"{date_str}_market_macro.meta.json"
-    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    meta_path = write_manifest_revision(target_dir, stem, meta)
     return raw_path, meta_path, sha256
 
 

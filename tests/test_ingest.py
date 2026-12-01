@@ -309,3 +309,37 @@ def test_ingest_ipo_data_no_save_evidence(tmp_path, monkeypatch):
             subscription_url="https://example.com/subscription",
             save_evidence=False,
         )
+
+
+def test_save_raw_market_data_immutable_does_not_overwrite(tmp_path):
+    """Part 1 Step 5: Repeated market macro saves must preserve earlier raw bytes and manifests."""
+    from opi.actuals import latest_manifest
+    from opi.ingest import save_raw_market_data
+
+    payload1 = b'{"nifty_30d_return": -1.5, "india_vix": 14.0}'
+    payload2 = b'{"nifty_30d_return": -2.0, "india_vix": 15.0}'
+
+    raw1, man1, sha1 = save_raw_market_data(payload1, "2026-12-01", source="yfinance", output_dir=tmp_path)
+    man1_bytes = man1.read_bytes()
+
+    # Identical bytes: raw file content preserved; manifest revisioned without touching man1
+    raw_dup, man_dup, sha_dup = save_raw_market_data(payload1, "2026-12-01", source="yfinance", output_dir=tmp_path)
+    assert raw_dup == raw1
+    assert sha_dup == sha1
+    assert man1.read_bytes() == man1_bytes
+    assert man_dup != man1
+
+    # Different bytes: new immutable raw file + superseding manifest; original files untouched
+    raw2, man2, sha2 = save_raw_market_data(payload2, "2026-12-01", source="yfinance", output_dir=tmp_path)
+    assert raw2 != raw1
+    assert sha2 != sha1
+    assert raw1.read_bytes() == payload1
+    assert raw2.read_bytes() == payload2
+    assert man1.read_bytes() == man1_bytes
+    assert json.loads(man2.read_text(encoding="utf-8"))["supersedes"] == man_dup.name
+
+    latest = latest_manifest(tmp_path, "2026-12-01_market_macro")
+    assert latest is not None
+    assert latest["snapshot_sha256"] == sha2
+    assert latest["snapshot_file"] == raw2.name
+
