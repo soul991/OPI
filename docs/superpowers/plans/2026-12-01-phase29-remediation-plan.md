@@ -15,7 +15,7 @@
 - Interpreter: always `/opt/anaconda3/bin/python` (never `/opt/homebrew/bin/pytest`).
 - Git order (`scripts/verify_all.py`): Part 1 fixes precede exact `"phase29-gate-a"` and `"phase29-preregistration"` commits; all `"(phase29)"` commits come strictly after both.
 - Protected files: never edit `data/`, legacy files in `data/evidence/`, or `phases/Phase 13/preregistration_final_eval.md`. Never merge to `main`, run `opi.retrain --execute` on production data, or promote models.
-- Hygiene: zero `file:///` or local `/Users/` paths anywhere in tracked repo files.
+- Hygiene: zero absolute file-URI or local user-home paths anywhere in tracked repo files.
 - Scope carve-out (`A05`): `yfinance` calls in `scripts/score_ipo.py` and `opi/market.py` are out of scope for `opi/net_guard.py` and must remain untouched.
 
 ## Review Focus

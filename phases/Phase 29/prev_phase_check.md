@@ -18,7 +18,7 @@
 ## 3. Verification of `D-139`, `D-148..D-155`, and `phases/Phase 28/` (Step 3)
 
 - Audited via `git show --stat` and `pytest --collect-only -q` for `D-139` (`6b972c0`, `705725c`, `58d8645`), `D-148` (`6a46e8e`), `D-149` (`786b295`, `c4e6b2c`), `D-150`, `D-151` (`1235a59`), `D-152`, `D-153` (`705725c`), `D-154` (`58d8645`), and `D-155` (`5908d5c`, `e322d73`): all cited files exist on disk and all 5 referenced `DEFECTS.md` regression tests collect cleanly.
-- Verified `phases/Phase 28/` contains only the 7 expected `.md` files (no stray directories) and all 85 referenced paths resolve cleanly on disk with zero `file:///` or local absolute path leaks.
+- Verified `phases/Phase 28/` contains only the 7 expected `.md` files (no stray directories) and all 85 referenced paths resolve cleanly on disk with zero absolute file-URI or local home-directory path leaks.
 - **Minor citation fault fixed (`2035be7`):** `phases/Phase 28/1_planning_and_goals.md:8` referenced superseded `a2d288b` instead of ancestral `f47c545`; updated to `f47c545`.
 
 ## 4. A01 Call-Site Audit & Future-Date Guard (Step 4)
