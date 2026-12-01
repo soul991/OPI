@@ -110,6 +110,9 @@ def test_crystal_crop_protection_lifecycle_simulation(lifecycle_env):
             "price_band": "680 - 715",
             "lot_size": 20,
             "issue_size_cr": 1200.0,
+            "fresh_issue_pct": 50.0,
+            "ofs_pct": 50.0,
+            "exchange": "BOTH",
             "sub_qib": 3.5,
             "sub_nii": 2.1,
             "sub_retail": 4.2,
@@ -121,14 +124,14 @@ def test_crystal_crop_protection_lifecycle_simulation(lifecycle_env):
     ]
 
     mock_score = {
-        "pred_gain": 22.4,
+        "predicted_gain_pct": 22.4,
         "prob_gt10": 0.88,
-        "pi_lower": 10.5,
-        "pi_upper": 34.2,
+        "conformal_interval_80": [10.5, 34.2],
         "model_version": "v4.0.0-champion",
     }
 
     with patch("opi.stage_preview.send_telegram", return_value=True) as mock_send, \
+         patch("scripts.score_ipo.get_market_data", return_value=(2.0, 14.0, 10.0)), \
          patch("opi.stage_preview.score_ipo", return_value=mock_score):
         # Run 1: Preview run on close date sends exactly 1 alert
         sent = run_preview_stage(
@@ -283,6 +286,9 @@ def test_mahanadi_coalfields_lifecycle_simulation(lifecycle_env):
             "price_band": "320 - 340",
             "lot_size": 40,
             "issue_size_cr": 3500.0,
+            "fresh_issue_pct": 100.0,
+            "ofs_pct": 0.0,
+            "exchange": "BOTH",
             "sub_qib": 12.0,
             "sub_nii": 8.5,
             "sub_retail": 15.2,
@@ -294,14 +300,14 @@ def test_mahanadi_coalfields_lifecycle_simulation(lifecycle_env):
     ]
 
     mock_score = {
-        "pred_gain": 42.0,
+        "predicted_gain_pct": 42.0,
         "prob_gt10": 0.96,
-        "pi_lower": 28.0,
-        "pi_upper": 55.0,
+        "conformal_interval_80": [28.0, 55.0],
         "model_version": "v4.0.0-champion",
     }
 
     with patch("opi.stage_preview.send_telegram", return_value=True) as mock_send, \
+         patch("scripts.score_ipo.get_market_data", return_value=(2.0, 14.0, 10.0)), \
          patch("opi.stage_preview.score_ipo", return_value=mock_score):
         sent = run_preview_stage(
             candidates=preview_cand,

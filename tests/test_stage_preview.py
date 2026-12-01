@@ -2,6 +2,7 @@
 Unit tests for opi.stage_preview (WS-D: Stage 'preview').
 """
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -11,8 +12,12 @@ import pytest
 
 from opi.alert_state import already_sent, ensure_alerts_file
 from opi.stage_preview import (
+    PREVIEW_COLUMNS,
+    PREVIEW_DEFAULTS,
     compute_suggestion,
+    ensure_preview_log_file,
     format_preview_message,
+    prepare_preview_scoring_inputs,
     run_preview_stage,
 )
 
@@ -105,6 +110,10 @@ def test_preview_stage_logs_to_preview_log_only(mock_send, tmp_path):
             "type": "Mainboard",
             "issue_price": "250",
             "lot_size": "60",
+            "issue_size_cr": 650.0,
+            "fresh_issue_pct": 100.0,
+            "ofs_pct": 0.0,
+            "exchange": "BOTH",
             "sub_qib": 5.5,
             "sub_nii": 3.2,
             "sub_retail": 8.1,
@@ -126,14 +135,26 @@ def test_preview_stage_logs_to_preview_log_only(mock_send, tmp_path):
     assert len(sent) == 1
     assert sent[0]["company"] == "Gamma Technologies Limited"
     assert sent[0]["suggestion"] == "APPLY"
+    assert sent[0]["status"] == "SENT"
+    assert sent[0]["used_defaults"] is False
     assert mock_send.call_count == 1
+    msg_sent = mock_send.call_args[0][0]
+    assert "NON-ACTIONABLE ESTIMATE" not in msg_sent
+    assert "INCOMPLETE_INPUTS" not in msg_sent
 
     # Verify preview_log.csv received the row
     assert preview_csv.exists()
-    p_df = pd.read_csv(preview_csv)
+    p_df = pd.read_csv(preview_csv, dtype=str, keep_default_na=False)
     assert len(p_df) == 1
     assert p_df.iloc[0]["company"] == "Gamma Technologies Limited"
     assert p_df.iloc[0]["suggestion"] == "APPLY"
+    assert p_df.iloc[0]["used_defaults"] == "False"
+    assert json.loads(p_df.iloc[0]["fallback_fields"]) == {}
+    src_states = json.loads(p_df.iloc[0]["input_source_states"])
+    assert src_states["issue_price"] == "live"
+    assert src_states["nifty_30d_return"] == "live"
+    assert "default" not in src_states.values()
+    assert "missing" not in src_states.values()
 
     # Verify real prediction_log.csv was NOT touched
     pred_path = Path("predictions/prediction_log.csv")
@@ -178,6 +199,13 @@ def test_preview_stage_dry_run_does_not_write_state(tmp_path):
             "type": "Mainboard",
             "issue_price": "250",
             "lot_size": "60",
+            "issue_size_cr": 400.0,
+            "fresh_issue_pct": 100.0,
+            "ofs_pct": 0.0,
+            "exchange": "NSE",
+            "sub_qib": 2.0,
+            "sub_nii": 3.0,
+            "sub_retail": 8.0,
             "sub_total": 5.0,
             "gmp_pct": 18.0,
         }
@@ -216,7 +244,9 @@ def test_preview_stage_tbd_gmp_and_missing_inputs_regime_c(tmp_path):
         }
     ]
 
-    with patch("opi.stage_preview.send_telegram", return_value=True) as mock_send:
+    with patch("scripts.score_ipo.get_market_data", return_value=(2.0, 14.0, 10.0)), \
+         patch("opi.stage_preview.score_ipo") as mock_score, \
+         patch("opi.stage_preview.send_telegram", return_value=True) as mock_send:
         sent = run_preview_stage(
             candidates=candidates,
             alerts_csv=alerts_csv,
@@ -227,12 +257,22 @@ def test_preview_stage_tbd_gmp_and_missing_inputs_regime_c(tmp_path):
         assert len(sent) == 1
         assert sent[0]["company"] == "Missing Inputs Limited"
         assert sent[0]["suggestion"] == "NO SUGGESTION"
+        assert sent[0]["status"] == "INCOMPLETE_INPUTS"
+        mock_score.assert_not_called()
+
+        msg = mock_send.call_args[0][0]
+        assert "INCOMPLETE_INPUTS" in msg
+        assert "issue_price" in msg
+        assert "lot_size" in msg
+        assert "sub_total" in msg
 
         # Check preview log recorded NO SUGGESTION and no dummy values
         assert preview_csv.exists()
-        df = pd.read_csv(preview_csv)
+        df = pd.read_csv(preview_csv, dtype=str, keep_default_na=False)
         assert len(df) == 1
         assert df.iloc[0]["suggestion"] == "NO SUGGESTION"
+        assert df.iloc[0]["pred_gain_pct"] == ""
+        assert df.iloc[0]["used_defaults"] == "False"
         # issue_price was TBD, not replaced with 100
         assert str(df.iloc[0]["issue_price"]) == "TBD"
 
@@ -396,6 +436,10 @@ def test_preview_stage_calls_ingest_with_correct_kwargs_and_preserves_zero_fresh
 
     assert len(sent) == 1
     assert sent[0]["suggestion"] == "SKIP"
+    assert sent[0]["used_defaults"] is False
+    assert sent[0]["input_source_states"]["issue_price"] == "snapshot"
+    assert sent[0]["input_source_states"]["fresh_issue_pct"] == "snapshot"
+    assert sent[0]["input_source_states"]["nifty_30d_return"] == "live"
 
     mock_ingest.assert_called_once_with(
         company="Foodlink F&B Holdings (India)",
@@ -481,6 +525,10 @@ def test_preview_stage_derives_sub_url_and_preserves_zero_subs_and_ofs(tmp_path)
 
     assert len(sent) == 1
     assert sent[0]["suggestion"] == "SKIP"
+    assert sent[0]["used_defaults"] is False
+    assert sent[0]["input_source_states"]["issue_price"] == "snapshot"
+    assert sent[0]["input_source_states"]["fresh_issue_pct"] == "snapshot"
+    assert sent[0]["input_source_states"]["nifty_30d_return"] == "live"
 
     mock_ingest.assert_called_once_with(
         company="Pure Fresh Zero Sub Corp",
@@ -595,7 +643,7 @@ def test_preview_stage_end_to_end_no_evidence_files_created(tmp_path, monkeypatc
     assert "₹TBD" not in msg
 
 
-def test_preview_stage_fresh_pct_alias_and_missing_scoring_defaults(tmp_path):
+def test_preview_stage_fresh_pct_alias_refuses_silent_defaults_and_allows_explicit_opt_in(tmp_path):
     alerts_csv = tmp_path / "alerts.csv"
     preview_csv = tmp_path / "preview_log.csv"
     ensure_alerts_file(alerts_csv)
@@ -619,6 +667,33 @@ def test_preview_stage_fresh_pct_alias_and_missing_scoring_defaults(tmp_path):
         }
     ]
 
+    # 1. Default allow_defaults=False: refuses silent defaults -> INCOMPLETE_INPUTS, score_ipo not called
+    with patch("scripts.score_ipo.get_market_data", return_value=(2.0, 14.0, 10.0)), \
+         patch("opi.stage_preview.score_ipo") as mock_score, \
+         patch("opi.stage_preview.send_telegram", return_value=True) as mock_send:
+        sent_strict = run_preview_stage(
+            candidates=candidates,
+            alerts_csv=alerts_csv,
+            preview_csv=preview_csv,
+            as_of_date="2026-11-30",
+            dry_run=True,
+        )
+
+    assert len(sent_strict) == 1
+    mock_score.assert_not_called()
+    assert sent_strict[0]["status"] == "INCOMPLETE_INPUTS"
+    assert sent_strict[0]["suggestion"] == "MARGINAL: small expected gain, your call"
+    assert set(sent_strict[0]["missing_fields"]) == {
+        "issue_size_cr", "ofs_pct", "sub_qib", "sub_nii", "sub_retail", "exchange"
+    }
+    strict_msg = mock_send.call_args[0][0]
+    assert "INCOMPLETE_INPUTS" in strict_msg
+    assert "NON-ACTIONABLE ESTIMATE" not in strict_msg
+    for mf in ("issue_size_cr", "ofs_pct", "sub_qib", "sub_nii", "sub_retail", "exchange"):
+        assert mf in strict_msg
+    assert "fresh_issue_pct" not in sent_strict[0]["missing_fields"]
+
+    # 2. Explicit allow_defaults=True: substitutes PREVIEW_DEFAULTS, preserves fresh_pct=0.0, labels NON-ACTIONABLE ESTIMATE
     mock_score_res = {
         "predicted_gain_pct": 7.0,
         "prob_gt10": 0.45,
@@ -627,15 +702,19 @@ def test_preview_stage_fresh_pct_alias_and_missing_scoring_defaults(tmp_path):
 
     with patch("scripts.score_ipo.get_market_data", return_value=(2.0, 14.0, 10.0)), \
          patch("opi.stage_preview.score_ipo", return_value=mock_score_res) as mock_score, \
-         patch("opi.stage_preview.send_telegram", return_value=True):
+         patch("opi.stage_preview.send_telegram", return_value=True) as mock_send:
         sent = run_preview_stage(
             candidates=candidates,
             alerts_csv=alerts_csv,
             preview_csv=preview_csv,
             as_of_date="2026-11-30",
+            allow_defaults=True,
         )
 
     assert len(sent) == 1
+    assert sent[0]["status"] == "SENT"
+    assert sent[0]["used_defaults"] is True
+    assert sent[0]["label"] == "NON-ACTIONABLE ESTIMATE"
     scored_features = mock_score.call_args[0][0]
     assert scored_features["fresh_issue_pct"] == 0.0
     assert scored_features["ofs_pct"] == 50.0
@@ -644,3 +723,268 @@ def test_preview_stage_fresh_pct_alias_and_missing_scoring_defaults(tmp_path):
     assert scored_features["sub_qib"] == 0.0
     assert scored_features["sub_nii"] == 0.0
     assert scored_features["sub_retail"] == 0.0
+
+    opt_msg = mock_send.call_args[0][0]
+    assert opt_msg.splitlines()[0].startswith("⚠️ NON-ACTIONABLE ESTIMATE") or "NON-ACTIONABLE ESTIMATE" in opt_msg.splitlines()[0]
+    assert "issue_size_cr" in opt_msg and "500.0" in opt_msg and "default" in opt_msg
+    assert "live" in opt_msg
+
+
+def test_prepare_preview_scoring_inputs_contract_and_non_defaultable_fields():
+    assert set(PREVIEW_DEFAULTS.keys()) == {
+        "nifty_30d_return",
+        "india_vix",
+        "recent_ipo_avg_gain",
+        "issue_size_cr",
+        "fresh_issue_pct",
+        "ofs_pct",
+        "sub_qib",
+        "sub_nii",
+        "sub_retail",
+        "exchange",
+    }
+
+    complete = {
+        "issue_price": 100.0,
+        "lot_size": 50,
+        "issue_size_cr": 300.0,
+        "fresh_issue_pct": 0.0,
+        "ofs_pct": 100.0,
+        "sub_qib": 0.0,
+        "sub_nii": 0.0,
+        "sub_retail": 0.0,
+        "sub_total": 0.0,
+        "nifty_30d_return": -3.03,
+        "india_vix": 14.0,
+        "recent_ipo_avg_gain": 0.0,
+        "exchange": "NSE",
+    }
+    res_ok = prepare_preview_scoring_inputs(
+        complete,
+        source_states={"issue_price": "snapshot", "nifty_30d_return": "live"},
+        allow_defaults=False,
+    )
+    assert res_ok["status"] == "OK"
+    assert res_ok["can_score"] is True
+    assert res_ok["missing_fields"] == []
+    assert res_ok["missing_reasons"] == {}
+    assert res_ok["used_defaults"] is False
+    assert res_ok["fallback_fields"] == {}
+    assert res_ok["label"] == ""
+    assert res_ok["features"]["fresh_issue_pct"] == 0.0
+    assert res_ok["features"]["sub_total"] == 0.0
+    assert res_ok["features"]["gmp_pct"] is None
+    assert res_ok["features"]["sector"] is None
+    assert res_ok["input_source_states"]["issue_price"] == "snapshot"
+    assert res_ok["input_source_states"]["nifty_30d_return"] == "live"
+
+    # Single missing required field -> INCOMPLETE_INPUTS
+    one_missing = {**complete, "ofs_pct": "N/A"}
+    res_one = prepare_preview_scoring_inputs(one_missing, allow_defaults=False)
+    assert res_one["status"] == "INCOMPLETE_INPUTS"
+    assert res_one["can_score"] is False
+    assert res_one["features"] is None
+    assert res_one["missing_fields"] == ["ofs_pct"]
+    assert "ofs_pct" in res_one["missing_reasons"]
+    assert res_one["input_source_states"]["ofs_pct"] == "missing"
+
+    # Non-defaultable fields (issue_price, lot_size, sub_total) refuse even with allow_defaults=True
+    for non_def_field in ("issue_price", "lot_size", "sub_total"):
+        bad = {**complete, non_def_field: float("nan")}
+        res_bad = prepare_preview_scoring_inputs(bad, allow_defaults=True)
+        assert res_bad["status"] == "INCOMPLETE_INPUTS"
+        assert res_bad["can_score"] is False
+        assert res_bad["features"] is None
+        assert non_def_field in res_bad["missing_fields"]
+        assert res_bad["used_defaults"] is False
+        assert res_bad["label"] == ""
+
+
+def test_preview_stage_zero_eligible_recent_ipo_value_error_returns_incomplete_inputs(tmp_path):
+    alerts_csv = tmp_path / "alerts.csv"
+    preview_csv = tmp_path / "preview_log.csv"
+    ensure_alerts_file(alerts_csv)
+
+    candidates = [
+        {
+            "company": "Zero Recent Listings Corp",
+            "open_date": "2026-11-28",
+            "close_date": "2026-11-30",
+            "listing_date": "2026-12-03",
+            "status": "BIDDING_OPEN",
+            "type": "Mainboard",
+            "issue_price": 220.0,
+            "lot_size": 65,
+            "issue_size_cr": 550.0,
+            "fresh_issue_pct": 80.0,
+            "ofs_pct": 20.0,
+            "exchange": "BOTH",
+            "sub_qib": 4.0,
+            "sub_nii": 2.0,
+            "sub_retail": 6.0,
+            "sub_total": 4.5,
+            "gmp_pct": None,
+        }
+    ]
+
+    val_err = ValueError("No eligible prior IPO listings with listing_date < as_of_date='2026-11-30'")
+    with patch("scripts.score_ipo.get_market_data", side_effect=val_err), \
+         patch("opi.stage_preview.score_ipo") as mock_score, \
+         patch("opi.stage_preview.send_telegram", return_value=True) as mock_send:
+        sent = run_preview_stage(
+            candidates=candidates,
+            alerts_csv=alerts_csv,
+            preview_csv=preview_csv,
+            as_of_date="2026-11-30",
+        )
+
+    assert len(sent) == 1
+    mock_score.assert_not_called()
+    assert sent[0]["status"] == "INCOMPLETE_INPUTS"
+    assert sent[0]["suggestion"] == "NO SUGGESTION"
+    assert sent[0]["missing_fields"] == ["nifty_30d_return", "india_vix", "recent_ipo_avg_gain"]
+    for mf in sent[0]["missing_fields"]:
+        assert "No eligible prior IPO listings" in sent[0]["missing_reasons"][mf]
+
+    msg = mock_send.call_args[0][0]
+    assert "INCOMPLETE_INPUTS" in msg
+    assert "Model PREVIEW Estimate: Not available" in msg
+
+
+def test_preview_stage_real_get_market_data_zero_eligible_master_rows_returns_incomplete_inputs(tmp_path, monkeypatch):
+    import scripts.score_ipo as score_mod
+
+    alerts_csv = tmp_path / "alerts.csv"
+    preview_csv = tmp_path / "preview_log.csv"
+    ensure_alerts_file(alerts_csv)
+
+    # Set up empty ipo_master.csv so real compute_recent_ipo_avg_gain raises 0-eligible-row ValueError
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(columns=["company", "listing_date", "listing_gain_pct"]).to_csv(
+        data_dir / "ipo_master.csv", index=False
+    )
+    monkeypatch.setattr(score_mod, "ROOT_DIR", tmp_path)
+
+    nifty_idx = pd.to_datetime(["2026-10-25", "2026-11-30"])
+    vix_idx = pd.to_datetime(["2026-11-30"])
+    nifty_df = pd.DataFrame({"Close": [24000.0, 24480.0]}, index=nifty_idx)
+    vix_df = pd.DataFrame({"Close": [14.2]}, index=vix_idx)
+    monkeypatch.setattr(
+        score_mod.yf,
+        "download",
+        lambda ticker, **kw: nifty_df.copy() if ticker == "^NSEI" else vix_df.copy(),
+    )
+
+    candidates = [
+        {
+            "company": "Real Zero Master Corp",
+            "open_date": "2026-11-28",
+            "close_date": "2026-11-30",
+            "listing_date": "2026-12-03",
+            "status": "BIDDING_OPEN",
+            "type": "Mainboard",
+            "issue_price": 220.0,
+            "lot_size": 65,
+            "issue_size_cr": 550.0,
+            "fresh_issue_pct": 80.0,
+            "ofs_pct": 20.0,
+            "exchange": "BOTH",
+            "sub_qib": 4.0,
+            "sub_nii": 2.0,
+            "sub_retail": 6.0,
+            "sub_total": 4.5,
+            "gmp_pct": None,
+        }
+    ]
+
+    with patch("opi.stage_preview.score_ipo") as mock_score, \
+         patch("opi.stage_preview.send_telegram", return_value=True) as mock_send:
+        sent = run_preview_stage(
+            candidates=candidates,
+            alerts_csv=alerts_csv,
+            preview_csv=preview_csv,
+            as_of_date="2026-11-30",
+        )
+
+    assert len(sent) == 1
+    mock_score.assert_not_called()
+    assert sent[0]["status"] == "INCOMPLETE_INPUTS"
+    assert sent[0]["missing_fields"] == ["nifty_30d_return", "india_vix", "recent_ipo_avg_gain"]
+    assert "No eligible prior IPO listings" in sent[0]["missing_reasons"]["recent_ipo_avg_gain"]
+    assert "ValueError" in sent[0]["missing_reasons"]["recent_ipo_avg_gain"]
+    assert "INCOMPLETE_INPUTS" in mock_send.call_args[0][0]
+
+
+def test_preview_log_additive_migration_preserves_legacy_rows_and_writes_new_columns(tmp_path):
+    legacy_header = (
+        "scored_at_ist,company,open_date,close_date,listing_date,issue_price,lot_size,"
+        "sub_qib,sub_nii,sub_retail,sub_total,gmp_pct,gmp_source,gmp_as_of,pred_gain_pct,"
+        "pred_prob_gt10,pi_lower,pi_upper,suggestion,suggestion_basis,features_snapshot_json,run_id\n"
+    )
+    legacy_row = (
+        "2026-11-30 11:46:52 IST,Foodlink F&B Holdings (India),2026-11-26,2026-11-30,"
+        "2026-12-03,TBD,TBD,,,,,,Market,2026-11-30 11:46 IST,,,,,NO SUGGESTION,"
+        "Insufficient data to compute recommendation,{},46364998994\n"
+    )
+    preview_csv = tmp_path / "preview_log.csv"
+    preview_csv.write_text(legacy_header + legacy_row, encoding="utf-8")
+
+    alerts_csv = tmp_path / "alerts.csv"
+    ensure_alerts_file(alerts_csv)
+
+    candidates = [
+        {
+            "company": "Default OptIn Corp",
+            "open_date": "2026-11-28",
+            "close_date": "2026-11-30",
+            "listing_date": "2026-12-03",
+            "status": "BIDDING_OPEN",
+            "type": "Mainboard",
+            "issue_price": 150.0,
+            "lot_size": 100,
+            "sub_total": 3.0,
+            "gmp_pct": None,
+        }
+    ]
+    mock_score_res = {
+        "predicted_gain_pct": 16.0,
+        "prob_gt10": 0.72,
+        "conformal_interval_80": [-7.0, 39.0],
+    }
+
+    with patch("scripts.score_ipo.get_market_data", return_value=(1.2, 13.8, 11.4)), \
+         patch("opi.stage_preview.score_ipo", return_value=mock_score_res), \
+         patch("opi.stage_preview.send_telegram", return_value=True):
+        run_preview_stage(
+            candidates=candidates,
+            alerts_csv=alerts_csv,
+            preview_csv=preview_csv,
+            as_of_date="2026-11-30",
+            allow_defaults=True,
+        )
+
+    df = pd.read_csv(preview_csv, dtype=str, keep_default_na=False)
+    assert list(df.columns) == PREVIEW_COLUMNS
+    assert len(df) == 2
+
+    # Legacy row preserved untouched with empty strings for new additive columns
+    old = df.iloc[0]
+    assert old["company"] == "Foodlink F&B Holdings (India)"
+    assert old["run_id"] == "46364998994"
+    assert old["used_defaults"] == ""
+    assert old["fallback_fields"] == ""
+    assert old["input_source_states"] == ""
+
+    # New row records used_defaults, fallback_fields, input_source_states
+    new = df.iloc[1]
+    assert new["company"] == "Default OptIn Corp"
+    assert new["used_defaults"] == "True"
+    fallbacks = json.loads(new["fallback_fields"])
+    assert fallbacks["issue_size_cr"] == 500.0
+    assert fallbacks["exchange"] == "BOTH"
+    states = json.loads(new["input_source_states"])
+    assert states["issue_price"] == "live"
+    assert states["nifty_30d_return"] == "live"
+    assert states["issue_size_cr"] == "default"
+    assert states["exchange"] == "default"

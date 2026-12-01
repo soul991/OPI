@@ -227,6 +227,13 @@ def test_callers_forward_close_date_as_as_of_date_to_get_market_data(tmp_path, m
             "type": "Mainboard",
             "issue_price": "250",
             "lot_size": "60",
+            "issue_size_cr": 450.0,
+            "fresh_issue_pct": 100.0,
+            "ofs_pct": 0.0,
+            "exchange": "BOTH",
+            "sub_qib": 4.0,
+            "sub_nii": 3.0,
+            "sub_retail": 6.0,
             "sub_total": 5.0,
             "gmp_pct": 18.0,
         }
@@ -241,6 +248,7 @@ def test_callers_forward_close_date_as_as_of_date_to_get_market_data(tmp_path, m
             as_of_date="2026-11-30",
         )
     assert len(sent) == 1
+    assert sent[0]["status"] == "SENT"
     mock_preview_gmd.assert_called_once_with(as_of_date="2026-11-30")
 
     # 2. score_and_log_ipo forwards as_of_date=close_date
@@ -533,7 +541,7 @@ def test_market_data_unavailable_caller_handling(tmp_path, monkeypatch, caplog, 
     captured = capsys.readouterr()
     assert "Market data unavailable" in (captured.out + captured.err)
 
-    # 3. opi.stage_preview catches MarketDataUnavailable explicitly, logs warning, keeps defaults
+    # 3. opi.stage_preview catches MarketDataUnavailable explicitly, logs warning, returns INCOMPLETE_INPUTS without calling score_ipo
     alerts_csv = tmp_path / "alerts.csv"
     preview_csv = tmp_path / "preview_log.csv"
     ensure_alerts_file(alerts_csv)
@@ -547,6 +555,13 @@ def test_market_data_unavailable_caller_handling(tmp_path, monkeypatch, caplog, 
             "type": "Mainboard",
             "issue_price": "250",
             "lot_size": "60",
+            "issue_size_cr": 450.0,
+            "fresh_issue_pct": 100.0,
+            "ofs_pct": 0.0,
+            "exchange": "BOTH",
+            "sub_qib": 4.0,
+            "sub_nii": 3.0,
+            "sub_retail": 6.0,
             "sub_total": 5.0,
             "gmp_pct": 18.0,
         }
@@ -554,8 +569,8 @@ def test_market_data_unavailable_caller_handling(tmp_path, monkeypatch, caplog, 
     caplog.clear()
     with caplog.at_level(logging.WARNING, logger="opi.stage_preview"), \
          patch("scripts.score_ipo.get_market_data", side_effect=mdu_exc), \
-         patch("opi.stage_preview.score_ipo", return_value={"predicted_gain_pct": 10.0, "prob_gt10": 0.5, "conformal_interval_80": [-10.0, 30.0]}) as mock_preview_score, \
-         patch("opi.stage_preview.send_telegram", return_value=True):
+         patch("opi.stage_preview.score_ipo") as mock_preview_score, \
+         patch("opi.stage_preview.send_telegram", return_value=True) as mock_preview_send:
         sent = run_preview_stage(
             candidates=candidates,
             alerts_csv=alerts_csv,
@@ -564,10 +579,15 @@ def test_market_data_unavailable_caller_handling(tmp_path, monkeypatch, caplog, 
         )
     assert len(sent) == 1
     assert any(rec.levelno == logging.WARNING and "Market data unavailable" in rec.message for rec in caplog.records)
-    feats = mock_preview_score.call_args[0][0]
-    assert feats["nifty_30d_return"] == 2.0
-    assert feats["india_vix"] == 14.0
-    assert feats["recent_ipo_avg_gain"] == 10.0
+    mock_preview_score.assert_not_called()
+    assert sent[0]["status"] == "INCOMPLETE_INPUTS"
+    assert sent[0]["suggestion"] == "APPLY"
+    assert sent[0]["missing_fields"] == ["nifty_30d_return", "india_vix", "recent_ipo_avg_gain"]
+    for mf in sent[0]["missing_fields"]:
+        assert "MarketDataUnavailable" in sent[0]["missing_reasons"][mf]
+    msg = mock_preview_send.call_args[0][0]
+    assert "INCOMPLETE_INPUTS" in msg
+    assert "Model PREVIEW Estimate: Not available" in msg
 
     # 4. opi.run_daily catches MarketDataUnavailable cleanly without crashing
     from opi.run_daily import run_daily_forward_test

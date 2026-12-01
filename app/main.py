@@ -68,16 +68,98 @@ def get_active_champion_display() -> str:
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from opi.discover import get_today_ist
 from opi.net_guard import NetworkGuardError, SAFE_UI_NET_ERROR
 from opi.schema import IPOCandidateSchema, FieldProposal
 from opi.research_agent import execute_research_run
-from opi.score import score_ipo
+import opi.score as opi_score
+from opi.stage_preview import (
+    PREVIEW_DEFAULTS,
+    PREVIEW_MACRO_FIELDS,
+    PREVIEW_NON_DEFAULTABLE_FIELDS,
+    PREVIEW_REQUIRED_FIELDS,
+    _is_missing,
+    prepare_preview_scoring_inputs,
+)
 from opi.validate import (
     determine_prediction_mode,
     validate_mainboard_eligibility,
     validate_candidate_for_forward_logging
 )
 from opi.log import append_prediction_log
+
+
+def _resolve_app_market_as_of_date(close_date_val) -> str:
+    """Resolve an A01-safe as_of_date (clamped <= today IST) for macro market lookup."""
+    today_str = get_today_ist()
+    today_dt = pd.to_datetime(today_str).normalize().date()
+    if not _is_missing(close_date_val):
+        parsed_close = pd.to_datetime(str(close_date_val).strip()[:10], errors="coerce")
+        if pd.notna(parsed_close):
+            close_dt = parsed_close.normalize().date()
+            return min(close_dt, today_dt).isoformat()
+    return today_str
+
+
+def prepare_app_preview_inputs(
+    candidate,
+    *,
+    allow_defaults: bool = False,
+    enrich_macro: bool = True,
+) -> dict:
+    """Extract grounded candidate inputs & source states, enrich missing macro via A01-safe
+    get_market_data, and validate through shared opi.stage_preview.prepare_preview_scoring_inputs.
+    """
+    source_states: dict[str, str] = {}
+    if isinstance(candidate, IPOCandidateSchema):
+        features = candidate.to_model_features()
+        for fname in PREVIEW_REQUIRED_FIELDS:
+            prop = getattr(candidate, fname, None)
+            val = features.get(fname)
+            if not _is_missing(val):
+                if prop is not None and (prop.grounding_status == "VERIFIED_IN_SNAPSHOT" or prop.edited_by_user):
+                    source_states[fname] = "snapshot"
+                else:
+                    source_states[fname] = "live"
+    elif isinstance(candidate, dict):
+        features = dict(candidate)
+        for fname in PREVIEW_REQUIRED_FIELDS:
+            if not _is_missing(features.get(fname)):
+                source_states[fname] = "live"
+    else:
+        raise TypeError(f"Unsupported candidate type for preview validation: {type(candidate).__name__}")
+
+    market_error: Optional[str] = None
+    if enrich_macro and any(_is_missing(features.get(f)) for f in PREVIEW_MACRO_FIELDS):
+        safe_as_of = _resolve_app_market_as_of_date(features.get("close_date"))
+        try:
+            from scripts.score_ipo import MarketDataUnavailable, get_market_data
+            fetched_nifty, fetched_vix, fetched_recent = get_market_data(as_of_date=safe_as_of)
+            fetched_map = {
+                "nifty_30d_return": fetched_nifty,
+                "india_vix": fetched_vix,
+                "recent_ipo_avg_gain": fetched_recent,
+            }
+            for macro_field, macro_val in fetched_map.items():
+                if _is_missing(features.get(macro_field)) and not _is_missing(macro_val):
+                    features[macro_field] = macro_val
+                    source_states[macro_field] = "live"
+        except MarketDataUnavailable as mdu_err:
+            market_error = f"MarketDataUnavailable: {mdu_err}"
+            logger.warning("Market data unavailable in app Tab 1 (as_of=%s): %s", safe_as_of, mdu_err)
+        except ValueError as val_err:
+            market_error = f"ValueError: {val_err}"
+            logger.warning("Recent IPO / market data ValueError in app Tab 1 (as_of=%s): %s", safe_as_of, val_err)
+        except Exception:
+            market_error = "Market data lookup error"
+            logger.exception("Unexpected macro market enrichment error in app Tab 1 (as_of=%s)", safe_as_of)
+
+    return prepare_preview_scoring_inputs(
+        features,
+        source_states=source_states,
+        allow_defaults=allow_defaults,
+        market_error=market_error,
+    )
 
 # Streamlit Page Setup
 st.set_page_config(
@@ -176,6 +258,7 @@ if analyze_btn:
             pbar.progress(90, text="Running code-based numeric and quote grounding verification...")
             st.session_state["candidate_schema"] = schema
             st.session_state["current_query"] = cleaned_query
+            st.session_state["analysis_seq"] = st.session_state.get("analysis_seq", 0) + 1
             pbar.progress(100, text="Research run complete.")
             pbar.empty()
         except Exception as exc:
@@ -213,15 +296,16 @@ else:
     # ══════════════════════════════════════════════════════════════════════════════
     with tab_analysis:
         st.subheader(f"Analysis: {schema.company}")
-        features = schema.to_model_features()
-        
+        top_result_banner = st.container()
+        raw_features = schema.to_model_features()
+
         # Timing and Prediction Mode Check
         mode, mode_reasons = determine_prediction_mode(
-            close_date_str=str(features.get("close_date", "")),
-            listing_date_str=str(features.get("listing_date", "")),
-            notes=str(features.get("notes", ""))
+            close_date_str=str(raw_features.get("close_date", "")),
+            listing_date_str=str(raw_features.get("listing_date", "")),
+            notes=str(raw_features.get("notes", ""))
         )
-        
+
         if mode == "PREVIEW":
             st.warning(f"⚠️ **INTERACTIVE PREVIEW ONLY**: {mode_reasons[0]}")
         elif mode == "INVALID":
@@ -229,13 +313,70 @@ else:
         else:
             st.success(f"✅ **FORWARD ELIGIBLE**: Bidding closed. Prediction is eligible for forward audit logging.")
 
-        # Run Authoritative Scoring
-        try:
-            scored = score_ipo(features)
-        except Exception:
-            logger.exception("Scoring failed for candidate %r", schema.company)
-            st.error("Unable to score candidate due to an internal scoring error. Check server logs.")
-            scored = None
+        # Explicit opt-in checkbox (always starts unchecked per analysis run)
+        analysis_seq = st.session_state.get("analysis_seq", 0)
+        score_with_defaults = st.checkbox(
+            "Score with defaults anyway",
+            value=False,
+            key=f"score_with_defaults_{analysis_seq}",
+            help=(
+                "Opt in to substitute legacy PREVIEW_DEFAULTS for missing defaultable inputs "
+                "(produces a NON-ACTIONABLE ESTIMATE only; issue_price, lot_size, and sub_total "
+                "have no safe default and still cannot be defaulted)."
+            ),
+        )
+
+        prep = prepare_app_preview_inputs(schema, allow_defaults=score_with_defaults)
+
+        scored = None
+        if not prep["can_score"]:
+            missing_bullets = "\n".join(
+                f"- `{field}`: {prep['missing_reasons'].get(field, 'missing/empty/TBD')}"
+                for field in prep["missing_fields"]
+            )
+            non_def_missing = [f for f in prep["missing_fields"] if f in PREVIEW_NON_DEFAULTABLE_FIELDS]
+            non_def_note = ""
+            if score_with_defaults and non_def_missing:
+                non_def_note = (
+                    f"\n\nNon-defaultable required fields (`{', '.join(non_def_missing)}`) have no safe default "
+                    "in `PREVIEW_DEFAULTS` and cannot be scored even with defaults enabled."
+                )
+            with top_result_banner:
+                st.error(
+                    f"❌ **INCOMPLETE_INPUTS**: Model scoring disabled because required model inputs are missing:\n\n"
+                    f"{missing_bullets}{non_def_note}"
+                )
+        else:
+            features = prep["features"]
+            if prep["used_defaults"]:
+                fb_bullets = "\n".join(
+                    f"- **{field}**: `{val}` (source: `{prep['input_source_states'].get(field, 'default')}`)"
+                    for field, val in prep["fallback_fields"].items()
+                )
+                with top_result_banner:
+                    st.warning(
+                        "⚠️ **NON-ACTIONABLE ESTIMATE**: One or more missing inputs were filled from legacy "
+                        "`PREVIEW_DEFAULTS` after explicit opt-in. Results are ungrounded and non-actionable."
+                    )
+                    st.markdown(f"**Substituted Fallback Inputs:**\n{fb_bullets}")
+                    src_rows = [
+                        {
+                            "Required Field": fname,
+                            "Resolved Value": str(features.get(fname)),
+                            "Source State": prep["input_source_states"].get(fname, "missing"),
+                            "Substituted": "Yes (default)" if fname in prep["fallback_fields"] else "No",
+                        }
+                        for fname in PREVIEW_REQUIRED_FIELDS
+                    ]
+                    st.dataframe(pd.DataFrame(src_rows), use_container_width=True)
+
+            # Run Authoritative Scoring strictly on validated features (no silent NaNs)
+            try:
+                scored = opi_score.score_ipo(features)
+            except Exception:
+                logger.exception("Scoring failed for candidate %r", schema.company)
+                st.error("Unable to score candidate due to an internal scoring error. Check server logs.")
+                scored = None
 
         if scored:
             pt_est = scored["predicted_gain_pct"]
@@ -297,6 +438,9 @@ else:
             st.write("#### Action: Record to Append-Only Prediction Log")
             
             can_log, log_issues = validate_candidate_for_forward_logging(features)
+            if prep["used_defaults"]:
+                can_log = False
+                log_issues = ["NON-ACTIONABLE ESTIMATE uses default inputs and cannot be logged as FORWARD"] + list(log_issues)
             
             col_log_btn, col_log_info = st.columns([1, 3])
             with col_log_btn:
