@@ -260,3 +260,173 @@ def test_no_workflow_cron_uses_minute_zero_or_thirty():
                 )
     assert crons_found >= 4, f"Expected at least 4 scheduled workflow crons, found {crons_found}"
 
+
+def _load_workflow_yaml(wf_path: Path) -> dict:
+    """Parse a GitHub Actions workflow YAML safely using PyYAML."""
+    yaml = pytest.importorskip("yaml", reason="PyYAML is required for workflow YAML structure tests")
+    data = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
+    assert isinstance(data, dict), f"{wf_path.name} must parse as a YAML mapping"
+    return data
+
+
+def _workflow_on_block(data: dict, wf_name: str) -> dict:
+    """Return workflow `on:` mapping, handling PyYAML 1.1 boolean `True` key."""
+    on_block = data["on"] if "on" in data else data.get(True)
+    assert isinstance(on_block, dict) and len(on_block) > 0, (
+        f"{wf_name} must define a non-empty `on:` trigger mapping"
+    )
+    return on_block
+
+
+def _step_blob(step: dict) -> str:
+    """Serialize all fields of a workflow step for deterministic inspection."""
+    return json.dumps(step, sort_keys=True)
+
+
+def test_all_workflow_yamls_parse_validly_with_pyyaml():
+    """Every .yml file in .github/workflows/ must parse cleanly via yaml.safe_load with valid triggers and jobs."""
+    wf_dir = ROOT_DIR / ".github" / "workflows"
+    wf_files = sorted(wf_dir.glob("*.yml"))
+    expected = {
+        "canary.yml",
+        "daily.yml",
+        "monthly_retrain.yml",
+        "notify.yml",
+        "probe_sources.yml",
+        "watchdog.yml",
+    }
+    assert expected.issubset({p.name for p in wf_files}), (
+        f"Missing expected workflow files: {expected - {p.name for p in wf_files}}"
+    )
+
+    for wf in wf_files:
+        data = _load_workflow_yaml(wf)
+        _workflow_on_block(data, wf.name)
+        jobs = data.get("jobs")
+        assert isinstance(jobs, dict) and len(jobs) > 0, f"{wf.name} must define at least one job"
+        for job_name, job in jobs.items():
+            assert isinstance(job, dict), f"{wf.name}:{job_name} must be a mapping"
+            steps = job.get("steps")
+            assert isinstance(steps, list) and len(steps) > 0, (
+                f"{wf.name}:{job_name} must define a non-empty steps list"
+            )
+            for idx, step in enumerate(steps):
+                assert isinstance(step, dict), f"{wf.name}:{job_name} step #{idx} must be a mapping"
+                assert "uses" in step or "run" in step, (
+                    f"{wf.name}:{job_name} step #{idx} must define 'uses' or 'run'"
+                )
+
+
+def test_scheduled_workflows_forbid_execute_apply_and_promotion_env():
+    """Scheduled workflows and jobs must never run --execute, --apply, or OPI_PROMOTION_APPROVED."""
+    wf_dir = ROOT_DIR / ".github" / "workflows"
+    scheduled_names = set()
+    forbidden_tokens = ("--execute", "--apply", "OPI_PROMOTION_APPROVED")
+
+    for wf in sorted(wf_dir.glob("*.yml")):
+        data = _load_workflow_yaml(wf)
+        on_block = _workflow_on_block(data, wf.name)
+        if "schedule" not in on_block or not on_block["schedule"]:
+            continue
+        scheduled_names.add(wf.name)
+
+        for job_name, job in data["jobs"].items():
+            # Skip strictly manual-only jobs explicitly gated to workflow_dispatch
+            if str(job.get("if", "")).strip() == "github.event_name == 'workflow_dispatch'":
+                continue
+            for idx, step in enumerate(job["steps"]):
+                blob = _step_blob(step)
+                for token in forbidden_tokens:
+                    assert token not in blob, (
+                        f"Scheduled workflow {wf.name} job '{job_name}' step #{idx} "
+                        f"must not contain '{token}'"
+                    )
+
+    assert scheduled_names == {"canary.yml", "daily.yml", "monthly_retrain.yml", "watchdog.yml"}
+
+
+def test_scheduled_read_only_workflows_forbid_git_mutations_and_enforce_permissions():
+    """monthly-shadow-audit and canary.yml never git push/commit; daily/watchdog stay strictly bounded."""
+    wf_dir = ROOT_DIR / ".github" / "workflows"
+
+    # 1. monthly_retrain.yml::monthly-shadow-audit must be strictly read-only
+    retrain_data = _load_workflow_yaml(wf_dir / "monthly_retrain.yml")
+    assert (retrain_data.get("permissions") or {}).get("contents") == "read"
+    audit_job = retrain_data["jobs"]["monthly-shadow-audit"]
+    assert (audit_job.get("permissions") or {}).get("contents") == "read"
+    for idx, step in enumerate(audit_job["steps"]):
+        blob = _step_blob(step)
+        for forbidden in ("git push", "git commit", "gh pr create"):
+            assert forbidden not in blob, (
+                f"monthly-shadow-audit step #{idx} must not run '{forbidden}'"
+            )
+
+    # 2. canary.yml must be contents: read and never git push/commit
+    canary_data = _load_workflow_yaml(wf_dir / "canary.yml")
+    assert (canary_data.get("permissions") or {}).get("contents") == "read"
+    for job_name, job in canary_data["jobs"].items():
+        job_perms = job.get("permissions") or {}
+        if "contents" in job_perms:
+            assert job_perms["contents"] == "read"
+        for idx, step in enumerate(job["steps"]):
+            blob = _step_blob(step)
+            for forbidden in ("git push", "git commit"):
+                assert forbidden not in blob, (
+                    f"canary.yml job '{job_name}' step #{idx} must not run '{forbidden}'"
+                )
+
+    # 3. daily.yml may commit/push only predictions/dashboard/evidence/research_runs (never model/master)
+    daily_data = _load_workflow_yaml(wf_dir / "daily.yml")
+    for job_name, job in daily_data["jobs"].items():
+        for idx, step in enumerate(job["steps"]):
+            run_cmd = str(step.get("run", ""))
+            if "git push" in run_cmd or "git commit" in run_cmd:
+                assert step.get("id") == "commit_and_push", (
+                    f"Unexpected git mutation in daily.yml:{job_name} step #{idx}"
+                )
+                assert "model/" not in run_cmd and "ipo_master.csv" not in run_cmd
+
+    # 4. watchdog.yml has no git push/commit in its YAML steps (keepalive only updates heartbeat)
+    watchdog_data = _load_workflow_yaml(wf_dir / "watchdog.yml")
+    for job_name, job in watchdog_data["jobs"].items():
+        for idx, step in enumerate(job["steps"]):
+            blob = _step_blob(step)
+            assert "git push" not in blob and "git commit" not in blob, (
+                f"watchdog.yml:{job_name} step #{idx} must not run git push/commit directly"
+            )
+
+
+def test_promotion_gate_and_manual_only_workflows():
+    """model-promotion is workflow_dispatch-only with environment gate; notify/probe_sources have no schedule."""
+    wf_dir = ROOT_DIR / ".github" / "workflows"
+
+    retrain_data = _load_workflow_yaml(wf_dir / "monthly_retrain.yml")
+    retrain_on = _workflow_on_block(retrain_data, "monthly_retrain.yml")
+    assert "schedule" in retrain_on and "workflow_dispatch" in retrain_on
+
+    promo_job = retrain_data["jobs"]["model-promotion"]
+    assert str(promo_job.get("if", "")).strip() == "github.event_name == 'workflow_dispatch'"
+    assert promo_job.get("environment") == "model-promotion"
+    needs = promo_job.get("needs")
+    assert needs == "monthly-shadow-audit" or (isinstance(needs, list) and "monthly-shadow-audit" in needs)
+    promo_perms = promo_job.get("permissions") or {}
+    assert promo_perms.get("contents") == "write"
+    assert promo_perms.get("pull-requests") == "write"
+    for idx, step in enumerate(promo_job["steps"]):
+        assert "git push origin main" not in _step_blob(step), (
+            f"model-promotion step #{idx} must never push directly to main"
+        )
+
+    for manual_wf in ("notify.yml", "probe_sources.yml"):
+        data = _load_workflow_yaml(wf_dir / manual_wf)
+        on_block = _workflow_on_block(data, manual_wf)
+        assert "schedule" not in on_block, f"{manual_wf} must NOT have a schedule trigger"
+        assert "workflow_dispatch" in on_block, f"{manual_wf} must support workflow_dispatch"
+        for job_name, job in data["jobs"].items():
+            for idx, step in enumerate(job["steps"]):
+                blob = _step_blob(step)
+                for forbidden in ("--execute", "--apply", "OPI_PROMOTION_APPROVED"):
+                    assert forbidden not in blob, (
+                        f"{manual_wf}:{job_name} step #{idx} must not contain '{forbidden}'"
+                    )
+
