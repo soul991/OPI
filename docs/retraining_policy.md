@@ -48,7 +48,7 @@ A Challenger model is approved for promotion to Champion **if and only if** all 
 
 1. **Non-Inferior Point Accuracy**: The 95% bootstrap difference interval $[\Delta\text{MAE}_{2.5\%}, \Delta\text{MAE}_{97.5\%}]$ does **not exclude zero in the wrong direction** (i.e. the upper bound must not indicate statistically significant degradation: $\Delta\text{MAE}_{97.5\%} \le +0.50\%$).
 2. **Calibration Safeguard**: Platt-calibrated probabilities do not exhibit over-confidence at boundaries ($P \in [0.10, 0.85]$ guidance holds).
-3. **No Automatic Promotion**: Evaluation scripts (including `scripts/retrain_challenger.py`) produce comparison reports only; promotion requires explicit human verification and manual version tagging.
+3. **No Automatic Promotion**: Evaluation scripts (including `scripts/retrain_challenger.py` and scheduled runs of `.github/workflows/monthly_retrain.yml`) produce comparison reports and read-only audits only; promotion requires explicit human verification via manual `workflow_dispatch` approval in the `model-promotion` GitHub Environment and Pull Request review onto `main` (see `docs/audits/governance_decision_D-156.md`).
 
 ---
 
@@ -56,32 +56,36 @@ A Challenger model is approved for promotion to Champion **if and only if** all 
 
 When promotion criteria are satisfied:
 
-1. **Version Assignment**: Assign a new semantic model version identifier (e.g. `v5.0.0-champion`).
+1. **Version Assignment**: Assign a new semantic model version identifier (e.g. `v5.0.0-champion` or `v4.X.0-YYYYMM` for prospective shadow promotions).
 2. **Registry Update**: Update `model/registry.json` recording:
    - `model_version`
    - SHA-256 hash of training data + code + hyperparameter configuration
    - Date of creation and training window
    - Set `"champion": true` on the new version and `"champion": false` on the retired model.
-3. **Artifact Persistence**: Save the new artifact under `model/` (e.g. `model/ipo_model_v5.joblib`). Never overwrite historical joblib artifacts.
-4. **Dashboard & Errata**: Document the model version transition in `dashboard/` and log the rationale in the corresponding phase outcome document.
+3. **Artifact Persistence**: Save the new artifact under `model/` (e.g. `model/ipo_model_v5.joblib` or `model/challengers/v4.X.0-YYYYMM.joblib`). Never overwrite historical joblib artifacts.
+4. **Dashboard, Errata & PR Review**: Document the model version transition in `dashboard/` and submit all updates to `main` via a Pull Request (`gh pr create`) after passing `pytest -q` and `scripts/verify_all.py`.
 
 ---
 
-## 6. Owner Authorization & Autopilot Addendum (2026-11-07)
+## 6. Governance Alignment & Controlled Cloud Retraining Addendum (Updated 2026-12-01, D-156)
 
-On 2026-11-07, the project owner explicitly authorized fully automated monthly retraining, shadow scoring, and rule-based prospective promotion in the cloud (Phase 20).
+Following Audit Finding `A08` and Governance Decision `D-156` (`docs/audits/governance_decision_D-156.md`), this section supersedes the 2026-11-07 direct-push autopilot addendum (`Phase 20`) and enforces **Option 2 (Scheduled Read-Only Audit + Manual Environment-Gated PR Promotion)**:
 
-This addendum supersedes the "no automatic retraining or promotion in CI" restriction above **strictly** according to the following pre-registered constraints:
-1. **Automated Monthly Retraining**: Runs on the 1st of every month via `.github/workflows/monthly_retrain.yml`. Newly verified forward test rows are appended to `data/ipo_master.csv` via `scripts/promote_forward_rows.py --apply`. The model is retrained on all verified rows except `data/ipo_holdout_test.csv` using the unchanged `model/train.py` recipe. The artifact is saved under `model/challengers/vMAJOR.MINOR.0-<yyyymm>.joblib` and registered with role `shadow` in `model/registry.json`. `active_champion` is never altered during retraining.
-2. **Dual-Scoring**: Every newly discovered IPO is scored prospectively prior to listing by the active champion and by every registered shadow model. All prospective estimates are recorded in `predictions/model_versions.csv`.
-3. **Automated Promotion Safeguards**: A shadow model may be promoted to `active_champion` automatically if and only if ALL of the following criteria are met on paired prospective forward predictions:
+1. **Scheduled Monthly Shadow Audit (Strictly Read-Only)**: On the 1st of every month at `00:17 UTC`, `.github/workflows/monthly_retrain.yml` job `monthly-shadow-audit` runs with minimal read-only repository permissions (`contents: read`, plus `issues: write` only for failure alerts). It executes:
+   - `python scripts/promote_forward_rows.py` (dry-run forward row audit, no `--apply`),
+   - `python -m opi.retrain` (dry-run shadow training in an ephemeral temp directory + `evaluate_shadow_promotions(execute=False)`),
+   - `python scripts/retrain_challenger.py --no-rolling --report /tmp/monthly_challenger_comparison.md`,
+   - `python -m pytest -q` and `python scripts/verify_all.py`,
+   uploading the dry-run audit and challenger comparison report as workflow artifacts. Scheduled runs NEVER invoke `--apply` or `--execute`, NEVER modify `data/` or `model/registry.json`, and NEVER push to `main`.
+2. **Dual-Scoring**: Every newly discovered IPO continues to be scored prospectively prior to listing by the active champion and by verified registered shadow models (SHA-256 checked before loading). All prospective estimates are recorded in `predictions/model_versions.csv`.
+3. **Prospective Promotion Safeguards**: During an approved promotion evaluation, a shadow model may be elevated to `active_champion` if and only if ALL of the following criteria are met on paired prospective forward predictions:
    - At least 20 listed IPOs scored by both models prior to listing.
-   - Models are never evaluated on rows they were trained on or on holdout rows.
+   - Models are never evaluated on rows they were trained on or on holdout rows (`data/ipo_holdout_test.csv`).
    - Paired point estimate $\Delta\text{MAE} = \text{MAE}_{\text{candidate}} - \text{MAE}_{\text{champion}} < 0$.
    - 95% paired bootstrap interval (2,000 resamples, seed 42) upper bound $\le +0.5$ percentage points.
-   - Candidate Brier score not worse than champion by $> 0.005$.
+   - Candidate Brier score not worse than champion by $> 0.005$, Equal-Frequency ECE delta $\le 0.01$, and conformal 80% coverage $\ge 75\%$ policy floor.
    - Cooldown period: At least 60 days have elapsed since the prior model promotion.
-4. **Promotion Logging**: Every evaluation cycle (including `NOT_ENOUGH_PAIRS`, `KEEP`, and `PROMOTE`) is logged to `model/promotions_log.csv`. On `PROMOTE`, the candidate is elevated to `active_champion` in `model/registry.json` and the prior champion is marked `retired`.
-5. **Direct CI Push**: When monthly retraining, shadow registration, promotion evaluation, unit tests (`pytest`), and independent verification (`verify_all.py`) all pass cleanly, `github-actions[bot]` commits and pushes directly to `main` without opening pull requests. If any verification fails, nothing is pushed and an alert issue is raised.
-6. **Execution Gate**: Evaluation of prospective promotion in `opi/retrain.py` defaults to dry-run evaluation mode (`audit`). Promotion execution (modifying `model/registry.json` active champion) strictly requires the `--execute` CLI flag passed by the authorized workflow step.
+4. **Promotion Logging**: During approved `--execute` runs, evaluation outcomes (`NOT_ENOUGH_PAIRS`, `KEEP`, `PROMOTE`) are logged to `model/promotions_log.csv` (unless a fail-closed SHA-256 integrity failure occurred). Dry-run audits never write `model/promotions_log.csv`.
+5. **Manual Environment Gate & Pull Request Promotion (Zero Direct CI Push to `main`)**: Execution of row promotion (`python scripts/promote_forward_rows.py --apply`), shadow registration, and prospective champion promotion (`OPI_PROMOTION_APPROVED=1 python -m opi.retrain --execute`) occurs ONLY in `.github/workflows/monthly_retrain.yml` job `model-promotion`, which is gated by `if: github.event_name == 'workflow_dispatch'` and GitHub Environment `model-promotion` (requiring human reviewer approval). Upon passing `pytest -q` and `scripts/verify_all.py`, the job commits to a dedicated automation branch and opens a Pull Request onto `main` via `gh pr create` (including the `promote_forward_rows.py` dry-run rejection summary in the PR body). Direct CI pushes to `main` from `monthly_retrain.yml` are strictly prohibited.
+6. **Defense-in-Depth Execution Gate (`opi/retrain.py`)**: `python -m opi.retrain` defaults to strictly read-only dry-run mode (never modifying `model/registry.json`, `model/challengers/`, or `model/promotions_log.csv`). Passing `--execute` enforces `validate_execute_environment()`: it refuses execution (`RuntimeError` / exit code `1`) whenever `GITHUB_EVENT_NAME=schedule` (even if `OPI_PROMOTION_APPROVED=1` is set) or unless `OPI_PROMOTION_APPROVED=1` is explicitly set.
 

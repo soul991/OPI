@@ -294,7 +294,7 @@ def run_challenger_comparison(data_path: Path, rolling: bool = True, report_path
     print("\nGovernance Recommendation:")
     if eligible:
         print("  [ELIGIBLE FOR REVIEW] Challenger satisfies all promotion gating criteria.")
-        print("  Next steps: Review calibration curve, verify edge cases, and manually update registry.")
+        print("  Next steps: Review calibration curve, verify edge cases, and promote only via manual workflow_dispatch (environment: model-promotion, PR to main).")
     else:
         print("  [DO NOT PROMOTE] Challenger does not demonstrate non-inferiority over Champion.")
     print("  Notice: Champion model remains active in model/registry.json. No files were modified.")
@@ -317,6 +317,7 @@ def run_challenger_comparison(data_path: Path, rolling: bool = True, report_path
 ### Governance Decision
 - **Promotion Status**: **{'ELIGIBLE FOR REVIEW' if eligible else 'DO NOT PROMOTE (Challenger does not demonstrate non-inferiority)'}**
 - **Champion Artifact**: Model file in `model/` was **NOT modified** (automatic model promotion strictly prohibited).
+- **Approval Gate**: Scheduled CI audits are read-only; model promotion requires manual `workflow_dispatch` approval under the `model-promotion` environment opening a Pull Request to `main`.
 """
         p.write_text(md_content, encoding="utf-8")
         print(f"Challenger evaluation report written to {p}")

@@ -809,3 +809,38 @@ def test_failed_gate_cannot_change_registry_or_promotions_log(tmp_path: Path):
     assert r_path.read_text(encoding="utf-8") == initial_reg_text
     assert not promo_path.exists()
 
+
+def test_cli_execute_gate_refuses_schedule_and_missing_approval_subprocess(monkeypatch):
+    """D-156: Subprocess CLI `python -m opi.retrain --execute` exits non-zero unless approved on non-schedule."""
+    import os
+    import subprocess
+    import sys
+
+    base_env = os.environ.copy()
+    base_env.pop("OPI_PROMOTION_APPROVED", None)
+    base_env["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+
+    res_unapproved = subprocess.run(
+        [sys.executable, "-m", "opi.retrain", "--execute"],
+        cwd=ROOT_DIR,
+        env=base_env,
+        capture_output=True,
+        text=True,
+    )
+    assert res_unapproved.returncode != 0
+    assert "OPI_PROMOTION_APPROVED=1" in (res_unapproved.stderr + res_unapproved.stdout)
+
+    sched_env = os.environ.copy()
+    sched_env["OPI_PROMOTION_APPROVED"] = "1"
+    sched_env["GITHUB_EVENT_NAME"] = "schedule"
+    res_sched = subprocess.run(
+        [sys.executable, "-m", "opi.retrain", "--execute"],
+        cwd=ROOT_DIR,
+        env=sched_env,
+        capture_output=True,
+        text=True,
+    )
+    assert res_sched.returncode != 0
+    assert "schedule" in (res_sched.stderr + res_sched.stdout).lower()
+
+

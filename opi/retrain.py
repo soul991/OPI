@@ -9,6 +9,7 @@ Authoritative module for Workstreams E and F:
 """
 
 import argparse
+import contextlib
 import csv
 import hashlib
 import json
@@ -16,9 +17,10 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone, timedelta, date
 from pathlib import Path
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Mapping, Optional, Tuple
 
 import joblib
 import numpy as np
@@ -144,11 +146,14 @@ def train_monthly_shadow_model(
     registry_path: Optional[Path] = None,
     challengers_dir: Optional[Path] = None,
     as_of_date: Optional[date] = None,
+    dry_run: bool = False,
 ) -> Dict[str, Any]:
     """Train new candidate model on all verified master rows excluding holdout (D-107).
 
     Registers the newly trained model strictly as 'shadow' in model/registry.json.
-    Never alters active_champion during retraining.
+    Never alters active_champion during retraining. When dry_run=True, trains and
+    verifies the artifact in a temporary directory without writing model/challengers/
+    or model/registry.json.
     """
     m_path = Path(master_path) if master_path else MASTER_PATH
     h_path = Path(holdout_path) if holdout_path else HOLDOUT_PATH
@@ -251,9 +256,7 @@ def train_monthly_shadow_model(
     ym = as_of_date.strftime("%Y%m") if as_of_date else now_ist.strftime("%Y%m")
     version_name = get_next_minor_version(registry, year_month=ym)
 
-    c_dir.mkdir(parents=True, exist_ok=True)
     artifact_filename = f"{version_name}.joblib"
-    artifact_full_path = c_dir / artifact_filename
     artifact_rel_path = f"model/challengers/{artifact_filename}"
 
     date_min = train_df["listing_date"].min().strftime("%Y-%m-%d")
@@ -278,90 +281,98 @@ def train_monthly_shadow_model(
         "model_version": version_name,
     }
 
-    # Save artifact
-    joblib.dump(artifact_dict, artifact_full_path)
+    with (tempfile.TemporaryDirectory() if dry_run else contextlib.nullcontext(c_dir)) as target_dir_raw:
+        target_dir = Path(target_dir_raw)
+        if not dry_run:
+            target_dir.mkdir(parents=True, exist_ok=True)
+        artifact_full_path = target_dir / artifact_filename
 
-    # Verify artifact exists on disk before proceeding
-    if not artifact_full_path.exists() or not artifact_full_path.is_file():
-        raise RuntimeError(
-            f"Cannot register shadow model {version_name}: artifact file {artifact_full_path} is missing"
-        )
+        # Save artifact
+        joblib.dump(artifact_dict, artifact_full_path)
 
-    # Calculate SHA256
-    with open(artifact_full_path, "rb") as f:
-        sha256_hash = hashlib.sha256(f.read()).hexdigest()
+        # Verify artifact exists on disk before proceeding
+        if not artifact_full_path.exists() or not artifact_full_path.is_file():
+            raise RuntimeError(
+                f"Cannot register shadow model {version_name}: artifact file {artifact_full_path} is missing"
+            )
 
-    # Verify artifact loads cleanly
-    try:
-        loaded = verified_joblib_load(artifact_full_path, sha256_hash, label=version_name)
-        assert "reg" in loaded and "clf" in loaded and "cal_clf" in loaded, "Corrupt model artifact dictionary"
-    except Exception as e:
-        if artifact_full_path.exists():
-            artifact_full_path.unlink()
-        raise RuntimeError(f"Artifact loading verification failed for {version_name}: {e}")
+        # Calculate SHA256
+        with open(artifact_full_path, "rb") as f:
+            sha256_hash = hashlib.sha256(f.read()).hexdigest()
 
-    # Verify artifact exists on disk before registration
-    if not artifact_full_path.exists() or not artifact_full_path.is_file():
-        raise RuntimeError(
-            f"Cannot register shadow model {version_name}: artifact file {artifact_full_path} is missing"
-        )
+        # Verify artifact loads cleanly
+        try:
+            loaded = verified_joblib_load(artifact_full_path, sha256_hash, label=version_name)
+            assert "reg" in loaded and "clf" in loaded and "cal_clf" in loaded, "Corrupt model artifact dictionary"
+        except Exception as e:
+            if artifact_full_path.exists():
+                artifact_full_path.unlink()
+            raise RuntimeError(f"Artifact loading verification failed for {version_name}: {e}")
 
-    # Verify artifact is not git-ignored
-    git_root = ROOT_DIR
-    try:
-        curr = artifact_full_path.resolve()
-        for parent in [curr.parent] + list(curr.parents):
-            if (parent / ".git").exists():
-                git_root = parent
-                break
-    except Exception:
-        pass
+        # Verify artifact exists on disk before registration
+        if not artifact_full_path.exists() or not artifact_full_path.is_file():
+            raise RuntimeError(
+                f"Cannot register shadow model {version_name}: artifact file {artifact_full_path} is missing"
+            )
 
-    paths_to_check = [artifact_rel_path]
-    try:
-        if artifact_full_path.is_relative_to(git_root):
-            paths_to_check.append(str(artifact_full_path.relative_to(git_root)))
-    except (ValueError, AttributeError):
-        pass
+        # Verify artifact is not git-ignored
+        git_root = ROOT_DIR
+        try:
+            curr = (c_dir / artifact_filename).resolve() if dry_run else artifact_full_path.resolve()
+            for parent in [curr.parent] + list(curr.parents):
+                if (parent / ".git").exists():
+                    git_root = parent
+                    break
+        except Exception:
+            pass
 
-    for p in paths_to_check:
-        if check_artifact_git_ignored(p, repo_root=git_root):
+        paths_to_check = [artifact_rel_path]
+        if not dry_run:
+            try:
+                if artifact_full_path.is_relative_to(git_root):
+                    paths_to_check.append(str(artifact_full_path.relative_to(git_root)))
+            except (ValueError, AttributeError):
+                pass
+
+        for p in paths_to_check:
+            if check_artifact_git_ignored(p, repo_root=git_root):
+                if artifact_full_path.exists():
+                    artifact_full_path.unlink()
+                raise RuntimeError(
+                    f"Cannot register shadow model {version_name}: artifact {p} is git-ignored"
+                )
+
+        if git_root != ROOT_DIR and check_artifact_git_ignored(artifact_rel_path, repo_root=ROOT_DIR):
             if artifact_full_path.exists():
                 artifact_full_path.unlink()
             raise RuntimeError(
-                f"Cannot register shadow model {version_name}: artifact {p} is git-ignored"
+                f"Cannot register shadow model {version_name}: artifact {artifact_rel_path} is git-ignored"
             )
-
-    if git_root != ROOT_DIR and check_artifact_git_ignored(artifact_rel_path, repo_root=ROOT_DIR):
-        if artifact_full_path.exists():
-            artifact_full_path.unlink()
-        raise RuntimeError(
-            f"Cannot register shadow model {version_name}: artifact {artifact_rel_path} is git-ignored"
-        )
-
-    # Register as SHADOW in registry (never change active_champion here)
-    if "models" not in registry:
-        registry["models"] = {}
 
     current_champion = registry.get("active_champion", "v4.0.0-champion")
 
-    registry["models"][version_name] = {
-        "model_version": version_name,
-        "artifact_path": artifact_rel_path,
-        "training_window": training_window,
-        "train_rows": len(train_df),
-        "created_at": now_ist.isoformat(),
-        "champion": False,
-        "role": "shadow",
-        "sha256": sha256_hash,
-        "conformal_half_width_80": half_width_80,
-        "description": f"Retrained HistGradientBoosting shadow model on {len(train_df)} master rows ({training_window})",
-    }
-    # Ensure active champion remains untouched
-    registry["active_champion"] = current_champion
+    if not dry_run:
+        # Register as SHADOW in registry (never change active_champion here)
+        if "models" not in registry:
+            registry["models"] = {}
 
-    with open(r_path, "w", encoding="utf-8") as f:
-        json.dump(registry, f, indent=2)
+        registry["models"][version_name] = {
+            "model_version": version_name,
+            "artifact_path": artifact_rel_path,
+            "training_window": training_window,
+            "train_rows": len(train_df),
+            "created_at": now_ist.isoformat(),
+            "champion": False,
+            "role": "shadow",
+            "sha256": sha256_hash,
+            "conformal_half_width_80": half_width_80,
+            "description": f"Retrained HistGradientBoosting shadow model on {len(train_df)} master rows ({training_window})",
+        }
+        # Ensure active champion remains untouched
+        registry["active_champion"] = current_champion
+
+        with open(r_path, "w", encoding="utf-8") as f:
+            json.dump(registry, f, indent=2)
 
     return {
         "model_version": version_name,
@@ -372,6 +383,7 @@ def train_monthly_shadow_model(
         "conformal_half_width_80": half_width_80,
         "conformal_cal_coverage": round(cal_coverage, 4),
         "active_champion": current_champion,
+        "dry_run": dry_run,
     }
 
 
@@ -446,7 +458,6 @@ def evaluate_shadow_promotions(
     # Check 60-day cooldown from promotions log
     promo_records: List[Dict[str, Any]] = []
     last_promo_date: Optional[date] = None
-    promo_path.parent.mkdir(parents=True, exist_ok=True)
     if promo_path.exists():
         try:
             p_df = pd.read_csv(promo_path)
@@ -701,6 +712,7 @@ def evaluate_shadow_promotions(
             for d in decisions
         )
         if not has_sha_mismatch:
+            promo_path.parent.mkdir(parents=True, exist_ok=True)
             file_exists = promo_path.exists() and promo_path.stat().st_size > 0
             with open(promo_path, "a", newline="", encoding="utf-8") as f:
                 writer = csv.writer(f)
@@ -712,18 +724,52 @@ def evaluate_shadow_promotions(
     return decisions
 
 
-def run_monthly_retrain_cli():
+def validate_execute_environment(env: Optional[Mapping[str, str]] = None) -> None:
+    """Enforce D-156 execution gate: block schedule runs and require OPI_PROMOTION_APPROVED=1."""
+    environ = os.environ if env is None else env
+    event_name = str(environ.get("GITHUB_EVENT_NAME") or "").strip().lower()
+    if event_name == "schedule":
+        raise RuntimeError(
+            "Refusing --execute under GITHUB_EVENT_NAME=schedule: "
+            "scheduled workflows are strictly read-only."
+        )
+    if str(environ.get("OPI_PROMOTION_APPROVED") or "") != "1":
+        raise RuntimeError(
+            "Refusing --execute without OPI_PROMOTION_APPROVED=1: "
+            "model retraining/promotion requires manual workflow_dispatch approval under environment 'model-promotion'."
+        )
+
+
+def run_monthly_retrain_cli(argv: Optional[List[str]] = None) -> int:
     """CLI entrypoint for .github/workflows/monthly_retrain.yml."""
     parser = argparse.ArgumentParser(description="Monthly Retraining and Promotion Runner")
     parser.add_argument("--execute", action="store_true", help="Execute retraining and promotion evaluation")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if not args.execute:
         print("=" * 78)
         print("  OPI AUTOMATED MONTHLY RETRAINING & PROMOTION RUNNER (DRY RUN)")
         print("=" * 78)
-        print("Dry run: --execute flag not provided. No models retrained, no files modified.")
+        print("Dry run: --execute flag not provided. Running read-only shadow training & promotion audit...")
+
+        res = train_monthly_shadow_model(dry_run=True)
+        print(f"  Candidate Version (preview): {res['model_version']}")
+        print(f"  SHA-256 Digest (ephemeral) : {res['sha256']}")
+        print(f"  Training Window            : {res['training_window']} ({res['train_rows']} rows)")
+        print(f"  Conformal 80% Half-Width   : {res['conformal_half_width_80']} (cal coverage {res['conformal_cal_coverage']:.1%})")
+        print(f"  Active Champion            : {res['active_champion']} (UNMODIFIED)")
+
+        decisions = evaluate_shadow_promotions(execute=False)
+        if not decisions:
+            print("  No shadow models eligible for prospective evaluation.")
+        for d in decisions:
+            print(f"  Candidate: {d['candidate']} vs Champion: {d['champion']}")
+            print(f"    Pairs: {d['n_pairs']} | Decision: {d['decision']} | Reason: {d['reason']}")
+
+        print("Dry run complete: model/registry.json, model/challengers/, and model/promotions_log.csv were NOT modified.")
         return 0
+
+    validate_execute_environment()
 
     print("=" * 78)
     print("  OPI AUTOMATED MONTHLY RETRAINING & PROMOTION RUNNER")
@@ -761,4 +807,8 @@ def run_monthly_retrain_cli():
 
 
 if __name__ == "__main__":
-    sys.exit(run_monthly_retrain_cli())
+    try:
+        sys.exit(run_monthly_retrain_cli())
+    except RuntimeError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        sys.exit(1)

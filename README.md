@@ -157,8 +157,8 @@ OPI/
                           ▼                                 ▼
                  ┌──────────────────┐             ┌──────────────────┐
                  │ Streamlit Console│             │ Governed Loop    │
-                 │ (app/main.py)    │             │ (Monthly PR,     │
-                 │                  │             │ Zero Auto-Promote│
+                 │ (app/main.py)    │             │ (Read-Only Cron; │
+                 │                  │             │ Manual Env PR)   │
                  └──────────────────┘             └──────────────────┘
 ```
 
@@ -194,10 +194,12 @@ python -m opi.research_agent --company "HD Fire Protect Limited" --mock
 ```
 
 ### 4. Governed Learning Loop & Promotion Audit
-Audit unlisted vs listed candidate rows for promotion into master:
+Audit unlisted vs listed candidate rows for promotion into master and run read-only shadow/promotion evaluation (dry run):
 ```bash
-python scripts/promote_forward_rows.py --audit
+python scripts/promote_forward_rows.py
+python -m opi.retrain
 ```
+Scheduled monthly runs (`monthly-shadow-audit`) are strictly read-only and upload reports as workflow artifacts. Applying eligible rows (`--apply`) and executing retraining/promotion (`--execute`) requires a manual `workflow_dispatch` trigger under the `model-promotion` GitHub Environment (`OPI_PROMOTION_APPROVED=1`), which opens a Pull Request onto `main` (see [docs/retraining_policy.md](docs/retraining_policy.md) and [docs/audits/governance_decision_D-156.md](docs/audits/governance_decision_D-156.md)).
 
 ### 5. Record an Actual Listing Outcome
 The updater lists pending forward predictions without changing data:

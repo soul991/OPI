@@ -145,3 +145,30 @@ def test_promote_forward_rows_preserves_zero_fresh_issue_pct(tmp_path):
     num_df = pd.read_csv(test_master)
     assert float(num_df.iloc[0]["fresh_issue_pct"]) == 0.0
     assert float(num_df.iloc[0]["ofs_pct"]) == 100.0
+
+
+def test_d156_governance_decision_and_policy_alignment():
+    """D-156 / A08: Governance record, retraining policy, AUTOPILOT, and README align with Option 2."""
+    decision_doc = ROOT / "docs" / "audits" / "governance_decision_D-156.md"
+    assert decision_doc.exists(), "docs/audits/governance_decision_D-156.md must exist"
+    dec_text = decision_doc.read_text(encoding="utf-8")
+    for token in ("D-156", "Option 2", "model-promotion", "OPI_PROMOTION_APPROVED", "workflow_dispatch"):
+        assert token in dec_text, f"governance_decision_D-156.md missing '{token}'"
+
+    policy_text = (ROOT / "docs" / "retraining_policy.md").read_text(encoding="utf-8")
+    assert "commits and pushes directly to `main` without opening pull requests" not in policy_text
+    assert "model-promotion" in policy_text
+    assert "OPI_PROMOTION_APPROVED=1" in policy_text
+    assert "workflow_dispatch" in policy_text
+    assert "gh pr create" in policy_text or "Pull Request" in policy_text
+
+    autopilot_text = (ROOT / "docs" / "AUTOPILOT.md").read_text(encoding="utf-8")
+    assert "Direct-pushes updates to `main`" not in autopilot_text
+    assert "00:17 UTC" in autopilot_text
+    assert "model-promotion" in autopilot_text
+    assert "Pull Request" in autopilot_text
+
+    readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "promote_forward_rows.py --audit" not in readme_text
+    assert "model-promotion" in readme_text
+
