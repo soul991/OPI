@@ -19,6 +19,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from opi.ingest import normalize_url, resolve_verified_cached_snapshot, url_cache_hash
+from opi.net_guard import NetworkGuardError, SAFE_UI_NET_ERROR, guarded_get
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_HEADERS = {
@@ -222,7 +223,7 @@ def confirm_listing_date_from_overview(overview_url: str, timeout: int = 5) -> O
     # Live fetch attempt if URL is valid
     if overview_url.startswith("http"):
         try:
-            resp = requests.get(overview_url, headers=DEFAULT_HEADERS, timeout=timeout)
+            resp = guarded_get(overview_url, headers=DEFAULT_HEADERS, timeout=timeout, getter=requests.get)
             if resp.status_code == 200:
                 return parse_listing_date_from_overview_html(resp.text)
         except Exception:
@@ -498,7 +499,7 @@ def discover_ipos(
 
     # Try live fetch
     try:
-        resp = requests.get(DISCOVERY_URL, headers=DEFAULT_HEADERS, timeout=timeout)
+        resp = guarded_get(DISCOVERY_URL, headers=DEFAULT_HEADERS, timeout=timeout, getter=requests.get)
         if resp.status_code == 200:
             return parse_discovery_html(
                 resp.text,
@@ -506,6 +507,8 @@ def discover_ipos(
                 confirm_overview=confirm_overview,
                 master_lookup=master_lookup,
             )
+    except NetworkGuardError:
+        print(f"Warning: Live discovery fetch failed: {SAFE_UI_NET_ERROR}")
     except Exception as e:
         print(f"Warning: Live discovery fetch failed: {e}")
 

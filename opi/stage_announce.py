@@ -15,6 +15,7 @@ import requests
 from opi.alert_state import already_sent, record_alert_sent
 from opi.discover import discover_ipos
 from opi.ingest import DEFAULT_HEADERS, parse_chittorgarh_overview
+from opi.net_guard import NetworkGuardError, SAFE_UI_NET_ERROR, guarded_get
 from opi.notify import send_telegram
 
 logger = logging.getLogger(__name__)
@@ -182,7 +183,7 @@ def _enrich_candidate_from_overview(cand: Dict[str, Any], company: str) -> Dict[
         return dict(cand)
 
     try:
-        resp = requests.get(overview_url, headers=DEFAULT_HEADERS, timeout=15)
+        resp = guarded_get(overview_url, headers=DEFAULT_HEADERS, timeout=15, getter=requests.get)
         if resp.status_code != 200:
             logger.warning(
                 f"Overview fetch returned HTTP {resp.status_code} for {company}: {overview_url}"
@@ -190,6 +191,9 @@ def _enrich_candidate_from_overview(cand: Dict[str, Any], company: str) -> Dict[
             return dict(cand)
         parsed = parse_chittorgarh_overview(resp.text)
         return _merge_overview_fields(cand, parsed)
+    except NetworkGuardError:
+        logger.warning(f"Overview fetch blocked for {company}: {SAFE_UI_NET_ERROR}")
+        return dict(cand)
     except Exception as exc:
         logger.warning(f"Overview fetch failed for {company} ({overview_url}): {exc}")
         return dict(cand)

@@ -67,11 +67,37 @@ def enforce_test_env_and_network_quarantine(monkeypatch):
     except ImportError:
         pass
 
-    # 3. Guard socket.create_connection
+    # 3. Guard socket.create_connection & socket.getaddrinfo
     def safe_create_connection(address, *args, **kwargs):
         raise RuntimeError(f"Unmocked socket connection intercepted: socket.create_connection({address})")
 
     monkeypatch.setattr(socket, "create_connection", safe_create_connection)
+
+    from opi.net_guard import ALLOWED_COLLECTOR_HOSTS, ALLOWED_LLM_HOSTS
+
+    allowed_dns_hosts = ALLOWED_COLLECTOR_HOSTS | ALLOWED_LLM_HOSTS
+
+    def safe_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+        norm_host = host.lower().strip() if isinstance(host, str) else ""
+        if norm_host in allowed_dns_hosts:
+            try:
+                resolved_port = int(port) if port not in (None, "") else 0
+            except (TypeError, ValueError):
+                resolved_port = 0
+            return [
+                (
+                    socket.AF_INET,
+                    socket.SOCK_STREAM,
+                    socket.IPPROTO_TCP,
+                    "",
+                    ("93.184.216.34", resolved_port),
+                )
+            ]
+        raise RuntimeError(
+            f"NETWORK QUARANTINE VIOLATION: Unmocked socket.getaddrinfo({host!r}, {port!r})"
+        )
+
+    monkeypatch.setattr(socket, "getaddrinfo", safe_getaddrinfo)
 
     # 4. Guard subprocess calls to curl and gh
     orig_run = subprocess.run

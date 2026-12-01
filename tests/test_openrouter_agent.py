@@ -108,3 +108,31 @@ def test_no_openrouter_keys_committed():
     doc_tokens = ("planning_and_goals", "preregistration", "2_building_and_execution", "3_outcome_and_verdict", "test_openrouter_agent", "verify_extra")
     unexpected = [l for l in res2.stdout.splitlines() if not any(t in l for t in doc_tokens)]
     assert len(unexpected) == 0, f"Found unexpected sk-or- match outside phase docs: {unexpected}"
+
+
+def test_openrouter_rejects_unallowlisted_endpoint_urls(tmp_path):
+    """A05: Tampered OpenRouter chat_url/models_url must be blocked by ALLOWED_LLM_HOSTS without network calls."""
+    from opi.net_guard import NetworkGuardError
+
+    bad_cfg = tmp_path / "bad_research_models.json"
+    bad_cfg.write_text(
+        json.dumps(
+            {
+                "models": ["google/gemma-4-31b-it:free"],
+                "openrouter_chat_url": "https://evil.example.com/v1/chat/completions",
+                "openrouter_models_url": "https://evil.example.com/v1/models",
+            }
+        ),
+        encoding="utf-8",
+    )
+    provider = OpenRouterResearchProvider(api_key="test_key_non_secret", config_path=bad_cfg)
+
+    with patch("requests.get", side_effect=AssertionError("Must not call requests.get")) as mock_get:
+        models = provider.refresh_free_models()
+        assert models == ["google/gemma-4-31b-it:free"]
+        assert mock_get.call_count == 0
+
+    with patch("requests.post", side_effect=AssertionError("Must not call requests.post")) as mock_post:
+        with pytest.raises(NetworkGuardError):
+            provider.extract_ipo("Test Co", {"https://www.chittorgarh.com/ipo/test/1/": "<html>ok</html>"})
+        assert mock_post.call_count == 0

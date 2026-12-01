@@ -25,6 +25,10 @@ from typing import Any, Dict, List, Optional, Tuple
 import requests
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from opi.net_guard import guarded_get
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
@@ -36,7 +40,7 @@ def resolve_symbols_from_chittorgarh(overview_url: str) -> Dict[str, Optional[st
     """Fetch IPO overview page and extract NSE symbol and BSE code dynamically."""
     res = {"nse_symbol": None, "bse_code": None, "source_url": overview_url, "status": "FAILED"}
     try:
-        r = requests.get(overview_url, headers=HEADERS, timeout=15)
+        r = guarded_get(overview_url, headers=HEADERS, timeout=15, getter=requests.get)
         if r.status_code != 200:
             res["error"] = f"HTTP {r.status_code}"
             return res
@@ -85,7 +89,7 @@ def resolve_symbols_from_chittorgarh(overview_url: str) -> Dict[str, Optional[st
         # Strategy 5: inspect quote page if BSE code still missing
         if (not res["bse_code"] or not res["nse_symbol"]) and res.get("quote_url"):
             try:
-                rq = requests.get(res["quote_url"], headers=HEADERS, timeout=10)
+                rq = guarded_get(res["quote_url"], headers=HEADERS, timeout=10, getter=requests.get)
                 if rq.status_code == 200:
                     if not res["bse_code"]:
                         m_b2 = re.search(r'<span class="sc-sym">([0-9]{6})</span>\s*<span class="sc-ex">BSE</span>', rq.text)
@@ -125,8 +129,8 @@ def probe_nse_official(symbol: str) -> Dict[str, Any]:
     })
     t0 = time.time()
     try:
-        init_r = s.get("https://www.nseindia.com", timeout=10)
-        r = s.get(url, timeout=10)
+        init_r = guarded_get("https://www.nseindia.com", timeout=10, session=s)
+        r = guarded_get(url, timeout=10, session=s)
         dt = int((time.time() - t0) * 1000)
         result["status_code"] = r.status_code
         result["latency_ms"] = dt
@@ -169,7 +173,7 @@ def probe_bse_official(bse_code: str) -> Dict[str, Any]:
     })
     t0 = time.time()
     try:
-        r = requests.get(url, headers=headers, timeout=10)
+        r = guarded_get(url, headers=headers, timeout=10, getter=requests.get)
         dt = int((time.time() - t0) * 1000)
         result["status_code"] = r.status_code
         result["latency_ms"] = dt
@@ -209,7 +213,7 @@ def probe_bse_announcements(bse_code: str) -> Dict[str, Any]:
     })
     t0 = time.time()
     try:
-        r = requests.get(url, headers=headers, timeout=10)
+        r = guarded_get(url, headers=headers, timeout=10, getter=requests.get)
         dt = int((time.time() - t0) * 1000)
         result["status_code"] = r.status_code
         result["latency_ms"] = dt
@@ -273,7 +277,7 @@ def probe_chittorgarh_quote(overview_url: str, quote_url: Optional[str]) -> Dict
     t0 = time.time()
     try:
         # Check overview page first for listing table
-        r = requests.get(overview_url, headers=HEADERS, timeout=15)
+        r = guarded_get(overview_url, headers=HEADERS, timeout=15, getter=requests.get)
         dt = int((time.time() - t0) * 1000)
         result["status_code"] = r.status_code
         result["latency_ms"] = dt
@@ -295,7 +299,7 @@ def probe_chittorgarh_quote(overview_url: str, quote_url: Optional[str]) -> Dict
 
         # Check quote_url fallback if available
         if quote_url:
-            rq = requests.get(quote_url, headers=HEADERS, timeout=10)
+            rq = guarded_get(quote_url, headers=HEADERS, timeout=10, getter=requests.get)
             if rq.status_code == 200:
                 m_badge = re.search(r"<span>O\s*<b[^>]*>([0-9,.]+)</b></span>", rq.text)
                 if m_badge:

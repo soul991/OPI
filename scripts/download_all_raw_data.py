@@ -14,8 +14,16 @@ Usage: python scripts/download_all_raw_data.py
 """
 import os
 import json
+import sys
+from pathlib import Path
 import requests
 import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from opi.net_guard import ALLOWED_RAW_DATA_HOSTS, guarded_get
 
 RAW_DIR = "data/raw"
 os.makedirs(RAW_DIR, exist_ok=True)
@@ -33,7 +41,7 @@ def download_moneycontrol():
     for start in range(0, 1500, 100):
         url = f"https://api.moneycontrol.com/mcapi/v1/ipo/get-listed-ipo?start={start}&limit=100"
         try:
-            r = requests.get(url, headers=HEADERS, timeout=10)
+            r = guarded_get(url, headers=HEADERS, timeout=10, getter=requests.get)
             data = r.json().get("data", {}).get("listedIpo", [])
             if not data:
                 break
@@ -58,7 +66,7 @@ def download_moneycontrol():
 def download_samip():
     print("Fetching samip9898 Indian_IPO_Data.csv (BSE/NSE archives)...")
     url = "https://raw.githubusercontent.com/samip9898/Data-Analysis-of-Indian-stock-market-IPOs/master/Indian_IPO_Data.csv"
-    r = requests.get(url, timeout=20)
+    r = guarded_get(url, timeout=20, allowed_hosts=ALLOWED_RAW_DATA_HOSTS, getter=requests.get)
     path = os.path.join(RAW_DIR, "samip_indian_ipo_data.csv")
     with open(path, "wb") as f:
         f.write(r.content)
@@ -72,7 +80,7 @@ def download_bansal():
         "raw_gmp_data.csv": "https://raw.githubusercontent.com/bansal28/IPO_prediction_thesis/main/data/raw/raw_gmp_data.csv",
     }
     for fname, url in files.items():
-        r = requests.get(url, timeout=20)
+        r = guarded_get(url, timeout=20, allowed_hosts=ALLOWED_RAW_DATA_HOSTS, getter=requests.get)
         path = os.path.join(RAW_DIR, f"bansal_{fname}")
         with open(path, "wb") as f:
             f.write(r.content)
@@ -86,7 +94,7 @@ def download_bansal():
         else:
             c_name = f"ipo-performance-mainline-{y}.csv"
         url = f"https://raw.githubusercontent.com/bansal28/IPO_prediction_thesis/main/data/raw/chittorgarh/{c_name}"
-        r = requests.get(url, timeout=15)
+        r = guarded_get(url, timeout=15, allowed_hosts=ALLOWED_RAW_DATA_HOSTS, getter=requests.get)
         if r.status_code == 200:
             path = os.path.join(RAW_DIR, "chittorgarh", c_name)
             with open(path, "wb") as f:
@@ -96,7 +104,7 @@ def download_bansal():
 def download_saqib():
     print("Fetching saqibsafdar Indian_IPO_Market_Data.csv...")
     url = "https://raw.githubusercontent.com/saqibsafdar11/Predicting-Listing-Gains-in-the-Indian-IPO-Market/master/Indian_IPO_Market_Data.csv"
-    r = requests.get(url, timeout=15)
+    r = guarded_get(url, timeout=15, allowed_hosts=ALLOWED_RAW_DATA_HOSTS, getter=requests.get)
     path = os.path.join(RAW_DIR, "saqib_ipo_data.csv")
     with open(path, "wb") as f:
         f.write(r.content)

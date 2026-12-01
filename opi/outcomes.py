@@ -27,6 +27,7 @@ import pandas as pd
 import requests
 
 from opi.log import IST, get_write_timestamp
+from opi.net_guard import NetworkGuardError, SAFE_UI_NET_ERROR, guarded_get
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_CORRECTIONS_PATH = ROOT_DIR / "predictions" / "outcome_corrections.csv"
@@ -270,11 +271,13 @@ def fetch_tier2b_independent_sources(
         text_a = mock_source_a_text
     else:
         try:
-            ra = requests.get(source_a_url, headers=hdrs, timeout=15)
+            ra = guarded_get(source_a_url, headers=hdrs, timeout=15, getter=requests.get)
             if ra.status_code != 200:
                 return None, None, None, None, f"Source A returned HTTP {ra.status_code}"
             raw_a = ra.content
             text_a = ra.text
+        except NetworkGuardError:
+            return None, None, None, None, f"Source A fetch failed: {SAFE_UI_NET_ERROR}"
         except Exception as e:
             return None, None, None, None, f"Source A fetch failed: {e}"
 
@@ -284,11 +287,13 @@ def fetch_tier2b_independent_sources(
         text_b = mock_source_b_text
     else:
         try:
-            rb = requests.get(source_b_url, headers=hdrs, timeout=15)
+            rb = guarded_get(source_b_url, headers=hdrs, timeout=15, getter=requests.get)
             if rb.status_code != 200:
                 return None, None, None, None, f"Source B returned HTTP {rb.status_code}"
             raw_b = rb.content
             text_b = rb.text
+        except NetworkGuardError:
+            return None, None, None, None, f"Source B fetch failed: {SAFE_UI_NET_ERROR}"
         except Exception as e:
             return None, None, None, None, f"Source B fetch failed: {e}"
 

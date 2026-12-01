@@ -191,3 +191,71 @@ def test_live_run_log_has_provider_and_real_urls():
         provider = str(data.get("provider", "")).lower()
         notes = str(data.get("notes", "")).lower()
         assert "mock" not in provider and "mock" not in notes, f"Committed run {f.name} used mock provider"
+
+
+def test_ground_field_proposal_rejects_unapproved_urls_when_fixtures_empty_or_none(tmp_path, monkeypatch):
+    """A05: Unapproved URLs must fail closed without HTTP fetch even when html_fixtures is {} or None."""
+    import opi.collect as collect_mod
+
+    fetch_calls = []
+
+    def fail_if_fetched(*args, **kwargs):
+        fetch_calls.append((args, kwargs))
+        raise AssertionError("HTTP fetch must never be called for unapproved URLs")
+
+    monkeypatch.setattr(collect_mod.requests, "get", fail_if_fetched)
+
+    for bad_fixtures in ({}, None):
+        for bad_url in (
+            "http://169.254.169.254/latest/meta-data/",
+            "https://evil.example.com/steal",
+            "https://www.chittorgarh.com/ipo/unapproved-page/999/",
+        ):
+            prop = {"value": 250.0, "url": bad_url, "quote": "Issue Price Rs 250"}
+            res = ground_field_proposal(
+                "issue_price",
+                prop,
+                "test_ssrf_block",
+                float,
+                html_fixtures=bad_fixtures,
+                target_dir=tmp_path / "ev",
+            )
+            assert res.grounding_status == "FETCH_FAILED"
+            assert res.value is None
+            assert res.get_grounded_value() is None
+
+    assert fetch_calls == []
+
+
+def test_ground_field_proposal_normalizes_approved_fixture_urls(tmp_path):
+    """A05: Canonical URL variants in html_fixtures match via normalize_url."""
+    fixtures = {
+        "https://www.chittorgarh.com/ipo/test-ipo/123/?b=2&a=1": "<html><body><div>Issue Price Rs 250</div></body></html>"
+    }
+    prop = {
+        "value": 250.0,
+        "url": "HTTPS://WWW.Chittorgarh.COM/ipo/test-ipo/123?a=1&b=2#frag",
+        "quote": "Issue Price Rs 250",
+    }
+    res = ground_field_proposal("issue_price", prop, "test_norm_match", float, fixtures, target_dir=tmp_path / "ev_norm")
+    assert res.grounding_status == "VERIFIED_IN_SNAPSHOT"
+    assert res.value == 250.0
+
+
+def test_fetch_and_save_research_snapshot_returns_safe_error_on_blocked_url(tmp_path, monkeypatch):
+    """A05: Direct fetch_and_save_research_snapshot rejects unpermitted URLs with SAFE_UI_NET_ERROR."""
+    import opi.collect as collect_mod
+    from opi.collect import fetch_and_save_research_snapshot
+    from opi.net_guard import SAFE_UI_NET_ERROR
+
+    monkeypatch.setattr(collect_mod.requests, "get", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("Must not fetch")))
+
+    rel, sha, html, err = fetch_and_save_research_snapshot(
+        url="https://169.254.169.254/latest/meta-data/",
+        run_id="run_ssrf_test",
+        field_name="issue_price",
+        html_override=None,
+        target_dir=tmp_path,
+    )
+    assert (rel, sha, html) == (None, None, None)
+    assert err == SAFE_UI_NET_ERROR

@@ -278,9 +278,9 @@ def test_ingest_ipo_data_no_save_evidence(tmp_path, monkeypatch):
         company="Test Preview IPO",
         listing_date="2026-12-03",
         close_date="2026-11-30",
-        overview_url="https://example.com/overview",
-        subscription_url="https://example.com/subscription",
-        gmp_url="https://example.com/gmp",
+        overview_url="https://www.chittorgarh.com/ipo/overview/101/",
+        subscription_url="https://www.chittorgarh.com/ipo_subscription/subscription/101/",
+        gmp_url="https://www.investorgain.com/gmp/test-preview-ipo/101/",
         save_evidence=False,
     )
 
@@ -305,8 +305,32 @@ def test_ingest_ipo_data_no_save_evidence(tmp_path, monkeypatch):
             company="Test Preview IPO",
             listing_date="2026-12-03",
             close_date="2026-11-30",
-            overview_url="https://example.com/missing",
-            subscription_url="https://example.com/subscription",
+            overview_url="https://www.chittorgarh.com/ipo/missing/101/",
+            subscription_url="https://www.chittorgarh.com/ipo_subscription/subscription/101/",
+            save_evidence=False,
+        )
+
+
+def test_ingest_ipo_data_rejects_unallowlisted_urls(tmp_path, monkeypatch):
+    """A05: ingest_ipo_data must reject unallowlisted URLs (e.g. example.com) before any HTTP fetch."""
+    import opi.ingest as ingest_mod
+    from opi.ingest import ingest_ipo_data
+    from opi.net_guard import NetworkGuardError
+
+    monkeypatch.setattr(ingest_mod, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(
+        ingest_mod.requests,
+        "get",
+        lambda *a, **kw: (_ for _ in ()).throw(AssertionError("HTTP get must not be called for blocked host")),
+    )
+
+    with pytest.raises(NetworkGuardError):
+        ingest_ipo_data(
+            company="Blocked Host IPO",
+            listing_date="2026-12-03",
+            close_date="2026-11-30",
+            overview_url="https://example.com/overview",
+            subscription_url="https://www.chittorgarh.com/ipo_subscription/test/1/",
             save_evidence=False,
         )
 

@@ -181,6 +181,8 @@ def test_announce_enriches_strategy2_candidate_from_overview(mock_send, tmp_path
             "https://www.chittorgarh.com/ipo/encube-ethicals-ipo/9999/",
             headers=DEFAULT_HEADERS,
             timeout=15,
+            allow_redirects=False,
+            stream=True,
         )
         assert mock_send.call_count == 1
         sent_text = mock_send.call_args[0][0]
@@ -374,3 +376,30 @@ def test_announce_preserves_explicit_fields_when_enriching(mock_send, tmp_path):
     assert "• Lot Size: 55 shares (Minimum Bid: ₹17,600)" in sent_text
     assert "• Issue Size: ₹455.49 Cr (Fresh: 0.0%, OFS: 22.1%)" in sent_text
     assert "🏢 Exchange: BSE" in sent_text
+
+
+@patch("opi.stage_announce.send_telegram", return_value=True)
+def test_announce_blocks_unpermitted_overview_url_without_fetching(mock_send, tmp_path):
+    alerts_csv = tmp_path / "alerts.csv"
+    ensure_alerts_file(alerts_csv)
+
+    candidates = [
+        {
+            "company": "Blocked SSRF Corp",
+            "open_date": "2026-12-01",
+            "close_date": "2026-12-03",
+            "listing_date": "",
+            "status": "UPCOMING",
+            "overview_url": "http://169.254.169.254/latest/meta-data/",
+            "type": "Mainboard",
+            "issue_price": "",
+            "issue_size_cr": "",
+        }
+    ]
+
+    with patch("requests.get", side_effect=AssertionError("Must not call requests.get for blocked URL")):
+        sent = run_announce_stage(candidates=candidates, alerts_csv=alerts_csv)
+
+    assert len(sent) == 1
+    assert mock_send.call_count == 1
+    assert "• Price Band / Price: TBD" in mock_send.call_args[0][0]

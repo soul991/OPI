@@ -19,6 +19,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from opi.actuals import latest_manifest, write_immutable, write_manifest_revision
+from opi.net_guard import guarded_get
 
 PARSER_VERSION = "1.0"
 
@@ -464,8 +465,8 @@ def resolve_verified_cached_snapshot(
 
 
 def _fetch_live_html_with_meta(url: str, timeout: int = 15) -> Tuple[str, str]:
-    """Fetch HTML via requests.get and return (html_text, final_url), raising IngestionError on non-200."""
-    resp = requests.get(url, headers=DEFAULT_HEADERS, timeout=timeout)
+    """Fetch HTML via guarded_get and return (html_text, final_url), raising IngestionError on non-200."""
+    resp = guarded_get(url, headers=DEFAULT_HEADERS, timeout=timeout, getter=requests.get)
     if resp.status_code != 200:
         raise IngestionError(f"HTTP {resp.status_code} fetching {url}")
     resp_url = getattr(resp, "url", None)
