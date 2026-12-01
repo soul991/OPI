@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import re
@@ -170,18 +171,148 @@ def _date_variants(value: date) -> tuple[str, ...]:
     )
 
 
+_STRICT_GROUPED_NUMBER_RE = re.compile(
+    r"^(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3}|\d+)(?:\.\d+)?$"
+)
+_CURRENCY_PREFIX_RE = re.compile(r"^(?:₹|&#8377;|Rs\.?|INR)\s*", re.IGNORECASE)
+_TEXT_PRICE_CAPTURE_RE = re.compile(
+    r"(?<![\d.])(?<!\d,)(?:(?:₹|&#8377;|Rs\.?|INR)\s*)?([0-9][0-9,]*(?:\.[0-9]+)?)(?![\d.]|,\d)",
+    re.IGNORECASE,
+)
+
+
+def _parse_strict_price(raw: str) -> Optional[Decimal]:
+    """Parse a price token only if ungrouped or valid Western/Indian digit-grouped."""
+    cleaned = _CURRENCY_PREFIX_RE.sub("", (raw or "").strip()).strip()
+    if not cleaned or not _STRICT_GROUPED_NUMBER_RE.fullmatch(cleaned):
+        return None
+    try:
+        val = Decimal(cleaned.replace(",", ""))
+    except InvalidOperation:
+        return None
+    return val if val.is_finite() and val >= 0 else None
+
+
+def _parse_price_cell(cell: str) -> Optional[Decimal]:
+    """Parse a table cell into Decimal, refusing ambiguous comma groupings."""
+    cleaned = (cell or "").strip()
+    if not cleaned:
+        return None
+    direct = _parse_strict_price(cleaned)
+    if direct is not None:
+        return direct
+    matches = list(_TEXT_PRICE_CAPTURE_RE.finditer(cleaned))
+    if not matches:
+        return None
+    parsed: list[Decimal] = []
+    for match in matches:
+        val = _parse_strict_price(match.group(1))
+        if val is None:
+            return None
+        parsed.append(val)
+    return parsed[0] if len(parsed) == 1 else None
+
+
+def _group_indian_digits(digits: str) -> str:
+    if len(digits) <= 3:
+        return digits
+    prefix, last3 = digits[:-3], digits[-3:]
+    groups: list[str] = []
+    while len(prefix) > 2:
+        groups.append(prefix[-2:])
+        prefix = prefix[:-2]
+    if prefix:
+        groups.append(prefix)
+    return ",".join(reversed(groups)) + "," + last3
+
+
+def _build_price_patterns(price: float) -> list[str]:
+    """Build boundary-safe regex patterns matching ungrouped, Western, and Indian comma forms."""
+    raw_candidates = [f"{price:.2f}", f"{price:.1f}", str(price)]
+    if float(price).is_integer():
+        raw_candidates.append(str(int(round(price))))
+    seen: set[str] = set()
+    variants: list[str] = []
+    for raw in raw_candidates:
+        if raw in seen:
+            continue
+        seen.add(raw)
+        variants.append(raw)
+        if "." in raw:
+            int_part, frac_part = raw.split(".", 1)
+            suffix = f".{frac_part}"
+        else:
+            int_part, suffix = raw, ""
+        if int_part.isdigit() and len(int_part) > 3:
+            west = f"{int(int_part):,}{suffix}"
+            ind = f"{_group_indian_digits(int_part)}{suffix}"
+            for grouped in (west, ind):
+                if grouped not in seen:
+                    seen.add(grouped)
+                    variants.append(grouped)
+    return [
+        rf"(?<![\d.])(?<!\d,)(?:(?:₹|&#8377;|Rs\.?|INR)\s*)?{re.escape(v)}(?![\d.]|,\d)"
+        for v in variants
+    ]
+
+
 def _decimal_price_tokens(text: str) -> set[Decimal]:
     values: set[Decimal] = set()
-    for match in PRICE_TOKEN.finditer(text):
+    segments = [text or ""]
+    if text and _is_csv_table_line(text):
         try:
-            values.add(Decimal(match.group(1).replace(",", "")))
-        except InvalidOperation:
-            continue
+            segments = list(csv.reader([text]))[0]
+        except csv.Error:
+            pass
+    for seg in segments:
+        for match in _TEXT_PRICE_CAPTURE_RE.finditer(seg):
+            val = _parse_strict_price(match.group(1))
+            if val is not None:
+                values.add(val)
     return values
 
 
+def _is_csv_table_line(line: str) -> bool:
+    """Return True when commas in a line act as CSV field delimiters rather than digit grouping."""
+    if '"' in line:
+        return True
+    if "," not in line:
+        return False
+    # Any comma not strictly between two digits (e.g. header words, Open,720.03,High) is a delimiter
+    if re.search(r"(?:^|[^\d]),|,(?:[^\d]|$)", line):
+        return True
+    # Comma after a fractional number (e.g. 720.03,740.00) or after 4+ digits (e.g. 2026,120)
+    if re.search(r"\.\d+,|\d{4},", line):
+        return True
+    return False
+
+
+def _tokenize_table_line(line: str, table_mode: Optional[str]) -> tuple[list[str], Optional[str]]:
+    """Split a tabular text line cleanly using TSV, pipe, csv.reader, wide-space, or space tokens."""
+    if "\t" in line:
+        return [p.strip() for p in line.rstrip("\r\n").split("\t")], "tab"
+    if "|" in line:
+        return [p.strip() for p in line.strip().strip("|").split("|")], "pipe"
+    if table_mode == "csv" or _is_csv_table_line(line):
+        try:
+            row = next(csv.reader([line]))
+            return [p.strip() for p in row], "csv"
+        except csv.Error:
+            pass
+    stripped = line.strip()
+    if not stripped:
+        return [], table_mode
+    if re.search(r"\s{2,}", stripped):
+        return [p.strip() for p in re.split(r"\s{2,}", stripped) if p.strip()], "wide"
+    # Merge currency marker with following number in single-space free-text rows (str.split treats \u00a0 as whitespace)
+    merged = re.sub(r"\b(Rs\.?|INR)\s+(?=[0-9])", "\\1\x00", stripped, flags=re.IGNORECASE)
+    merged = re.sub(r"(₹|&#8377;)\s+(?=[0-9])", "\\1\x00", merged)
+    parts = [p.replace("\x00", " ").strip() for p in merged.split() if p.strip()]
+    return parts, table_mode or "space"
+
+
 def _extract_table_open(content: str, listing_date: date) -> Decimal | None:
-    """Extract opening price from a historical price table (HTML or CSV) for the listing date."""
+    """Extract opening price from a historical price table (HTML, CSV, TSV, or spaced text) for listing_date."""
     date_vars = set(v.casefold() for v in _date_variants(listing_date))
     # 1. HTML table check
     if "<table" in content.lower():
@@ -198,25 +329,55 @@ def _extract_table_open(content: str, listing_date: date) -> Decimal | None:
                     if header and any(any(dv in c.lower() for dv in date_vars) for c in cells):
                         open_indices = [i for i, h in enumerate(header) if "open" in h]
                         if open_indices and open_indices[0] < len(cells):
-                            val = re.sub(r"[^\d.]", "", cells[open_indices[0]])
-                            if val:
-                                return Decimal(val)
+                            return _parse_price_cell(cells[open_indices[0]])
         except Exception:
             pass
-    # 2. Text / CSV lines
+    # 2. Text / CSV / TSV lines (column-header mode)
     header = None
-    for line in content.splitlines():
-        parts = [p.strip() for p in re.split(r"[	,]+", line.strip()) if p.strip()]
+    table_mode: Optional[str] = None
+    lines = content.splitlines()
+    for line in lines:
+        parts, detected_mode = _tokenize_table_line(line, table_mode)
+        if not parts:
+            continue
         lower = [p.lower() for p in parts]
         if any("date" in p for p in lower) and any("open" in p for p in lower):
             header = lower
+            table_mode = detected_mode
             continue
         if header and any(any(dv in p.lower() for dv in date_vars) for p in parts):
+            if table_mode == "csv" and len(parts) != len(header):
+                # Refuse ambiguous CSV rows where an unquoted comma split columns
+                return None
             open_indices = [i for i, h in enumerate(header) if "open" in h]
             if open_indices and open_indices[0] < len(parts):
-                val = re.sub(r"[^\d.]", "", parts[open_indices[0]])
-                if val:
-                    return Decimal(val)
+                return _parse_price_cell(parts[open_indices[0]])
+
+    # 3. Delimited key-value CSV/TSV/pipe lines (e.g. "Open,720.03,High" or Open,"1,358.00",High)
+    # Only when the target listing_date appears verbatim in a delimited cell or dedicated Date row.
+    if any("<" in line and ">" in line for line in lines):
+        return None
+    has_date_line = any(
+        any(dv in p.lower() for dv in date_vars)
+        for line in lines
+        for p, _ in [(_tokenize_table_line(line, None))]
+        for p in p
+    )
+    if has_date_line:
+        for line in lines:
+            if "\t" not in line and "|" not in line and not _is_csv_table_line(line):
+                continue
+            parts, kind = _tokenize_table_line(line, None)
+            if not parts:
+                continue
+            for idx, cell in enumerate(parts):
+                if re.fullmatch(r"open(?:\s*price)?|opening\s*price", cell.strip(), re.IGNORECASE):
+                    if idx + 1 >= len(parts):
+                        return None
+                    # Guard against unquoted split comma numbers in CSV rows (e.g., Open,1,358.00,High)
+                    if kind == "csv" and idx + 2 < len(parts) and re.match(r"^\d", parts[idx + 2]):
+                        return None
+                    return _parse_price_cell(parts[idx + 1])
     return None
 
 
@@ -307,12 +468,9 @@ def _extract_exchange_column_table_open(content: str) -> dict[str, float]:
                     prices: dict[str, float] = {}
                     for idx, exch in col_map.items():
                         if idx < len(tds):
-                            val_str = re.sub(r"[^\d.]", "", tds[idx].get_text(strip=True))
-                            if val_str:
-                                try:
-                                    prices[exch] = float(val_str)
-                                except ValueError:
-                                    pass
+                            parsed_cell = _parse_price_cell(tds[idx].get_text(strip=True))
+                            if parsed_cell is not None:
+                                prices[exch] = float(parsed_cell)
                     if prices:
                         return prices
     except Exception:
@@ -389,35 +547,45 @@ def parse_source_value_metadata(
             if t_open is not None:
                 price = float(t_open)
             else:
-                m_open = re.search(r"<tr><td>Open</td><td>(?:₹|&#8377;)?(?:<!-- -->)?\s*([0-9,.]+)", text, re.IGNORECASE)
+                m_open = re.search(
+                    r"<tr><td>Open</td><td>(?:₹|&#8377;|Rs\.?|INR)?(?:<!-- -->)?\s*([0-9][0-9,]*(?:\.[0-9]+)?)(?![\d.]|,\d)",
+                    text,
+                    re.IGNORECASE,
+                )
                 if m_open:
-                    price = float(m_open.group(1).replace(",", ""))
+                    parsed_open = _parse_strict_price(m_open.group(1))
+                    if parsed_open is not None:
+                        price = float(parsed_open)
                 else:
-                    m_badge = re.search(r"<span>O\s*<b[^>]*>([0-9,.]+)</b></span>", text)
+                    m_badge = re.search(
+                        r"<span>O\s*<b[^>]*>(?:₹|&#8377;|Rs\.?|INR)?\s*([0-9][0-9,]*(?:\.[0-9]+)?)(?![\d.]|,\d)</b></span>",
+                        text,
+                        re.IGNORECASE,
+                    )
                     if m_badge:
-                        price = float(m_badge.group(1).replace(",", ""))
+                        parsed_badge = _parse_strict_price(m_badge.group(1))
+                        if parsed_badge is not None:
+                            price = float(parsed_badge)
                     else:
                         m_txt = re.search(
-                            r"(?:listed at|shares listed at|opening price of|open|listed on (?:nse|bse) at)\s*(?:₹|&#8377;|Rs\.?)?\s*([0-9,]+(?:\.[0-9]+)?)",
+                            r"(?:listed at|shares listed at|opening price of|open|listed on (?:nse|bse) at)\s*(?:>=|>)?\s*(?:₹|&#8377;|Rs\.?|INR)?\s*([0-9][0-9,]*(?:\.[0-9]+)?)(?![\d.]|,\d)",
                             text,
                             re.IGNORECASE,
                         )
                         if m_txt:
-                            price = float(m_txt.group(1).replace(",", ""))
+                            parsed_txt = _parse_strict_price(m_txt.group(1))
+                            if parsed_txt is not None:
+                                price = float(parsed_txt)
 
         if price is not None:
-            price_patterns = [
-                re.escape(f"{price:.2f}"),
-                re.escape(f"{price:.1f}"),
-                re.escape(str(price)),
-            ]
+            price_patterns = _build_price_patterns(price)
             # 1. BeautifulSoup structural inspection if HTML
             if "<" in text and ">" in text:
                 try:
                     soup = BeautifulSoup(text, "html.parser")
                     for el in soup.find_all(["tr", "div", "section", "p", "article"]):
                         el_text = el.get_text(separator=" ", strip=True)
-                        if any(re.search(pat, el_text) for pat in price_patterns):
+                        if any(re.search(pat, el_text, re.IGNORECASE) for pat in price_patterns):
                             context_str = el_text
                             parent = el.parent
                             if parent:
@@ -446,18 +614,22 @@ def parse_source_value_metadata(
                         break
 
     if price is not None:
-        price_patterns = [
-            re.escape(f"{price:.2f}"),
-            re.escape(f"{price:.1f}"),
-            re.escape(str(price)),
-        ]
+        price_patterns = _build_price_patterns(price)
         # Determine quantity: listing_price vs open
         for pat in price_patterns:
-            m_lp = re.search(r"(?:listing\s+price|listed\s+at|listed\s+on\s+(?:nse|bse)\s+at|debuted\s+at)\s*(?:₹|Rs\.?)?\s*" + pat, text, re.IGNORECASE)
+            m_lp = re.search(
+                r"(?:listing\s+price|listed\s+at|listed\s+on\s+(?:nse|bse)\s+at|debuted\s+at)\s*(?:>=|>)?\s*(?:₹|&#8377;|Rs\.?|INR)?\s*" + pat,
+                text,
+                re.IGNORECASE,
+            )
             if m_lp:
                 quantity = "listing_price"
                 break
-            m_op = re.search(r"(?:open|opening\s+price|first\s+traded)\s*(?:price)?\s*(?:₹|Rs\.?)?\s*" + pat, text, re.IGNORECASE)
+            m_op = re.search(
+                r"(?:open|opening\s+price|first\s+traded)\s*(?:price)?\s*(?:>=|>)?\s*(?:₹|&#8377;|Rs\.?|INR)?\s*" + pat,
+                text,
+                re.IGNORECASE,
+            )
             if m_op:
                 quantity = "open"
                 break
@@ -1218,15 +1390,17 @@ def fetch_second_source_open(
         elif len(exch_prices) == 1:
             return next(iter(exch_prices.values())), url_used, None, raw_bytes
 
-    m_open = re.search(r"<tr><td>Open</td><td>(?:₹|&#8377;)?(?:<!-- -->)?\s*([0-9,.]+)", body, re.IGNORECASE)
+    m_open = re.search(r"<tr><td>Open</td><td>(?:₹|&#8377;|Rs\.?|INR)?(?:<!-- -->)?\s*([0-9][0-9,]*(?:\.[0-9]+)?)(?![\d.]|,\d)", body, re.IGNORECASE)
     if m_open:
-        val = float(m_open.group(1).replace(",", ""))
-        return val, url_used, None, raw_bytes
+        parsed_open = _parse_strict_price(m_open.group(1))
+        if parsed_open is not None:
+            return float(parsed_open), url_used, None, raw_bytes
 
-    m_badge = re.search(r"<span>O\s*<b[^>]*>([0-9,.]+)</b></span>", body)
+    m_badge = re.search(r"<span>O\s*<b[^>]*>(?:₹|&#8377;|Rs\.?|INR)?\s*([0-9][0-9,]*(?:\.[0-9]+)?)(?![\d.]|,\d)</b></span>", body, re.IGNORECASE)
     if m_badge:
-        val = float(m_badge.group(1).replace(",", ""))
-        return val, url_used, None, raw_bytes
+        parsed_badge = _parse_strict_price(m_badge.group(1))
+        if parsed_badge is not None:
+            return float(parsed_badge), url_used, None, raw_bytes
 
     table_open = _extract_table_open(body, target_date)
     if table_open is not None:
@@ -1254,12 +1428,16 @@ def fetch_second_source_open(
                         return q_exch_prices[target_exch], quote_url, None, rq.content
                     elif len(q_exch_prices) == 1:
                         return next(iter(q_exch_prices.values())), quote_url, None, rq.content
-                m_b = re.search(r"<span>O\s*<b[^>]*>([0-9,.]+)</b></span>", q_text)
+                m_b = re.search(r"<span>O\s*<b[^>]*>(?:₹|&#8377;|Rs\.?|INR)?\s*([0-9][0-9,]*(?:\.[0-9]+)?)(?![\d.]|,\d)</b></span>", q_text, re.IGNORECASE)
                 if m_b:
-                    return float(m_b.group(1).replace(",", "")), quote_url, None, rq.content
-                m_o = re.search(r"<tr><td>Open</td><td>(?:₹|&#8377;)?(?:<!-- -->)?\s*([0-9,.]+)", q_text, re.IGNORECASE)
+                    parsed_b = _parse_strict_price(m_b.group(1))
+                    if parsed_b is not None:
+                        return float(parsed_b), quote_url, None, rq.content
+                m_o = re.search(r"<tr><td>Open</td><td>(?:₹|&#8377;|Rs\.?|INR)?(?:<!-- -->)?\s*([0-9][0-9,]*(?:\.[0-9]+)?)(?![\d.]|,\d)", q_text, re.IGNORECASE)
                 if m_o:
-                    return float(m_o.group(1).replace(",", "")), quote_url, None, rq.content
+                    parsed_o = _parse_strict_price(m_o.group(1))
+                    if parsed_o is not None:
+                        return float(parsed_o), quote_url, None, rq.content
         except NetworkGuardError as exc:
             logger.warning("Second source quote fetch blocked (%s): %s", quote_url, exc)
             return None, None, f"Second source quote request blocked: {exc}", raw_bytes
@@ -1510,12 +1688,14 @@ def record_actual_from_tier2b(
         raw_b = mock_source_b_text.encode("utf-8")
         clean_b = re.sub(r"<[^>]+>", " ", mock_source_b_text)
         m_b = re.search(
-            r"(?:listed at|shares listed at|opening price of|open|listed on (?:nse|bse) at)\s*(?:₹|&#8377;|Rs\.?)?\s*([0-9,]+(?:\.[0-9]+)?)",
+            r"(?:listed at|shares listed at|opening price of|open|listed on (?:nse|bse) at)\s*(?:>=|>)?\s*(?:₹|&#8377;|Rs\.?|INR)?\s*([0-9][0-9,]*(?:\.[0-9]+)?)(?![\d.]|,\d)",
             clean_b,
             re.IGNORECASE,
         )
         if m_b:
-            price_b = float(m_b.group(1).replace(",", ""))
+            parsed_b = _parse_strict_price(m_b.group(1))
+            if parsed_b is not None:
+                price_b = float(parsed_b)
         url_b = url_b or "https://groww.in/blog/mock-ipo-listing-news"
     else:
         if not url_b:
@@ -1541,14 +1721,16 @@ def record_actual_from_tier2b(
                     raw_b = r_b.content
                     clean_b = re.sub(r"<[^>]+>", " ", r_b.text)
                     m_b = re.search(
-                        r"(?:listed at|shares listed at|opening price of|open|listed on (?:nse|bse) at)\s*(?:₹|&#8377;|Rs\.?)?\s*([0-9,]+(?:\.[0-9]+)?)",
+                        r"(?:listed at|shares listed at|opening price of|open|listed on (?:nse|bse) at)\s*(?:>=|>)?\s*(?:₹|&#8377;|Rs\.?|INR)?\s*([0-9][0-9,]*(?:\.[0-9]+)?)(?![\d.]|,\d)",
                         clean_b,
                         re.IGNORECASE,
                     )
                     if m_b:
-                        price_b = float(m_b.group(1).replace(",", ""))
-                        url_b = cand_url
-                        break
+                        parsed_b = _parse_strict_price(m_b.group(1))
+                        if parsed_b is not None:
+                            price_b = float(parsed_b)
+                            url_b = cand_url
+                            break
             except NetworkGuardError as exc:
                 logger.warning("Tier 2b Source B fetch blocked (%s): %s", cand_url, exc)
                 blocked_reason_b = str(exc)
