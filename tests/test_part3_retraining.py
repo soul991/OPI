@@ -196,6 +196,8 @@ def test_promote_forward_rows_requires_disk_evidence(tmp_path):
 
 def test_promote_forward_rows_uses_manifest_listing_price_without_drift(tmp_path):
     """Verify promote_forward_rows takes exact official opening price from manifest without back-calculating."""
+    import hashlib
+
     actuals_dir = tmp_path / "data" / "evidence" / "actuals"
     actuals_dir.mkdir(parents=True, exist_ok=True)
 
@@ -203,8 +205,9 @@ def test_promote_forward_rows_uses_manifest_listing_price_without_drift(tmp_path
     listing_date = "2026-11-20"
     slug = "verified-precision-limited"
 
+    snap_bytes = b"<html><body>Open 334.40</body></html>"
     snap_file = actuals_dir / f"{listing_date}_{slug}_abc123.html"
-    snap_file.write_text("<html><body>Open 334.40</body></html>")
+    snap_file.write_bytes(snap_bytes)
 
     manifest_file = actuals_dir / f"{listing_date}_{slug}_abc123.json"
     manifest_data = {
@@ -215,6 +218,7 @@ def test_promote_forward_rows_uses_manifest_listing_price_without_drift(tmp_path
         "computed_listing_gain_pct": 23.39,
         "verification_status": "VERIFIED_IN_SNAPSHOT",
         "snapshot_path": f"data/evidence/actuals/{snap_file.name}",
+        "snapshot_sha256": hashlib.sha256(snap_bytes).hexdigest(),
     }
     manifest_file.write_text(json.dumps(manifest_data))
 
@@ -239,9 +243,8 @@ def test_promote_forward_rows_uses_manifest_listing_price_without_drift(tmp_path
         "pred_prob_gt10": 0.85,
         "gmp_pct_at_scoring": 20.0,
         "actual_gain_pct": "23.39",
-        "official_opening_price": "334.4",
         "status": "FORWARD",
-        "notes": f"outcome_source=tier1; snapshot={snap_file.as_posix()}",
+        "notes": f"outcome_source=tier1; snapshot={snap_file.name}",
     }
     pd.DataFrame([forward_row]).to_csv(log_file, index=False)
 
