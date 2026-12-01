@@ -39,7 +39,7 @@ def test_retrain_challenger_preserves_champion():
 
 
 def test_retrain_challenger_returns_governance_metrics():
-    """Verify that run_challenger_comparison returns all policy checklist metrics."""
+    """Verify that run_challenger_comparison returns all leak-free policy checklist metrics."""
     from scripts.retrain_challenger import run_challenger_comparison
 
     res = run_challenger_comparison(MASTER_DATA, rolling=False)
@@ -47,11 +47,16 @@ def test_retrain_challenger_returns_governance_metrics():
         "mae_champ", "mae_challenger", "point_diff", "ci_95",
         "ece_champ", "ece_challenger", "brier_champ", "brier_challenger",
         "auc_champ", "auc_challenger", "champ_cov", "chall_cov",
-        "eligible_for_review"
+        "eligible_for_review", "n_eval", "champ_half_width", "chall_half_width",
+        "holdout_excluded_count", "champ_train_end", "chall_train_end", "status",
     ]
     for k in required_keys:
         assert k in res, f"Missing key '{k}' in challenger evaluation output dictionary"
         assert res[k] is not None, f"Key '{k}' in challenger output must not be None"
+    assert res["holdout_excluded_count"] == 149
+    assert res["n_eval"] == 53
+    assert res["champ_train_end"] == "2025-05-28"
+    assert res["chall_half_width"] != res["champ_half_width"]
 
 
 def test_refactored_scripts_run_cleanly():
@@ -75,7 +80,7 @@ def test_refactored_scripts_run_cleanly():
 
 
 def test_retrain_challenger_generates_markdown_report(tmp_path):
-    """D-083: Verify retrain_challenger.py writes comparison markdown report when requested."""
+    """D-083 / D-140: Verify retrain_challenger.py writes leak-free comparison markdown report."""
     from scripts.retrain_challenger import run_challenger_comparison
     report_file = tmp_path / "challenger_report.md"
 
@@ -86,6 +91,9 @@ def test_retrain_challenger_generates_markdown_report(tmp_path):
     assert "Point MAE" in content
     assert "Governance Decision" in content
     assert "Champion Artifact" in content
+    assert "n=53" in content
+    assert "Holdout Rows Excluded" in content
+    assert "Challenger 80% Conformal Half-Width" in content
 
 
 def _split_workflow_jobs(content: str) -> tuple[str, str]:

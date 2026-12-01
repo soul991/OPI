@@ -28,17 +28,21 @@ Before any new forward test rows can be incorporated into training partitions:
 
 ## 3. Champion vs. Challenger Protocol
 
-When retraining is triggered, the new model is designated as a **Challenger** and evaluated against the active **Champion**:
+When retraining is triggered, the new model is designated as a **Challenger** and evaluated against the active **Champion** (`scripts/retrain_challenger.py`):
 
-1. **Identical Out-of-Sample Split**: Both models must be evaluated on the identical expanding walk-forward rolling-origin partitions across historical quarters.
+1. **Holdout Isolation & Strict Out-of-Sample Intersection (`D-140`)**:
+   - All `data/ipo_holdout_test.csv` rows are strictly excluded prior to training, calibration, tuning, or evaluation.
+   - Both the active Champion (using its registered `training_window` end date in `model/registry.json`) and the Challenger are evaluated strictly after each model's own last training date ($\text{listing\_date} > \max(\text{champ\_train\_end}, \text{chall\_train\_end})$).
+   - Both models are compared strictly on the identical intersected set of eligible out-of-sample rows, and the evaluated sample count $n$ is always reported. Under walk-forward evaluation (`rolling=True`), only post-cutoff quarters are evaluated against pre-fold Challenger fits; `--no-rolling` executes a single static pre/post-cutoff split strictly past $\max(\text{champ\_train\_end}, \text{chall\_train\_end})$.
+   - If fewer than $20$ paired out-of-sample rows remain ($n < 20$, matching Section 6), evaluation fails closed as `insufficient data (n=...)` (`DO NOT PROMOTE`) without lowering any promotion threshold.
 2. **Paired Statistical Comparison**:
    - Resampling: 2,000 paired bootstrap iterations with a fixed random seed (`seed = 42`).
    - Difference metric: $\Delta\text{MAE} = \text{MAE}_{\text{Challenger}} - \text{MAE}_{\text{Champion}}$.
    - Confidence interval: 95% empirical bootstrap percentile interval $[CI_{2.5\%}, CI_{97.5\%}]$.
 3. **Calibration & Coverage Benchmarks**:
    - Expected Calibration Error (ECE): Challenger Equal-Frequency ECE must not exceed Champion ECE by more than 0.01.
-   - Brier Score Loss: Challenger must demonstrate equal or lower mean squared probability error.
-   - Conformal Coverage: Empirical coverage at nominal 80% level must remain within $[75.0\%, 95.0\%]$ on pooled issues and not deteriorate on tail pops ($> 50\%$ gain).
+   - Brier Score Loss: Challenger must demonstrate equal or lower mean squared probability error (parity ceiling $\text{Brier}_{\text{Chall}} \le \text{Brier}_{\text{Champ}} + 0.005$ in automated checks).
+   - Conformal Coverage: Empirical coverage at nominal 80% level must remain within $[75.0\%, 95.0\%]$ on pooled issues and not deteriorate on tail pops ($> 50\%$ gain). Challenger coverage must use Challenger's own 80% calibration residual quantile computed from its held-out calibration split (or report `"not computed"` when calibration is unavailable, failing closed); Champion's `conformal_half_width_80` must never be reused for Challenger.
 
 ---
 
