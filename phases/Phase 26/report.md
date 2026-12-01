@@ -106,7 +106,7 @@ In accordance with Phase 26 governance rules:
 | **M-28** | Medium | **FIXED** | `catalyst/opi_trigger/main.py` | `1ad2e0b` | Listing window collision into preview and unhandled fallback retries; separated cron time windows and added fallback retries. | `tests/test_part1_hardening.py::test_catalyst_trigger_stage_window_and_fallback_retries` |
 | **M-29** | Medium | **PARTIAL** | `opi/stage_listing.py`<br>`scripts/preview_vs_forward.py` | `1ad2e0b` | Fixed datetime parsing and NaN guards in both files (`test_listing_alert_old_ipo_suppressed` covers `stage_listing.py` dates), but `stage_listing.py` NaN formatting and `preview_vs_forward._parse_date` lack direct unit tests (tracked as `D-143`). | `tests/test_part1_hardening.py::test_preview_vs_forward_fmt_pct_nan_prevention` (`fmt_pct` only) |
 | **M-30** | Medium | **PARTIAL** | `scripts/*`<br>`opi/report.py` | `9834660` | Hardcoded dates and timestamps in legacy reporting scripts not verified by dynamic date tests. | (None; demoted per governance rule) |
-| **M-31** | Medium | **FIXED** | `tests/*` | `9834660` | Unmocked live network calls in unit tests; instituted global network quarantine fixture in `tests/conftest.py`. | `tests/test_part5_quality.py::test_global_network_quarantine_active` |
+| **M-31** | Medium | **FIXED** | `tests/*` | `115e7b7` | Unmocked live network calls in unit tests; instituted fail-loud `RuntimeError` network quarantine fixture in `tests/conftest.py` (`9834660` initially returned 404 stub). | `tests/test_part5_quality.py::test_global_network_quarantine_active` |
 
 ---
 
