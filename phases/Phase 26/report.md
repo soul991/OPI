@@ -1,5 +1,12 @@
 # Phase 26 Reconciled Audit Ledger & Verification Report
 
+## ERRATA (Phase 27 Part 1 Gate A)
+Phase 27 Part 1 verification audited all cited commits and tests in this report:
+- **Reopened (`M-10`):** `6b972c0` never touched `scripts/score_ipo.py`; status changed to `REOPENED` ("reopened by audit A01/A10, fixed in a later remediation phase"; tracked in `DEFECTS.md` as `D-139`).
+- **Marked `OPEN` / `PARTIAL` (`H-21`, `M-6`, `M-18`, `M-29`):** `H-21` (`59ea55d` never touched `scripts/retrain_challenger.py`, tracked as `D-140` `OPEN`); `M-6` (`83acf36` updated `pyproject.toml` only, `requirements.lock` tracked as `D-141` `OPEN`); `M-18` and `M-29` demoted to `PARTIAL` due to incomplete direct regression test coverage (test gaps tracked as `D-142` and `D-143` `OPEN`).
+- **Corrected citations:** Fixed commit/file/test/description citations for `H-3`, `H-4`, `H-5`, `H-6`, `H-7`, `H-13`, `M-20`, and `M-31`.
+- **Reconciled accounting:** Original ledger rows summed to 58 FIXED / 21 PARTIAL (misreported as 57 / 22); after Phase 27 Part 1 corrections, ledger totals are **53 FIXED, 24 PARTIAL, 1 OPEN, 1 REOPENED** (79 total).
+
 ## 1. Executive Summary & Audit Accounting
 This document establishes the verified, ground-truth audit ledger for all 79 findings identified during the comprehensive codebase audit initiated on 2026-11-18 for `github.com/soul991/OPI`.
 
@@ -10,13 +17,13 @@ In accordance with Phase 26 governance rules:
 - Findings requiring external infrastructure, unmaintained interactive CLIs, or dead-code removal without active unit tests are not claimed as fixed.
 
 ### Summary Accounting Table
-| Severity | Total Findings | Verified FIXED (Commit + Test Fails on Revert) | PARTIAL (Partial / Unverified by Unit Test) | OPEN (Untouched) |
+| Severity | Total Findings | Verified FIXED (Commit + Test Fails on Revert) | PARTIAL (Partial / Unverified by Unit Test) | OPEN / REOPENED |
 | :--- | :---: | :---: | :---: | :---: |
 | **Critical** | 11 | 10 | 1 | 0 |
-| **High** | 28 | 25 | 3 | 0 |
-| **Medium** | 31 | 19 | 12 | 0 |
+| **High** | 28 | 24 | 3 | 1 OPEN (`H-21`) |
+| **Medium** | 31 | 16 | 14 | 1 REOPENED (`M-10`) |
 | **Low** | 9 | 3 | 6 | 0 |
-| **Total** | **79** | **57** | **22** | **0** |
+| **Total** | **79** | **53** | **24** | **2 (1 OPEN, 1 REOPENED)** |
 
 ---
 
@@ -39,7 +46,7 @@ In accordance with Phase 26 governance rules:
 
 ---
 
-### High Findings (28 Total: 25 FIXED, 3 PARTIAL)
+### High Findings (28 Total: 24 FIXED, 3 PARTIAL, 1 OPEN)
 | Finding ID | Severity | Status | File(s) | Real Fixing Commit | Description | Named Test |
 | :---: | :---: | :---: | :--- | :---: | :--- | :--- |
 | **H-1** | High | **FIXED** | `.github/workflows/daily.yml` | `6863d50` | `daily.yml` bypassed `verify_all.py` failure gate; added `steps.verify_all.outcome == 'success'` commit gate. | `tests/test_ci.py::test_daily_workflow_commits_data_gated_on_verify_all_success` |
@@ -73,7 +80,7 @@ In accordance with Phase 26 governance rules:
 
 ---
 
-### Medium Findings (31 Total: 19 FIXED, 12 PARTIAL)
+### Medium Findings (31 Total: 16 FIXED, 14 PARTIAL, 1 REOPENED)
 | Finding ID | Severity | Status | File(s) | Real Fixing Commit | Description | Named Test |
 | :---: | :---: | :---: | :--- | :---: | :--- | :--- |
 | **M-1** | Medium | **PARTIAL** | Issue #29 | `47d56b0` | Stale Alert Issue #29 closed on GitHub; no local automated unit test can assert cloud issue state without network. | (None; GitHub operational issue state) |

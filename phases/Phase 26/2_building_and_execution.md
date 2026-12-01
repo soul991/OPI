@@ -59,7 +59,7 @@ All tasks were executed sequentially with strict compliance to repository govern
   2. Replaced rebased or speculative commit hashes with verified git commits from real history (`6863d50`, `5cdf59b`, `cab92a5`, `42bbe79`, `0bc2b4b`, `79a0f82`, `6b972c0`, `47d56b0`, `1ec4493`, `527e890`, `18d77b1`, `0330d68`, `1ad2e0b`, `9aa02e1`, `83acf36`, `9834660`, `59ea55d`, `b6d47e1`).
   3. Mapped every finding to its corresponding automated test in `tests/`.
   4. Enforced strict governance: Any finding lacking an automated unit test that provably fails on revert was demoted to **PARTIAL**.
-  5. Accounting reconciliation: **57 FIXED, 22 PARTIAL, 0 OPEN** (Total: 79 findings).
+  5. Accounting reconciliation: **53 FIXED, 24 PARTIAL, 1 OPEN, 1 REOPENED** (Total: 79 findings; updated via Phase 27 Part 1 Gate A errata from initial miscounted 57 FIXED / 22 PARTIAL).
 - **Commit:** `c236b04` `docs(phase26): reconcile audit ledger with verified git history and tests (Part 2)`
 
 ---
