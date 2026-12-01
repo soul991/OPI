@@ -169,6 +169,14 @@ OPI/
 ### 0. Windows Setup & Environment Notes
 When running pytest on Windows environments where global or external site-packages plugins (such as `pytest-ethereum`) might be loaded by pytest, pass `-p no:pytest_ethereum` or configure `addopts = -p no:pytest_ethereum` in your local pytest flags to prevent unneeded dependency conflicts. In PowerShell, ensure UTF-8 output encoding is active (`$env:PYTHONIOENCODING = "utf-8"`).
 
+### 0a. Python 3.11 Local Environment (`.venv311`)
+This project targets Python `3.11` (see `.python-version` and `pyproject.toml`). On macOS with Homebrew Python 3.11, create and verify an isolated hash-verified `.venv311` environment:
+```bash
+/opt/homebrew/bin/python3.11 -m venv .venv311
+.venv311/bin/python -m pip install --require-hashes -r requirements.lock
+.venv311/bin/python -m pytest -q
+```
+
 
 ### 1. Environment Configuration
 Copy `.env.example` to `.env` (gitignored) and configure your LLM provider:

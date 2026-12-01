@@ -7,6 +7,7 @@ import re
 import sys
 import subprocess
 from pathlib import Path
+from typing import Any
 import pytest
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -147,18 +148,66 @@ def test_pages_published_and_guarded():
 
 
 def test_requirements_lock_and_ci_pinning():
-    """D-059: Pinned requirements.lock exists and workflows install from it."""
+    """D-059: Pinned requirements.lock exists and workflows install from it with --require-hashes."""
     lock_file = ROOT_DIR / "requirements.lock"
     assert lock_file.exists(), "requirements.lock must exist"
     lock_text = lock_file.read_text(encoding="utf-8")
     for pkg in ("pandas==", "numpy==", "scikit-learn==", "joblib==", "yfinance==", "pytest=="):
         assert pkg in lock_text, f"{pkg} must be pinned in requirements.lock"
+    assert "--hash=sha256:" in lock_text, "requirements.lock must carry sha256 hashes"
 
     daily_file = ROOT_DIR / ".github" / "workflows" / "daily.yml"
-    assert "pip install -r requirements.lock" in daily_file.read_text(encoding="utf-8")
+    assert "pip install --require-hashes -r requirements.lock" in daily_file.read_text(encoding="utf-8")
 
     retrain_file = ROOT_DIR / ".github" / "workflows" / "monthly_retrain.yml"
-    assert "pip install -r requirements.lock" in retrain_file.read_text(encoding="utf-8")
+    assert "pip install --require-hashes -r requirements.lock" in retrain_file.read_text(encoding="utf-8")
+
+
+def test_canary_sole_require_hashes_exemption_and_python_311():
+    """Phase 30: canary.yml is the sole workflow exempt from --require-hashes, uses 3.11, and never writes/commits/pushes."""
+    wf_dir = ROOT_DIR / ".github" / "workflows"
+    wf_files = sorted(wf_dir.glob("*.yml"))
+    assert len(wf_files) >= 6
+
+    exempt_wfs = []
+    for wf in wf_files:
+        text = wf.read_text(encoding="utf-8")
+        data = _load_workflow_yaml(wf)
+        jobs = data["jobs"]
+
+        # Every setup-python step across all workflows must target Python 3.11
+        assert "python-version: '3.11'" in text, f"{wf.name} must pin python-version: '3.11'"
+        for job_name, job in jobs.items():
+            for step in job["steps"]:
+                uses = str(step.get("uses", ""))
+                if "actions/setup-python" in uses:
+                    assert str((step.get("with") or {}).get("python-version")) == "3.11", (
+                        f"{wf.name}:{job_name} setup-python must use '3.11'"
+                    )
+
+        if wf.name == "canary.yml":
+            exempt_wfs.append(wf.name)
+            assert "pip install --upgrade -r requirements.txt" in text
+            assert "EXEMPTION" in text or "exempt" in text.lower(), (
+                "canary.yml must document its --require-hashes exemption in a comment"
+            )
+            assert (data.get("permissions") or {}).get("contents") == "read"
+            for job_name, job in jobs.items():
+                for step in job["steps"]:
+                    blob = _step_blob(step)
+                    for forbidden in ("git push", "git commit", "git add", "gh pr create"):
+                        assert forbidden not in blob, f"canary.yml:{job_name} must not run '{forbidden}'"
+        else:
+            install_count = text.count("pip install --require-hashes -r requirements.lock")
+            assert install_count >= len(jobs), (
+                f"{wf.name} must use 'pip install --require-hashes -r requirements.lock' in every job "
+                f"(found {install_count} for {len(jobs)} job(s))"
+            )
+            assert not re.search(r"pip\s+install\s+-r\s+requirements\.lock", text), (
+                f"{wf.name} must not run 'pip install -r requirements.lock' without --require-hashes"
+            )
+
+    assert exempt_wfs == ["canary.yml"]
 
 
 def test_failure_alert_and_force_fail_configured():

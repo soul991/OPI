@@ -47,7 +47,7 @@ jobs:
         run: |
           set -o pipefail
           python -m pip install --upgrade pip 2>&1 | tee step_output.txt
-          pip install -r requirements.lock 2>&1 | tee -a step_output.txt
+          pip install --require-hashes -r requirements.lock 2>&1 | tee -a step_output.txt
 
       - name: Check Forced Failure Flag
         id: check_forced_failure

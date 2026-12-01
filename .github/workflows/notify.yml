@@ -60,7 +60,7 @@ jobs:
         run: |
           set -o pipefail
           python -m pip install --upgrade pip
-          pip install -r requirements.lock
+          pip install --require-hashes -r requirements.lock
 
       - name: Check Forced Failure Flag
         id: check_forced_failure

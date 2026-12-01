@@ -598,6 +598,122 @@ def check_evidence_write_guard():
     add("PASS" if not hits else "FAIL", "no unguarded evidence writes in opi/ or scripts/", ", ".join(hits[:5]))
 
 
+def _parse_lock_entries(text: str) -> list[tuple[int, str]]:
+    """Parse logical non-comment entries from a requirements lockfile, joining `\\` continuations."""
+    entries: list[tuple[int, str]] = []
+    buf: list[str] = []
+    start_line: int | None = None
+    for lineno, raw_line in enumerate(text.splitlines(), 1):
+        if not raw_line.strip():
+            if buf and start_line is not None:
+                entries.append((start_line, " ".join(buf)))
+                buf = []
+                start_line = None
+            continue
+        cleaned = re.sub(r"(^|\s)#.*$", "", raw_line).strip()
+        if not cleaned:
+            continue
+        if start_line is None:
+            start_line = lineno
+        continued = cleaned.endswith("\\")
+        part = cleaned[:-1].strip() if continued else cleaned
+        if part:
+            buf.append(part)
+        if not continued:
+            entries.append((start_line, " ".join(buf)))
+            buf = []
+            start_line = None
+    if buf and start_line is not None:
+        entries.append((start_line, " ".join(buf)))
+    return entries
+
+
+def _iter_logical_shell_lines(text: str) -> list[tuple[int, str]]:
+    """Join backslash-continued lines in workflow text while skipping comment-only lines."""
+    logical: list[tuple[int, str]] = []
+    buf: list[str] = []
+    start_line: int | None = None
+    for lineno, raw_line in enumerate(text.splitlines(), 1):
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            if not stripped and buf and start_line is not None:
+                logical.append((start_line, " ".join(buf)))
+                buf = []
+                start_line = None
+            continue
+        cleaned = re.sub(r"\s+#.*$", "", raw_line).rstrip()
+        if not cleaned.strip():
+            continue
+        if start_line is None:
+            start_line = lineno
+        continued = cleaned.endswith("\\")
+        part = cleaned[:-1].strip() if continued else cleaned.strip()
+        if part:
+            buf.append(part)
+        if not continued:
+            logical.append((start_line, " ".join(buf)))
+            buf = []
+            start_line = None
+    if buf and start_line is not None:
+        logical.append((start_line, " ".join(buf)))
+    return logical
+
+
+def check_hashes(root_dir: Path | None = None):
+    """Fail if any requirements.lock entry lacks --hash=sha256: or non-canary workflows omit --require-hashes."""
+    base = ROOT if root_dir is None else Path(root_dir)
+    lock_path = base / "requirements.lock"
+    if not lock_path.is_file():
+        add("FAIL", "requirements.lock entries all carry sha256 hashes", "requirements.lock missing")
+    else:
+        entries = _parse_lock_entries(lock_path.read_text(encoding="utf-8", errors="replace"))
+        if not entries:
+            add("FAIL", "requirements.lock entries all carry sha256 hashes", "0 entries in requirements.lock")
+        else:
+            missing_hash = [
+                f"line {lineno}: {entry.split()[0]}"
+                for lineno, entry in entries
+                if not re.search(r"(?:^|\s)--hash=sha256:[0-9a-fA-F]+(?=\s|$)", entry)
+            ]
+            add(
+                "FAIL" if missing_hash else "PASS",
+                "requirements.lock entries all carry sha256 hashes",
+                ", ".join(missing_hash[:5]) if missing_hash else f"{len(entries)} entries verified",
+            )
+
+    wf_dir = base / ".github" / "workflows"
+    if not wf_dir.is_dir():
+        add("FAIL", "workflows enforce --require-hashes on requirements install (canary.yml sole exemption)", ".github/workflows/ missing")
+        return
+    wf_files = sorted(list(wf_dir.glob("*.yml")) + list(wf_dir.glob("*.yaml")))
+    if not wf_files:
+        add("FAIL", "workflows enforce --require-hashes on requirements install (canary.yml sole exemption)", "no workflow files found")
+        return
+
+    bad_workflows: list[str] = []
+    checked = 0
+    for wf in wf_files:
+        if wf.name == "canary.yml":
+            continue
+        checked += 1
+        text = wf.read_text(encoding="utf-8", errors="replace")
+        for lineno, line in _iter_logical_shell_lines(text):
+            for seg in re.split(r"\s*(?:&&|\|\||;|\|)\s*", line):
+                if not re.search(r"\bpip(?:3(?:\.\d+)?)?\s+install\b", seg):
+                    continue
+                installs_reqs = bool(
+                    re.search(r"(?:^|\s)(?:-r|--requirement)(?:\s|=|$)|requirements[^\s]*\.(?:txt|lock)\b", seg)
+                )
+                if installs_reqs and not re.search(r"(?:^|\s)--require-hashes(?:\s|$)", seg):
+                    bad_workflows.append(f"{wf.name}:{lineno}")
+
+    add(
+        "FAIL" if bad_workflows else "PASS",
+        "workflows enforce --require-hashes on requirements install (canary.yml sole exemption)",
+        ", ".join(bad_workflows[:5]) if bad_workflows else f"{checked} non-canary workflows verified",
+    )
+
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--no-tests", action="store_true"); a = ap.parse_args()
     check_hygiene()
@@ -606,7 +722,8 @@ def main():
     m = check_master()
     fns = [lambda: check_gmp(m), check_forward, check_phases_and_defects, check_git, check_recompute,
            check_ci_model, check_immutable_history, lambda: check_gmp_outliers_evidence(m),
-           check_mock_quarantine, check_forward_grounding, check_phase21_alerts, check_evidence_write_guard]
+           check_mock_quarantine, check_forward_grounding, check_phase21_alerts, check_evidence_write_guard,
+           check_hashes]
     if not a.no_tests:
         fns.append(check_fresh_clone)
     for fn in fns:
