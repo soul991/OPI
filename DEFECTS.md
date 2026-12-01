@@ -145,5 +145,6 @@
 | D-139 | 26 | M-10 (`scripts/score_ipo.py`): hardcoded `start="2026-08-01"` (audit A10) and unfiltered `recent_ipo_avg_gain` lookahead (audit A01) — commit `6b972c0` never touched `scripts/score_ipo.py`; reopened by audit A01/A10, fixed in a later remediation phase. | Medium | REOPENED | 28 | - |
 | D-140 | 26 | H-21 (`scripts/retrain_challenger.py`): commit `59ea55d` never touched `scripts/retrain_challenger.py`; `v4.0.0-champion` training-window leakage across `2022Q1`+ remains unresolved and `tests/test_part5_quality.py::test_challenger_retrain_no_window_leakage` is decoupled. | High | OPEN | 28 | - |
 | D-141 | 26 | M-6 / A11 (`requirements.lock`): commit `83acf36` updated `pyproject.toml` only; `requirements.lock` was untouched since `3346b65` and still omits transitive dependencies and `--require-hashes`. | Medium | OPEN | 28 | - |
+| D-142 | 26 | M-18 (`opi/actuals.py`, `opi/outcomes.py`): `6b972c0` fixed `>= ₹1,000` comma parsing, but `Phase 26/report.md` cited `tests/test_ingest.py::test_parse_chittorgarh_overview_comma_prices` (`opi.ingest` only); no dedicated test covers `opi.actuals.parse_source_value_metadata`/`record_actual_from_tier2b` or `opi.outcomes.fetch_tier2b_independent_sources` comma parsing. | Low | OPEN | 28 | - |
 
 * Note on D-107: D-107 had an orphan registry entry (v4.1.0-202611), found in the Part 2 audit and fixed here.
