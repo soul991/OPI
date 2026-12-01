@@ -35,6 +35,7 @@ if model_dir not in sys.path:
 
 from model.train import prep, PlattCalibrator, FEATURES, CAT, NUM
 from opi.outcomes import effective_outcome
+from opi.score import ModelIntegrityError, verified_joblib_load, verify_model_artifact
 
 IST = timezone(timedelta(hours=5, minutes=30))
 REGISTRY_PATH = ROOT_DIR / "model" / "registry.json"
@@ -292,7 +293,7 @@ def train_monthly_shadow_model(
 
     # Verify artifact loads cleanly
     try:
-        loaded = joblib.load(artifact_full_path)
+        loaded = verified_joblib_load(artifact_full_path, sha256_hash, label=version_name)
         assert "reg" in loaded and "clf" in loaded and "cal_clf" in loaded, "Corrupt model artifact dictionary"
     except Exception as e:
         if artifact_full_path.exists():
@@ -467,45 +468,63 @@ def evaluate_shadow_promotions(
 
         champ_at_eval_start = champ_version
 
-        # H-20: Artifact existence and SHA checks
-        cand_rel_path = mod_meta.get("artifact_path")
-        if cand_rel_path:
-            cand_full_path = ROOT_DIR / cand_rel_path
-            if not cand_full_path.exists():
-                dec = {
-                    "decided_at": decided_at,
-                    "candidate": mod_name,
-                    "champion": champ_at_eval_start,
-                    "n_pairs": 0,
-                    "mae_candidate": "",
-                    "mae_champion": "",
-                    "delta": "",
-                    "ci_low": "",
-                    "ci_high": "",
-                    "decision": "KEEP",
-                    "reason": f"Artifact missing at {cand_rel_path}",
-                }
-                decisions.append(dec)
-                continue
-            if mod_meta.get("sha256"):
-                with open(cand_full_path, "rb") as f:
-                    cand_sha = hashlib.sha256(f.read()).hexdigest()
-                if cand_sha != mod_meta["sha256"]:
-                    dec = {
-                        "decided_at": decided_at,
-                        "candidate": mod_name,
-                        "champion": champ_at_eval_start,
-                        "n_pairs": 0,
-                        "mae_candidate": "",
-                        "mae_champion": "",
-                        "delta": "",
-                        "ci_low": "",
-                        "ci_high": "",
-                        "decision": "KEEP",
-                        "reason": f"Artifact SHA256 {cand_sha} does not match registry {mod_meta['sha256']}",
-                    }
-                    decisions.append(dec)
-                    continue
+        # Fail-closed SHA-256 verification of BOTH champion and candidate before evaluation/load
+        def _resolve_artifact_path(meta: Any) -> Optional[Path]:
+            if not isinstance(meta, dict):
+                return None
+            rel = meta.get("artifact_path")
+            if not isinstance(rel, str) or not rel.strip():
+                return None
+            cand = Path(rel)
+            return cand if cand.is_absolute() else (ROOT_DIR / cand)
+
+        integrity_failure_reason: Optional[str] = None
+        champ_meta = models.get(champ_at_eval_start)
+        if not isinstance(champ_meta, dict):
+            integrity_failure_reason = (
+                f"Model integrity / SHA256 verification failed for champion '{champ_at_eval_start}': "
+                "missing registry entry"
+            )
+        else:
+            try:
+                verify_model_artifact(
+                    _resolve_artifact_path(champ_meta),  # type: ignore[arg-type]
+                    champ_meta.get("sha256"),
+                    label=champ_at_eval_start,
+                )
+            except ModelIntegrityError as exc:
+                integrity_failure_reason = (
+                    f"Model integrity / SHA256 verification failed for champion '{champ_at_eval_start}': {exc}"
+                )
+
+        if integrity_failure_reason is None:
+            try:
+                verify_model_artifact(
+                    _resolve_artifact_path(mod_meta),  # type: ignore[arg-type]
+                    mod_meta.get("sha256"),
+                    label=mod_name,
+                )
+            except ModelIntegrityError as exc:
+                integrity_failure_reason = (
+                    f"Model integrity / SHA256 verification failed for candidate '{mod_name}': {exc}"
+                )
+
+        if integrity_failure_reason is not None:
+            dec = {
+                "decided_at": decided_at,
+                "candidate": mod_name,
+                "champion": champ_at_eval_start,
+                "n_pairs": 0,
+                "mae_candidate": "",
+                "mae_champion": "",
+                "delta": "",
+                "ci_low": "",
+                "ci_high": "",
+                "decision": "KEEP",
+                "reason": integrity_failure_reason,
+            }
+            decisions.append(dec)
+            continue
 
         cand_df = mv_df[mv_df["model_version"] == mod_name].copy()
         champ_df = mv_df[mv_df["model_version"] == champ_at_eval_start].copy()
@@ -677,7 +696,10 @@ def evaluate_shadow_promotions(
 
     # Log decisions to promotions_log.csv only when execute=True and no integrity failure occurred
     if execute and decisions:
-        has_sha_mismatch = any("SHA256" in d.get("reason", "") for d in decisions)
+        has_sha_mismatch = any(
+            "SHA256" in d.get("reason", "") or "integrity" in d.get("reason", "").lower()
+            for d in decisions
+        )
         if not has_sha_mismatch:
             file_exists = promo_path.exists() and promo_path.stat().st_size > 0
             with open(promo_path, "a", newline="", encoding="utf-8") as f:

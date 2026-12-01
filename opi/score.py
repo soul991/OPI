@@ -1,13 +1,81 @@
 """Authoritative single scoring module for OPI predictions and evaluations."""
 
+import hashlib
+import hmac
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Dict, Any, Union, Tuple, Optional
 import joblib
 import numpy as np
 import pandas as pd
+
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+class ModelIntegrityError(RuntimeError):
+    """Raised when a model artifact or registry entry fails SHA-256 verification."""
+
+
+def verify_model_artifact(
+    artifact_path: Union[str, Path],
+    expected_sha256: Optional[str],
+    *,
+    label: str = "model",
+) -> str:
+    """Verify a model artifact file against its expected 64-char SHA-256 hex digest.
+
+    Fails closed with ModelIntegrityError on missing/invalid digest, missing or
+    non-regular file, read error, or digest mismatch.
+    """
+    if not isinstance(expected_sha256, str):
+        raise ModelIntegrityError(
+            f"Missing or non-string SHA-256 digest in registry for {label}"
+        )
+    normalized_expected = expected_sha256.strip().lower()
+    if not _SHA256_HEX_RE.fullmatch(normalized_expected):
+        raise ModelIntegrityError(
+            f"Invalid SHA-256 digest format for {label}: expected 64 hex chars, got {expected_sha256!r}"
+        )
+
+    if artifact_path is None or (isinstance(artifact_path, str) and not artifact_path.strip()):
+        raise ModelIntegrityError(f"Missing artifact path for {label}")
+
+    path = Path(artifact_path)
+    if not path.exists() or not path.is_file():
+        raise ModelIntegrityError(
+            f"Model artifact missing or not a regular file for {label}: {path}"
+        )
+
+    hasher = hashlib.sha256()
+    try:
+        with open(path, "rb") as f:
+            while chunk := f.read(65536):
+                hasher.update(chunk)
+    except OSError as exc:
+        raise ModelIntegrityError(
+            f"Unable to read model artifact for {label} at {path}: {exc}"
+        ) from exc
+
+    actual_sha256 = hasher.hexdigest().lower()
+    if not hmac.compare_digest(actual_sha256, normalized_expected):
+        raise ModelIntegrityError(
+            f"Artifact SHA256 {actual_sha256} does not match registry {normalized_expected} for {label} at {path}"
+        )
+    return actual_sha256
+
+
+def verified_joblib_load(
+    artifact_path: Union[str, Path],
+    expected_sha256: Optional[str],
+    *,
+    label: str = "model",
+) -> Any:
+    """Verify SHA-256 integrity of artifact_path before calling joblib.load."""
+    verify_model_artifact(artifact_path, expected_sha256, label=label)
+    return joblib.load(Path(artifact_path))
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 model_dir = str(ROOT_DIR / "model")
@@ -98,43 +166,47 @@ def check_feature_ranges(
 
 
 def load_model_registry() -> Dict[str, Any]:
-    """Load model registry configuration."""
+    """Load model registry configuration, failing closed if missing or unreadable."""
     reg_path = ROOT_DIR / "model" / "registry.json"
-    if not reg_path.exists():
-        return {
-            "active_champion": "v4.0.0-champion",
-            "models": {
-                "v4.0.0-champion": {
-                    "artifact_path": "model/ipo_model_phase4.joblib",
-                    "model_version": "v4.0.0-champion",
-                    "conformal_half_width_80": DEFAULT_CONFORMAL_HALF_WIDTH_80
-                }
-            }
-        }
-    with open(reg_path, "r", encoding="utf-8") as f:
-        return json.load(f)
+    if not reg_path.exists() or not reg_path.is_file():
+        raise ModelIntegrityError(f"Model registry missing at {reg_path}")
+    try:
+        with open(reg_path, "r", encoding="utf-8") as f:
+            registry = json.load(f)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ModelIntegrityError(f"Failed to load model registry at {reg_path}: {exc}") from exc
+    if not isinstance(registry, dict):
+        raise ModelIntegrityError(f"Invalid model registry payload at {reg_path}")
+    return registry
 
 
 def load_champion_model(custom_artifact_path: Optional[str] = None) -> Tuple[Dict[str, Any], str, float]:
-    """Load the champion model artifact and return (artifact_dict, model_version, half_width)."""
+    """Load the verified champion model artifact and return (artifact_dict, model_version, half_width)."""
     registry = load_model_registry()
-    champ_key = registry.get("active_champion", "v4.0.0-champion")
-    champ_meta = registry.get("models", {}).get(champ_key, {})
-    
-    artifact_rel = custom_artifact_path or champ_meta.get("artifact_path", "model/ipo_model_phase4.joblib")
-    model_version = champ_meta.get("model_version", "v4.0.0-champion")
-    half_width = champ_meta.get("conformal_half_width_80", DEFAULT_CONFORMAL_HALF_WIDTH_80)
-    
-    full_path = ROOT_DIR / artifact_rel
-    if not full_path.exists():
-        # Fallback to Phase 2 if Phase 4 missing
-        full_path = ROOT_DIR / "model" / "ipo_model.joblib"
-        model_version = "v2.0.0-baseline"
-        
-    if not full_path.exists():
-        raise FileNotFoundError(f"Model artifact not found at {full_path}")
-        
-    artifact = joblib.load(full_path)
+    if not isinstance(registry, dict):
+        raise ModelIntegrityError("Model registry must be a JSON object")
+
+    champ_key = registry.get("active_champion")
+    if not isinstance(champ_key, str) or not champ_key.strip():
+        raise ModelIntegrityError("Model registry missing valid 'active_champion'")
+
+    models = registry.get("models")
+    if not isinstance(models, dict) or champ_key not in models or not isinstance(models[champ_key], dict):
+        raise ModelIntegrityError(f"Active champion '{champ_key}' missing from registry['models']")
+
+    champ_meta = models[champ_key]
+    artifact_rel = custom_artifact_path or champ_meta.get("artifact_path")
+    if not isinstance(artifact_rel, str) or not artifact_rel.strip():
+        raise ModelIntegrityError(f"Champion '{champ_key}' missing 'artifact_path' in registry")
+
+    model_version = champ_meta.get("model_version") or champ_key
+    half_width = float(champ_meta.get("conformal_half_width_80", DEFAULT_CONFORMAL_HALF_WIDTH_80))
+
+    cand_path = Path(artifact_rel)
+    full_path = cand_path if cand_path.is_absolute() else (ROOT_DIR / cand_path)
+    expected_sha256 = champ_meta.get("sha256")
+
+    artifact = verified_joblib_load(full_path, expected_sha256, label=champ_key)
     return artifact, model_version, half_width
 
 

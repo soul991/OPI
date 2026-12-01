@@ -268,29 +268,28 @@ def _score_and_record_shadow_models(
     active_champ = registry.get("active_champion")
     models = registry.get("models", {})
 
-    from opi.score import score_ipo
-    import joblib
+    from opi.score import ModelIntegrityError, score_ipo, verified_joblib_load
 
     for mod_name, mod_meta in models.items():
         if mod_name == active_champ:
+            continue
+        if not isinstance(mod_meta, dict):
             continue
         role = mod_meta.get("role") or ("champion" if mod_meta.get("champion") else "shadow")
         if role != "shadow":
             continue
         art_rel = mod_meta.get("artifact_path")
-        if not art_rel:
+        if not art_rel or not isinstance(art_rel, str):
+            logger.error(
+                f"SHA-256 verification failed for shadow artifact {mod_name} "
+                f"[ModelIntegrityError / integrity]: missing artifact_path"
+            )
             continue
-        art_path = ROOT_DIR / art_rel
-        if not art_path.exists():
-            continue
+        cand_path = Path(art_rel)
+        art_path = cand_path if cand_path.is_absolute() else (ROOT_DIR / cand_path)
         exp_sha = mod_meta.get("sha256")
-        if exp_sha:
-            actual_sha = hashlib.sha256(art_path.read_bytes()).hexdigest()
-            if actual_sha.lower() != exp_sha.lower():
-                logger.error(f"SHA-256 verification failed for shadow artifact {art_path}: expected {exp_sha}, got {actual_sha}")
-                continue
         try:
-            art = joblib.load(art_path)
+            art = verified_joblib_load(art_path, exp_sha, label=mod_name)
             res = score_ipo(features, custom_artifact=art, custom_model_version=mod_name)
             append_model_version_log(
                 scored_at=scored_at,
@@ -302,6 +301,11 @@ def _score_and_record_shadow_models(
                 pred_prob_gt10=res["prob_gt10"],
                 backfilled=False,
                 versions_path=versions_path,
+            )
+        except ModelIntegrityError as e:
+            logger.error(
+                f"SHA-256 verification failed for shadow artifact {art_path} ({mod_name}) "
+                f"[ModelIntegrityError / integrity]: {e}"
             )
         except Exception as e:
             logger.error(f"Shadow scoring failed for model {mod_name} on {company}: {e}")

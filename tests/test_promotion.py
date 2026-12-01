@@ -8,6 +8,7 @@ Validates:
 5. All evaluations and decisions logged to model/promotions_log.csv.
 """
 
+import hashlib
 import json
 from datetime import date
 from pathlib import Path
@@ -20,6 +21,16 @@ from opi.retrain import evaluate_shadow_promotions
 ROOT_DIR = Path(__file__).resolve().parents[1]
 
 
+def _make_test_artifact(tmp_path: Path, model_id: str) -> Dict[str, str]:
+    art = tmp_path / f"{model_id}.joblib"
+    payload = f"test-artifact-{model_id}".encode("utf-8")
+    art.write_bytes(payload)
+    return {
+        "artifact_path": str(art),
+        "sha256": hashlib.sha256(payload).hexdigest(),
+    }
+
+
 def test_promotion_not_enough_pairs(tmp_path: Path):
     """D-108: Fewer than 20 paired prospective predictions logs NOT_ENOUGH_PAIRS."""
     r_path = tmp_path / "registry.json"
@@ -30,12 +41,18 @@ def test_promotion_not_enough_pairs(tmp_path: Path):
     reg = {
         "active_champion": "v4.0.0-champion",
         "models": {
-            "v4.0.0-champion": {"model_version": "v4.0.0-champion", "champion": True, "role": "champion"},
+            "v4.0.0-champion": {
+                "model_version": "v4.0.0-champion",
+                "champion": True,
+                "role": "champion",
+                **_make_test_artifact(tmp_path, "v4.0.0-champion"),
+            },
             "v4.1.0-202611": {
                 "model_version": "v4.1.0-202611",
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-10-01",
+                **_make_test_artifact(tmp_path, "v4.1.0-202611"),
             },
         },
     }
@@ -86,12 +103,18 @@ def test_promotion_promote_when_all_criteria_met(tmp_path: Path):
     reg = {
         "active_champion": "v4.0.0-champion",
         "models": {
-            "v4.0.0-champion": {"model_version": "v4.0.0-champion", "champion": True, "role": "champion"},
+            "v4.0.0-champion": {
+                "model_version": "v4.0.0-champion",
+                "champion": True,
+                "role": "champion",
+                **_make_test_artifact(tmp_path, "v4.0.0-champion"),
+            },
             "v4.1.0-202611": {
                 "model_version": "v4.1.0-202611",
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-10-01",
+                **_make_test_artifact(tmp_path, "v4.1.0-202611"),
             },
         },
     }
@@ -147,12 +170,18 @@ def test_model_cannot_be_evaluated_on_training_data(tmp_path: Path):
     reg = {
         "active_champion": "v4.0.0-champion",
         "models": {
-            "v4.0.0-champion": {"model_version": "v4.0.0-champion", "champion": True, "role": "champion"},
+            "v4.0.0-champion": {
+                "model_version": "v4.0.0-champion",
+                "champion": True,
+                "role": "champion",
+                **_make_test_artifact(tmp_path, "v4.0.0-champion"),
+            },
             "v4.1.0-202611": {
                 "model_version": "v4.1.0-202611",
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-11-15",  # Training window extends to Nov 15
+                **_make_test_artifact(tmp_path, "v4.1.0-202611"),
             },
         },
     }
@@ -196,12 +225,18 @@ def test_promotion_keep_when_candidate_inferior(tmp_path: Path):
     reg = {
         "active_champion": "v4.0.0-champion",
         "models": {
-            "v4.0.0-champion": {"model_version": "v4.0.0-champion", "champion": True, "role": "champion"},
+            "v4.0.0-champion": {
+                "model_version": "v4.0.0-champion",
+                "champion": True,
+                "role": "champion",
+                **_make_test_artifact(tmp_path, "v4.0.0-champion"),
+            },
             "v4.1.0-202611": {
                 "model_version": "v4.1.0-202611",
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-10-01",
+                **_make_test_artifact(tmp_path, "v4.1.0-202611"),
             },
         },
     }
@@ -250,12 +285,18 @@ def test_promotion_cooldown_rejection(tmp_path: Path):
     reg = {
         "active_champion": "v4.0.0-champion",
         "models": {
-            "v4.0.0-champion": {"model_version": "v4.0.0-champion", "champion": True, "role": "champion"},
+            "v4.0.0-champion": {
+                "model_version": "v4.0.0-champion",
+                "champion": True,
+                "role": "champion",
+                **_make_test_artifact(tmp_path, "v4.0.0-champion"),
+            },
             "v4.1.0-202611": {
                 "model_version": "v4.1.0-202611",
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-10-01",
+                **_make_test_artifact(tmp_path, "v4.1.0-202611"),
             },
         },
     }
@@ -317,18 +358,25 @@ def test_promotion_cooldown_updated_inside_loop(tmp_path: Path):
     reg = {
         "active_champion": "v4.0.0-champion",
         "models": {
-            "v4.0.0-champion": {"model_version": "v4.0.0-champion", "champion": True, "role": "champion"},
+            "v4.0.0-champion": {
+                "model_version": "v4.0.0-champion",
+                "champion": True,
+                "role": "champion",
+                **_make_test_artifact(tmp_path, "v4.0.0-champion"),
+            },
             "v4.1.0-202611": {
                 "model_version": "v4.1.0-202611",
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-10-01",
+                **_make_test_artifact(tmp_path, "v4.1.0-202611"),
             },
             "v4.2.0-202611": {
                 "model_version": "v4.2.0-202611",
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-10-01",
+                **_make_test_artifact(tmp_path, "v4.2.0-202611"),
             },
         },
     }
@@ -386,12 +434,18 @@ def test_promotion_gate_execute_required(tmp_path: Path):
     reg = {
         "active_champion": "v4.0.0-champion",
         "models": {
-            "v4.0.0-champion": {"model_version": "v4.0.0-champion", "champion": True, "role": "champion"},
+            "v4.0.0-champion": {
+                "model_version": "v4.0.0-champion",
+                "champion": True,
+                "role": "champion",
+                **_make_test_artifact(tmp_path, "v4.0.0-champion"),
+            },
             "v4.1.0-202611": {
                 "model_version": "v4.1.0-202611",
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-10-01",
+                **_make_test_artifact(tmp_path, "v4.1.0-202611"),
             },
         },
     }
@@ -448,7 +502,12 @@ def test_promotion_gate_sha256_mismatch(tmp_path: Path):
     reg = {
         "active_champion": "v4.0.0-champion",
         "models": {
-            "v4.0.0-champion": {"model_version": "v4.0.0-champion", "champion": True, "role": "champion"},
+            "v4.0.0-champion": {
+                "model_version": "v4.0.0-champion",
+                "champion": True,
+                "role": "champion",
+                **_make_test_artifact(tmp_path, "v4.0.0-champion"),
+            },
             "v4.1.0-202611": {
                 "model_version": "v4.1.0-202611",
                 "champion": False,
@@ -509,13 +568,19 @@ def test_promotion_gate_coverage_thresholds(tmp_path: Path):
         reg = {
             "active_champion": "v4.0.0-champion",
             "models": {
-                "v4.0.0-champion": {"model_version": "v4.0.0-champion", "champion": True, "role": "champion"},
+                "v4.0.0-champion": {
+                    "model_version": "v4.0.0-champion",
+                    "champion": True,
+                    "role": "champion",
+                    **_make_test_artifact(tmp_path, "v4.0.0-champion"),
+                },
                 "v4.1.0-202611": {
                     "model_version": "v4.1.0-202611",
                     "champion": False,
                     "role": "shadow",
                     "training_window": "2010-01-01 to 2026-10-01",
                     "conformal_half_width_80": 5.0,
+                    **_make_test_artifact(tmp_path, "v4.1.0-202611"),
                 },
             },
         }
@@ -578,12 +643,18 @@ def test_promotion_gate_ece_delta_exceeded(tmp_path: Path):
     reg = {
         "active_champion": "v4.0.0-champion",
         "models": {
-            "v4.0.0-champion": {"model_version": "v4.0.0-champion", "champion": True, "role": "champion"},
+            "v4.0.0-champion": {
+                "model_version": "v4.0.0-champion",
+                "champion": True,
+                "role": "champion",
+                **_make_test_artifact(tmp_path, "v4.0.0-champion"),
+            },
             "v4.1.0-202611": {
                 "model_version": "v4.1.0-202611",
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-10-01",
+                **_make_test_artifact(tmp_path, "v4.1.0-202611"),
             },
         },
     }
@@ -635,12 +706,18 @@ def test_promotion_gate_outcome_corrections_applied(tmp_path: Path):
     reg = {
         "active_champion": "v4.0.0-champion",
         "models": {
-            "v4.0.0-champion": {"model_version": "v4.0.0-champion", "champion": True, "role": "champion"},
+            "v4.0.0-champion": {
+                "model_version": "v4.0.0-champion",
+                "champion": True,
+                "role": "champion",
+                **_make_test_artifact(tmp_path, "v4.0.0-champion"),
+            },
             "v4.1.0-202611": {
                 "model_version": "v4.1.0-202611",
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-10-01",
+                **_make_test_artifact(tmp_path, "v4.1.0-202611"),
             },
         },
     }
@@ -687,12 +764,18 @@ def test_failed_gate_cannot_change_registry_or_promotions_log(tmp_path: Path):
     reg = {
         "active_champion": "v4.0.0-champion",
         "models": {
-            "v4.0.0-champion": {"model_version": "v4.0.0-champion", "champion": True, "role": "champion"},
+            "v4.0.0-champion": {
+                "model_version": "v4.0.0-champion",
+                "champion": True,
+                "role": "champion",
+                **_make_test_artifact(tmp_path, "v4.0.0-champion"),
+            },
             "v4.1.0-202611": {
                 "model_version": "v4.1.0-202611",
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-10-01",
+                **_make_test_artifact(tmp_path, "v4.1.0-202611"),
             },
         },
     }
