@@ -256,23 +256,29 @@ def run_listing_stage(
         provenance_tier = "1"
 
         try:
+            from opi.actuals import latest_manifest
+
             slug = re.sub(r"[^a-z0-9]+", "-", comp.lower()).strip("-")
-            evidence_files = list((ROOT_DIR / "data" / "evidence" / "actuals").glob(f"{listing_date}_{slug}_*.json"))
-            if evidence_files:
-                ev_data = json.loads(evidence_files[0].read_text(encoding="utf-8"))
-                if "official_opening_price" in ev_data:
+            ev_data = latest_manifest(ROOT_DIR / "data" / "evidence" / "actuals", f"{listing_date}_{slug}")
+            if ev_data is not None:
+                if "official_opening_price" in ev_data and ev_data["official_opening_price"] is not None:
                     listing_open = float(ev_data["official_opening_price"])
-                if "source_host" in ev_data:
-                    h = ev_data["source_host"].lower()
+                if "source_host" in ev_data and ev_data["source_host"]:
+                    h = str(ev_data["source_host"]).lower()
                     if "bse" in h:
                         exchange = "BSE"
                     elif "nse" in h:
                         exchange = "NSE"
-                if "snapshot_sha256" in ev_data:
+                if "snapshot_sha256" in ev_data and ev_data["snapshot_sha256"]:
                     provenance_digest = f"SHA256:{ev_data['snapshot_sha256'][:12]}"
-                if "verification_status" in ev_data:
+                if "verification_status" in ev_data and ev_data["verification_status"]:
                     provenance_digest = ev_data["verification_status"]
-                provenance_tier = "2" if "tier2" in str(evidence_files[0].name) else "1"
+                outcome_src = str(ev_data.get("outcome_source", ""))
+                provenance_tier = (
+                    "2"
+                    if ("tier2" in str(ev_data.get("_manifest_path", "")) or outcome_src.startswith("tier2"))
+                    else "1"
+                )
         except Exception:
             pass
 

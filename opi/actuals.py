@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 import statistics
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import logging
 from pathlib import Path
@@ -407,6 +407,189 @@ def parse_source_value_metadata(
 
 
 
+def write_immutable(dir: Path | str, stem: str, ext: str, data: bytes) -> Path:
+    """Write data exclusively to `{stem}.{sha256[:16]}{ext}` without overwriting existing files."""
+    target_dir = Path(dir)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    norm_ext = f".{ext.lstrip('.')}" if ext else ""
+    full_hash = hashlib.sha256(data).hexdigest()
+    path = target_dir / f"{stem}.{full_hash[:16]}{norm_ext}"
+    try:
+        with path.open("xb") as fh:
+            fh.write(data)
+    except FileExistsError:
+        existing_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+        if existing_hash != full_hash:
+            raise ActualsEvidenceError(
+                f"Hash collision on immutable evidence path {path}: existing bytes differ from new payload."
+            )
+    return path
+
+
+def _read_json_dict(path: Path) -> Optional[dict]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _is_manifest_dict(data: Any) -> bool:
+    if not isinstance(data, dict):
+        return False
+    if any(
+        key in data
+        for key in (
+            "verification_status",
+            "sources",
+            "snapshot_sha256",
+            "snapshot_path",
+            "snapshot_file",
+            "official_opening_price",
+            "source_role",
+            "parsed_listing_price",
+        )
+    ):
+        return True
+    return "company" in data and "listing_date" in data
+
+
+def latest_manifest(dir: Path | str, stem: str) -> Optional[dict]:
+    """Resolve the newest immutable manifest revision for stem, with read-only legacy fallback."""
+    target_dir = Path(dir)
+    if not target_dir.is_dir():
+        return None
+
+    entries = [p for p in target_dir.iterdir() if p.is_file() and p.suffix == ".json"]
+
+    # 1. Exact revisioned: {stem}.manifest.<ts>.json
+    exact_rev_re = re.compile(rf"^{re.escape(stem)}\.manifest\.(.+)\.json$")
+    exact_revs: list[tuple[str, Path, dict]] = []
+    for p in entries:
+        m = exact_rev_re.match(p.name)
+        if m:
+            data = _read_json_dict(p)
+            if data is not None:
+                exact_revs.append((m.group(1), p, data))
+    if exact_revs:
+        exact_revs.sort(key=lambda item: (item[0], item[1].name), reverse=True)
+        _, best_path, best_data = exact_revs[0]
+        result = dict(best_data)
+        result["legacy"] = False
+        result["_manifest_path"] = str(best_path)
+        return result
+
+    # 2. Exact legacy: {stem}.manifest.json or {stem}.json
+    for legacy_name in (f"{stem}.manifest.json", f"{stem}.json"):
+        legacy_path = target_dir / legacy_name
+        if legacy_path.is_file():
+            data = _read_json_dict(legacy_path)
+            if data is not None:
+                result = dict(data)
+                result["legacy"] = True
+                result["_manifest_path"] = str(legacy_path)
+                return result
+
+    # 3. Suffixed revisioned: {stem}_*.manifest.<ts>.json (respecting '_' stem boundary)
+    suffixed_rev_re = re.compile(rf"^{re.escape(stem)}_[^/\\]+\.manifest\.(.+)\.json$")
+    suffixed_revs: list[tuple[str, Path, dict]] = []
+    for p in entries:
+        m = suffixed_rev_re.match(p.name)
+        if m:
+            data = _read_json_dict(p)
+            if data is not None:
+                suffixed_revs.append((m.group(1), p, data))
+    if suffixed_revs:
+        primaries = [
+            item for item in suffixed_revs if item[2].get("source_role") != "tier2b_independent_second_source"
+        ]
+        pool = primaries if primaries else suffixed_revs
+        pool.sort(key=lambda item: (item[0], item[1].name), reverse=True)
+        _, best_path, best_data = pool[0]
+        result = dict(best_data)
+        result["legacy"] = False
+        result["_manifest_path"] = str(best_path)
+        return result
+
+    # 4. Suffixed legacy: {stem}_*.json (excluding *.manifest*.json, raw .{16hex}.json blobs,
+    #    and tier2b_independent_second_source; preferring verification_status + snapshot_sha256)
+    raw_hashed_re = re.compile(r"\.[0-9a-f]{16}$")
+    suffixed_prefix = f"{stem}_"
+    suffixed_legacy: list[tuple[tuple[bool, bool, bool, str], Path, dict]] = []
+    for p in entries:
+        if not p.name.startswith(suffixed_prefix):
+            continue
+        if ".manifest." in p.name or p.name.endswith(".manifest.json"):
+            continue
+        if raw_hashed_re.search(p.stem):
+            continue
+        data = _read_json_dict(p)
+        if not _is_manifest_dict(data):
+            continue
+        if data.get("source_role") == "tier2b_independent_second_source":
+            continue
+        rank = (
+            bool(data.get("verification_status") and data.get("snapshot_sha256")),
+            bool(data.get("verification_status")),
+            bool(data.get("official_opening_price")),
+            p.name,
+        )
+        suffixed_legacy.append((rank, p, data))
+    if suffixed_legacy:
+        suffixed_legacy.sort(key=lambda item: item[0], reverse=True)
+        _, best_path, best_data = suffixed_legacy[0]
+        result = dict(best_data)
+        result["legacy"] = True
+        result["_manifest_path"] = str(best_path)
+        return result
+
+    return None
+
+
+def write_manifest_revision(dir: Path | str, stem: str, manifest: dict) -> Path:
+    """Write a new immutable timestamped manifest revision that supersedes any prior revision."""
+    target_dir = Path(dir)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    prev = latest_manifest(target_dir, stem)
+
+    payload = {k: v for k, v in manifest.items() if k not in ("_manifest_path", "legacy")}
+    snap_file = payload.get("snapshot_file")
+    if snap_file is None:
+        if payload.get("snapshot_path"):
+            snap_file = Path(str(payload["snapshot_path"])).name
+        else:
+            for src in payload.get("sources") or []:
+                if isinstance(src, dict) and (src.get("file") or src.get("snapshot_path")):
+                    snap_file = Path(str(src.get("file") or src.get("snapshot_path"))).name
+                    break
+    snap_sha = payload.get("snapshot_sha256")
+    if snap_sha is None:
+        if payload.get("content_sha256"):
+            snap_sha = payload["content_sha256"]
+        else:
+            for src in payload.get("sources") or []:
+                if isinstance(src, dict) and src.get("sha256"):
+                    snap_sha = src["sha256"]
+                    break
+
+    payload["snapshot_file"] = snap_file
+    payload["snapshot_sha256"] = snap_sha
+    payload["supersedes"] = Path(prev["_manifest_path"]).name if prev and prev.get("_manifest_path") else None
+
+    ts_dt = datetime.now(timezone.utc)
+    while True:
+        payload["written_at"] = ts_dt.isoformat()
+        ts_str = ts_dt.strftime("%Y%m%dT%H%M%S%fZ")
+        manifest_path = target_dir / f"{stem}.manifest.{ts_str}.json"
+        raw_bytes = (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+        try:
+            with manifest_path.open("xb") as fh:
+                fh.write(raw_bytes)
+            return manifest_path
+        except FileExistsError:
+            ts_dt += timedelta(microseconds=1)
+
+
 def persist_pending_actuals_evidence(
     *,
     company: str,
@@ -416,13 +599,17 @@ def persist_pending_actuals_evidence(
     sources: list[dict[str, Any]],
     pending_dir: Optional[Path] = None,
 ) -> dict[str, Any]:
-    """Persist verbatim fetched pages and structured manifest for pending/diverging actuals (D-104).
+    """Persist content-addressed pages and revisioned manifests for pending/diverging actuals (D-104).
 
     When Tier 2 or arbitration terminates in PENDING_REVIEW, SKIPPED_ARBITRATION_*, or SKIPPED_NO_MATCH
     after at least one source page was fetched:
-    1. Saves every fetched raw page verbatim as data/evidence/actuals/pending/<listing_date>_<slug>_<publisher>.html (or .json).
-    2. Writes structured manifest .manifest.json recording publisher, exchange, quantity, bar_date, value, url, accessed_at, sha256.
-    3. Idempotent: repeat run with identical bytes writes nothing new; changed bytes add a new timestamped file and never overwrite.
+    1. Saves every fetched raw page exclusively via `write_immutable` as
+       `<listing_date>_<slug>_<publisher>.<sha256[:16]><ext>`.
+    2. Writes a new immutable timestamped manifest revision via `write_manifest_revision`
+       (`<listing_date>_<slug>.manifest.<UTCts>.json`) recording publisher, exchange, quantity,
+       bar_date, value, url, accessed_at, sha256, and `supersedes`.
+    3. Idempotent: repeat run with identical source SHA-256 list and status writes nothing new;
+       changed bytes write new hashed files and a new superseding manifest revision without overwriting.
     4. No outcome is written to prediction_log.csv.
     """
     target_dir = pending_dir or (ROOT_DIR / "data" / "evidence" / "actuals" / "pending")
@@ -454,7 +641,6 @@ def persist_pending_actuals_evidence(
 
         if raw_b is not None and len(raw_b) > 0:
             sha_hex = hashlib.sha256(raw_b).hexdigest()
-            # Determine extension
             if raw_b.strip().startswith(b"{") or raw_b.strip().startswith(b"["):
                 ext = ".json"
             elif b"<html" in raw_b.lower() or b"<!doctype html" in raw_b.lower():
@@ -464,27 +650,11 @@ def persist_pending_actuals_evidence(
             else:
                 ext = ".html"
 
-            filename = f"{stem}_{pub_slug}{ext}"
-            file_path = target_dir / filename
-
-            # Idempotency check:
-            # If file exists with identical SHA-256, write nothing new.
-            # If bytes change, add a new timestamped file and never overwrite.
-            if file_path.exists():
-                existing_bytes = file_path.read_bytes()
-                existing_sha = hashlib.sha256(existing_bytes).hexdigest()
-                if existing_sha != sha_hex:
-                    file_path.write_bytes(raw_b)
-                try:
-                    file_rel = str(file_path.relative_to(ROOT_DIR)).replace("\\", "/")
-                except ValueError:
-                    file_rel = str(file_path).replace("\\", "/")
-            else:
-                file_path.write_bytes(raw_b)
-                try:
-                    file_rel = str(file_path.relative_to(ROOT_DIR)).replace("\\", "/")
-                except ValueError:
-                    file_rel = str(file_path).replace("\\", "/")
+            file_path = write_immutable(target_dir, f"{stem}_{pub_slug}", ext, raw_b)
+            try:
+                file_rel = str(file_path.relative_to(ROOT_DIR)).replace("\\", "/")
+            except ValueError:
+                file_rel = str(file_path).replace("\\", "/")
 
         manifest_entry = {
             "publisher": pub,
@@ -499,8 +669,6 @@ def persist_pending_actuals_evidence(
         }
         saved_manifest_sources.append(manifest_entry)
 
-    # Write manifest
-    manifest_path = target_dir / f"{stem}.manifest.json"
     manifest_data = {
         "company": company,
         "listing_date": date_str,
@@ -509,25 +677,27 @@ def persist_pending_actuals_evidence(
         "sources": saved_manifest_sources,
     }
 
-    manifest_bytes = (json.dumps(manifest_data, indent=2) + "\n").encode("utf-8")
-    if manifest_path.exists():
-        try:
-            existing_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            exist_sources = existing_manifest.get("sources", [])
-            exist_shas = [x.get("sha256") for x in exist_sources]
-            new_shas = [x.get("sha256") for x in saved_manifest_sources]
-            if exist_shas == new_shas and existing_manifest.get("status") == status:
-                pass
-            else:
-                manifest_path.write_bytes(manifest_bytes)
-        except Exception:
-            manifest_path.write_bytes(manifest_bytes)
-    else:
-        manifest_path.write_bytes(manifest_bytes)
+    existing_manifest = latest_manifest(target_dir, stem)
+    if existing_manifest is not None:
+        exist_sources = existing_manifest.get("sources", [])
+        exist_shas = [x.get("sha256") for x in exist_sources]
+        new_shas = [x.get("sha256") for x in saved_manifest_sources]
+        if exist_shas == new_shas and existing_manifest.get("status") == status:
+            clean_existing = {
+                k: v for k, v in existing_manifest.items() if k not in ("_manifest_path", "legacy")
+            }
+            return {
+                "manifest_path": existing_manifest["_manifest_path"],
+                "manifest": clean_existing,
+                "sources_count": len(saved_manifest_sources),
+            }
+
+    manifest_path = write_manifest_revision(target_dir, stem, manifest_data)
+    written_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
     return {
         "manifest_path": str(manifest_path),
-        "manifest": manifest_data,
+        "manifest": written_manifest,
         "sources_count": len(saved_manifest_sources),
     }
 
@@ -658,12 +828,14 @@ def record_actual_from_exchange(
     extension = "html" if "html" in content_type or "xhtml" in content_type else "txt"
     snapshot_path = evidence_dir / f"{stem}.{extension}"
     manifest_path = evidence_dir / f"{stem}.json"
-    if snapshot_path.exists() and hashlib.sha256(snapshot_path.read_bytes()).hexdigest() != content_hash:
-        raise ActualsEvidenceError("Evidence filename collision; no files or log rows were overwritten.")
 
-    # Save immutable source evidence before updating the prediction log.
-    if not snapshot_path.exists():
-        snapshot_path.write_bytes(raw_body)
+    # Save immutable source evidence exclusively before updating the prediction log.
+    try:
+        with snapshot_path.open("xb") as fh:
+            fh.write(raw_body)
+    except FileExistsError:
+        if hashlib.sha256(snapshot_path.read_bytes()).hexdigest() != content_hash:
+            raise ActualsEvidenceError("Evidence filename collision; no files or log rows were overwritten.")
     gain_pct = ((price - issue_price) / issue_price * Decimal("100")).quantize(Decimal("0.01"))
     manifest = {
         "company": company,
@@ -696,7 +868,11 @@ def record_actual_from_exchange(
         "computed_listing_gain_pct": float(gain_pct),
         "verification_status": "VERIFIED_IN_SNAPSHOT",
     }
-    if manifest_path.exists():
+    manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    try:
+        with manifest_path.open("xb") as fh:
+            fh.write(manifest_bytes)
+    except FileExistsError:
         try:
             existing_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
@@ -704,9 +880,6 @@ def record_actual_from_exchange(
         if any(existing_manifest.get(key) != value for key, value in manifest.items() if key != "accessed_at"):
             raise ActualsEvidenceError("Evidence manifest already exists with different metadata; no log update was made.")
         manifest = existing_manifest
-    else:
-        manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-        manifest_path.write_bytes(manifest_bytes)
 
     ok, message = update_actual_outcome(
         company=company,
@@ -1105,8 +1278,12 @@ def record_actual_from_tier2(
     snapshot_path = evidence_dir / f"{stem}.txt"
     manifest_path = evidence_dir / f"{stem}.json"
 
-    if not snapshot_path.exists():
-        snapshot_path.write_bytes(yf_raw)
+    try:
+        with snapshot_path.open("xb") as fh:
+            fh.write(yf_raw)
+    except FileExistsError:
+        if hashlib.sha256(snapshot_path.read_bytes()).hexdigest() != content_hash:
+            raise ActualsEvidenceError("Evidence filename collision; no files or log rows were overwritten.")
 
     gain_pct = ((Decimal(str(yf_open)) - issue_price) / issue_price * Decimal("100")).quantize(Decimal("0.01"))
     yf_source_val = make_yfinance_source_value(ticker_sym, listing_date, yf_open)
@@ -1149,8 +1326,17 @@ def record_actual_from_tier2(
         "verification_status": "VERIFIED_TIER2_CROSS_CHECKED",
     }
     manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-    if not manifest_path.exists():
-        manifest_path.write_bytes(manifest_bytes)
+    try:
+        with manifest_path.open("xb") as fh:
+            fh.write(manifest_bytes)
+    except FileExistsError:
+        try:
+            existing_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ActualsEvidenceError("Existing evidence manifest is unreadable; no log update was made.") from exc
+        if any(existing_manifest.get(key) != value for key, value in manifest.items() if key != "accessed_at"):
+            raise ActualsEvidenceError("Evidence manifest already exists with different metadata; no log update was made.")
+        manifest = existing_manifest
 
     ok, message = update_actual_outcome(
         company=company,
@@ -1354,14 +1540,12 @@ def record_actual_from_tier2b(
     ld_str = listing_date.isoformat()
 
     sha_a = hashlib.sha256(raw_a).hexdigest()
-    path_txt_a = evidence_dir / f"{ld_str}_{slug}_chittorgarh_tier2b.txt"
-    path_json_a = evidence_dir / f"{ld_str}_{slug}_chittorgarh_tier2b.json"
-    path_txt_a.write_bytes(raw_a)
+    stem_a = f"{ld_str}_{slug}_chittorgarh_tier2b"
+    path_txt_a = write_immutable(evidence_dir, stem_a, ".txt", raw_a)
 
     sha_b = hashlib.sha256(raw_b).hexdigest()
-    path_txt_b = evidence_dir / f"{ld_str}_{slug}_groww_tier2b.txt"
-    path_json_b = evidence_dir / f"{ld_str}_{slug}_groww_tier2b.json"
-    path_txt_b.write_bytes(raw_b)
+    stem_b = f"{ld_str}_{slug}_groww_tier2b"
+    path_txt_b = write_immutable(evidence_dir, stem_b, ".txt", raw_b)
 
     meta_a = parse_source_value_metadata(
         raw_a,
@@ -1390,13 +1574,16 @@ def record_actual_from_tier2b(
         "accessed_at": get_write_timestamp(),
         "http_status": 200,
         "content_sha256": sha_b,
+        "snapshot_file": path_txt_b.name,
+        "snapshot_path": path_txt_b.relative_to(ROOT_DIR).as_posix(),
+        "snapshot_sha256": sha_b,
         "exchange": meta_b["exchange"],
         "quantity": meta_b["quantity"],
         "source_publisher": meta_b["publisher"],
         "source_values": [meta_b],
         "parsed_listing_price": price_b,
     }
-    path_json_b.write_text(json.dumps(manifest_b, indent=2) + "\n", encoding="utf-8")
+    path_json_b = write_manifest_revision(evidence_dir, stem_b, manifest_b)
 
     manifest_a = {
         "company": company,
@@ -1408,6 +1595,7 @@ def record_actual_from_tier2b(
         "http_status": 200,
         "page_date": ld_str,
         "final_url": url_used_a or url_a,
+        "snapshot_file": path_txt_a.name,
         "snapshot_path": path_txt_a.relative_to(ROOT_DIR).as_posix(),
         "snapshot_sha256": sha_a,
         "outcome_source": "tier2b",
@@ -1424,7 +1612,8 @@ def record_actual_from_tier2b(
         "second_source_open": price_b,
         "verification_status": "VERIFIED_TIER2B_DUAL_SOURCE",
     }
-    path_json_a.write_text(json.dumps(manifest_a, indent=2) + "\n", encoding="utf-8")
+    path_json_a = write_manifest_revision(evidence_dir, stem_a, manifest_a)
+    written_manifest_a = json.loads(path_json_a.read_text(encoding="utf-8"))
 
     # 5. Update log
     ok, message = update_actual_outcome(
@@ -1445,7 +1634,7 @@ def record_actual_from_tier2b(
         "tier": "tier2b",
         "official_opening_price": agreed_open,
         "actual_gain_pct": float(gain_pct),
-        "manifest": manifest_a,
+        "manifest": written_manifest_a,
         "evidence_files": [
             path_txt_a.name, path_json_a.name,
             path_txt_b.name, path_json_b.name,
@@ -1692,8 +1881,7 @@ def record_actual_from_tier2_arbitrated(
     evidence_dir.mkdir(parents=True, exist_ok=True)
     slug = re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-")
     ld_str = listing_date.isoformat()
-    snapshot_path = evidence_dir / f"{ld_str}_{slug}_arbitrated.txt"
-    manifest_path = evidence_dir / f"{ld_str}_{slug}_arbitrated.json"
+    stem_arb = f"{ld_str}_{slug}_arbitrated"
 
     # Primary source URL for log update
     primary_url = str(agreeing[0].get("source_url") or overview_url)
@@ -1712,7 +1900,7 @@ def record_actual_from_tier2_arbitrated(
     for s in all_sources:
         snap_lines.append(f"  - {s.get('publisher')}: {s.get('exchange')} {s.get('quantity')}={s.get('value')} (gain={s.get('hypothetical_gain_pct')}%)")
     snap_bytes = ("\n".join(snap_lines) + "\n").encode("utf-8")
-    snapshot_path.write_bytes(snap_bytes)
+    snapshot_path = write_immutable(evidence_dir, stem_arb, ".txt", snap_bytes)
     snapshot_hash = hashlib.sha256(snap_bytes).hexdigest()
 
     # Save any raw bodies from agreeing sources that were fetched
@@ -1720,9 +1908,7 @@ def record_actual_from_tier2_arbitrated(
         raw_b = s.get("raw_bytes")
         if raw_b and isinstance(raw_b, bytes):
             pub_slug = re.sub(r"[^a-z0-9]+", "-", str(s.get("publisher", "src")).lower()).strip("-")
-            sub_snap = evidence_dir / f"{ld_str}_{slug}_{pub_slug}_{idx}.txt"
-            if not sub_snap.exists():
-                sub_snap.write_bytes(raw_b)
+            sub_snap = write_immutable(evidence_dir, f"{ld_str}_{slug}_{pub_slug}_{idx}", ".txt", raw_b)
             s["snapshot_path"] = sub_snap.relative_to(ROOT_DIR).as_posix()
         if "raw_bytes" in s:
             del s["raw_bytes"]
@@ -1735,6 +1921,7 @@ def record_actual_from_tier2_arbitrated(
         "source_url": primary_url,
         "final_url": primary_url,
         "source_host": urlsplit(primary_url).hostname,
+        "snapshot_file": snapshot_path.name,
         "snapshot_path": snapshot_path.relative_to(ROOT_DIR).as_posix(),
         "snapshot_sha256": snapshot_hash,
         "outcome_source": "tier2_arbitrated",
@@ -1750,7 +1937,8 @@ def record_actual_from_tier2_arbitrated(
         "source_values": all_sources,
         "verification_status": "VERIFIED_TIER2_ARBITRATED",
     }
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    manifest_path = write_manifest_revision(evidence_dir, stem_arb, manifest)
+    manifest_written = json.loads(manifest_path.read_text(encoding="utf-8"))
 
     ok, message = update_actual_outcome(
         company=company,
@@ -1770,7 +1958,7 @@ def record_actual_from_tier2_arbitrated(
         "tier": "tier2_arbitrated",
         "official_opening_price": agreed_price,
         "actual_gain_pct": float(gain_pct),
-        "manifest": manifest,
+        "manifest": manifest_written,
         "message": message,
     }
 
@@ -1859,8 +2047,12 @@ def execute_two_tier_outcome_chain(
                         evidence_dir = ROOT_DIR / "data" / "evidence" / "actuals"
                         evidence_dir.mkdir(parents=True, exist_ok=True)
                         slug = re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-")
-                        snap_p = evidence_dir / f"{listing_date.isoformat()}_{slug}_official_tier1.json"
-                        snap_p.write_bytes(r_check.content)
+                        snap_p = write_immutable(
+                            evidence_dir,
+                            f"{listing_date.isoformat()}_{slug}_official_tier1",
+                            ".json",
+                            r_check.content,
+                        )
                         res_tier1 = record_actual_from_evidence_file(
                             company=company,
                             source_url=official_url,

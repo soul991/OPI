@@ -42,21 +42,9 @@ def get_forward_cohort_data(
                 mask = (fwd["company"] == row["company"]) & (fwd["listing_date"] == row["listing_date"])
                 fwd.loc[mask, "actual_gain_pct"] = float(row["new_value"])
 
-    manifests = {}
+    from opi.actuals import latest_manifest
+
     p_ev = Path(evidence_dir)
-    if p_ev.exists():
-        for jf in sorted(p_ev.glob("*.json")):
-            if "tier2b" in jf.name or "pending" in str(jf):
-                continue
-            try:
-                with open(jf, "r", encoding="utf-8") as f:
-                    d = json.load(f)
-                c = d.get("company")
-                ld = d.get("listing_date")
-                if c and ld:
-                    manifests[(str(c).strip(), str(ld).strip())] = (jf, d)
-            except Exception:
-                pass
 
     rows = []
     for _, r in fwd.iterrows():
@@ -83,9 +71,11 @@ def get_forward_cohort_data(
         out_source = "tier1"
         rec_open = round(issue_price * (1.0 + act_pct / 100.0), 2)
 
-        if (c, ld) in manifests:
-            jf, md = manifests[(c, ld)]
-            ev_file = jf.name
+        slug = re.sub(r"[^a-z0-9]+", "-", c.lower()).strip("-")
+        md = latest_manifest(p_ev, f"{ld}_{slug}") if p_ev.exists() else None
+        if md is not None:
+            manifest_path = md.get("_manifest_path")
+            ev_file = Path(manifest_path).name if manifest_path else ""
             out_source = md.get("outcome_source") or "tier1"
             if md.get("official_opening_price"):
                 rec_open = round(float(md["official_opening_price"]), 2)

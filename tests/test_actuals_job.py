@@ -388,11 +388,18 @@ def test_tier2b_dual_source_agreement_recorded(synthetic_env, monkeypatch):
     assert float(df.iloc[0]["actual_gain_pct"]) == 20.25
     assert "outcome_source=tier2b" in df.iloc[0]["notes"]
 
+    from pathlib import Path as _Path
+    from opi.actuals import latest_manifest as _latest_manifest
+
     ev_dir = synthetic_env["ev_dir"]
-    txt_a = ev_dir / "2026-10-28_synthetic-corp_chittorgarh_tier2b.txt"
-    json_a = ev_dir / "2026-10-28_synthetic-corp_chittorgarh_tier2b.json"
-    txt_b = ev_dir / "2026-10-28_synthetic-corp_groww_tier2b.txt"
-    json_b = ev_dir / "2026-10-28_synthetic-corp_groww_tier2b.json"
+    manifest_a = _latest_manifest(ev_dir, "2026-10-28_synthetic-corp_chittorgarh_tier2b")
+    manifest_b = _latest_manifest(ev_dir, "2026-10-28_synthetic-corp_groww_tier2b")
+    assert manifest_a is not None
+    assert manifest_b is not None
+    json_a = _Path(manifest_a["_manifest_path"])
+    json_b = _Path(manifest_b["_manifest_path"])
+    txt_a = ev_dir / manifest_a["snapshot_file"]
+    txt_b = ev_dir / manifest_b["snapshot_file"]
 
     assert txt_a.exists()
     assert json_a.exists()

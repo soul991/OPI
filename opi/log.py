@@ -352,12 +352,27 @@ def update_actual_outcome(
     if not snapshot_resolved.is_file() or snapshot_resolved.stat().st_size == 0:
         return False, "A non-empty saved exchange snapshot is required."
     manifest_path = snapshot_resolved.with_suffix(".json")
+    manifest: Optional[Dict[str, Any]] = None
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest_path.exists() and manifest_path != snapshot_resolved:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        else:
+            import re as _re
+            from opi.actuals import latest_manifest
+
+            base_stem = _re.sub(r"\.[0-9a-f]{16}$", "", snapshot_resolved.stem)
+            manifest = latest_manifest(snapshot_resolved.parent, base_stem)
+        if not isinstance(manifest, dict):
+            return False, "A readable evidence manifest for the exchange snapshot is required."
         snapshot_hash = hashlib.sha256(snapshot_resolved.read_bytes()).hexdigest()
     except (OSError, json.JSONDecodeError):
         return False, "A readable evidence manifest for the exchange snapshot is required."
     rel_snapshot = snapshot_resolved.relative_to(ROOT_DIR).as_posix()
+    snapshot_matches = (
+        manifest.get("snapshot_path") == rel_snapshot
+        or manifest.get("snapshot_file") == rel_snapshot
+        or (manifest.get("snapshot_path") is None and manifest.get("snapshot_file") == snapshot_resolved.name)
+    )
     if (
         manifest.get("verification_status") not in (
             "VERIFIED_IN_SNAPSHOT",
@@ -366,7 +381,7 @@ def update_actual_outcome(
             "VERIFIED_TIER2B_CROSS_CHECKED",
             "VERIFIED_TIER2_ARBITRATED",
         )
-        or manifest.get("snapshot_path") != rel_snapshot
+        or not snapshot_matches
         or manifest.get("snapshot_sha256") != snapshot_hash
         or manifest.get("final_url") != source_url
     ):
