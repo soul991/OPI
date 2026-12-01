@@ -77,6 +77,21 @@ def test_dashboard_freshness_pass():
         assert "HTTP 200" in msg
 
 
+class _FakeOpenRouterResp:
+    def __init__(self, payload=None, status_code=200, headers=None, url="https://openrouter.ai/api/v1/models"):
+        self.status_code = status_code
+        self.headers = headers or {}
+        self.url = url
+        self.content = json.dumps(payload).encode("utf-8") if payload is not None else b""
+        self.closed = False
+
+    def json(self):
+        return json.loads(self.content.decode("utf-8", errors="replace"))
+
+    def close(self):
+        self.closed = True
+
+
 def test_openrouter_free_models_matching():
     """Verify check_openrouter_free_models passes when configured models are in API response."""
     fake_api_data = {
@@ -85,14 +100,15 @@ def test_openrouter_free_models_matching():
             {"id": "some/other-model"},
         ]
     }
-    mock_resp = MagicMock()
-    mock_resp.read.return_value = json.dumps(fake_api_data).encode("utf-8")
-    mock_resp.__enter__.return_value = mock_resp
+    fake_resp = _FakeOpenRouterResp(payload=fake_api_data)
 
-    with patch("urllib.request.urlopen", return_value=mock_resp):
+    with patch("requests.get", return_value=fake_resp) as mock_get:
         ok, msg = check_openrouter_free_models()
         assert ok is True
         assert "1 configured model(s) available" in msg
+        assert mock_get.call_count == 1
+        assert mock_get.call_args.kwargs.get("allow_redirects") is False
+        assert fake_resp.closed is True
 
 
 def test_openrouter_free_models_none_available():
@@ -103,14 +119,70 @@ def test_openrouter_free_models_none_available():
             {"id": "unrelated/model-b"},
         ]
     }
-    mock_resp = MagicMock()
-    mock_resp.read.return_value = json.dumps(fake_api_data).encode("utf-8")
-    mock_resp.__enter__.return_value = mock_resp
+    fake_resp = _FakeOpenRouterResp(payload=fake_api_data)
 
-    with patch("urllib.request.urlopen", return_value=mock_resp):
+    with patch("requests.get", return_value=fake_resp) as mock_get:
         ok, msg = check_openrouter_free_models()
         assert ok is False
         assert "None of the configured research models" in msg
+        assert mock_get.call_count == 1
+        assert fake_resp.closed is True
+
+
+@pytest.mark.parametrize(
+    "unsafe_url",
+    [
+        "http://169.254.169.254/latest/meta-data/",
+        "https://127.0.0.1/api/v1/models",
+        "https://evil.example.com/api/v1/models",
+        "http://openrouter.ai/api/v1/models",
+    ],
+)
+def test_openrouter_free_models_blocks_unsafe_url_via_net_guard(tmp_path, unsafe_url):
+    """Verify unsafe openrouter_models_url in custom config is blocked before HTTP fetch."""
+    cfg_file = tmp_path / "custom_models.json"
+    cfg_file.write_text(
+        json.dumps({
+            "models": ["nvidia/nemotron-3.5-super-vl:free"],
+            "openrouter_models_url": unsafe_url,
+        }),
+        encoding="utf-8",
+    )
+    called = []
+    with patch("requests.get", side_effect=lambda url, *a, **kw: called.append(url)):
+        ok, msg = check_openrouter_free_models(models_json_path=cfg_file)
+
+    assert called == []
+    assert ok is False
+    assert "source not permitted" in msg
+
+
+def test_openrouter_free_models_blocks_unsafe_redirect(tmp_path):
+    """Verify redirects from openrouter_models_url to non-LLM/private hosts are blocked."""
+    cfg_file = tmp_path / "custom_models.json"
+    cfg_file.write_text(
+        json.dumps({
+            "models": ["nvidia/nemotron-3.5-super-vl:free"],
+            "openrouter_models_url": "https://openrouter.ai/api/v1/models",
+        }),
+        encoding="utf-8",
+    )
+    fetched = []
+
+    def fake_redirect(url, *a, **kw):
+        fetched.append(url)
+        return _FakeOpenRouterResp(
+            status_code=302,
+            headers={"Location": "http://127.0.0.1/internal"},
+            url=url,
+        )
+
+    with patch("requests.get", side_effect=fake_redirect):
+        ok, msg = check_openrouter_free_models(models_json_path=cfg_file)
+
+    assert fetched == ["https://openrouter.ai/api/v1/models"]
+    assert ok is False
+    assert "source not permitted" in msg
 
 
 def test_keepalive_logic_under_threshold():
