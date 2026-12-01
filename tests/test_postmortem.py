@@ -70,7 +70,7 @@ def test_narrative_numbers_from_log():
 
     # Load valid values from saved market evidence files
     market_dir = ROOT_DIR / "data" / "evidence" / "market"
-    for p in market_dir.glob("*_nifty.json"):
+    for p in market_dir.glob("*_nifty*.json"):
         try:
             m = json.loads(p.read_text(encoding="utf-8"))
             if "nifty_day_return_pct" in m and m["nifty_day_return_pct"] is not None:

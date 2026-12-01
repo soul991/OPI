@@ -1,0 +1,2 @@
+# Preserve exact raw bytes (CRLF/LF line endings) for all immutable evidence files (D-151)
+data/evidence/** -text binary

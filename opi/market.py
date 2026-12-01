@@ -15,7 +15,9 @@ import hashlib
 import json
 from pathlib import Path
 import sys
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
+
+from opi.actuals import latest_manifest, write_immutable, write_manifest_revision
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 MARKET_EVIDENCE_DIR = ROOT_DIR / "data" / "evidence" / "market"
@@ -139,6 +141,8 @@ def fetch_market_history(
 
         raw_bytes = json.dumps(raw_payload, indent=2, sort_keys=True).encode("utf-8")
         sha256_hash = hashlib.sha256(raw_bytes).hexdigest()
+        stem = f"{date_str}_nifty"
+        raw_filename = f"{stem}.{sha256_hash[:16]}.raw"
 
         parsed_data = {
             "as_of_date": date_str,
@@ -149,17 +153,18 @@ def fetch_market_history(
             "source": "^NSEI via yfinance (public exchange data)",
             "accessed_at": now_iso,
             "sha256": sha256_hash,
-            "raw_file": f"{date_str}_nifty.raw",
+            "raw_file": raw_filename,
+            "snapshot_file": raw_filename,
+            "snapshot_sha256": sha256_hash,
         }
 
         if save:
-            raw_path = target_dir / f"{date_str}_nifty.raw"
-            json_path = target_dir / f"{date_str}_nifty.json"
-
-            if not raw_path.exists() or overwrite:
-                raw_path.write_bytes(raw_bytes)
-            if not json_path.exists() or overwrite:
-                json_path.write_text(json.dumps(parsed_data, indent=2), encoding="utf-8")
+            existing = latest_manifest(target_dir, stem)
+            if existing is None or overwrite:
+                raw_path = write_immutable(target_dir, stem, ".raw", raw_bytes)
+                parsed_data["raw_file"] = raw_path.name
+                parsed_data["snapshot_file"] = raw_path.name
+                write_manifest_revision(target_dir, stem, parsed_data)
 
         results[date_str] = parsed_data
 
@@ -221,10 +226,12 @@ def ensure_market_evidence_for_listed_dates(
     skipped: List[str] = []
 
     for d in needed_dates:
-        json_file = target_dir / f"{d}_nifty.json"
-        raw_file = target_dir / f"{d}_nifty.raw"
-        if json_file.exists() and raw_file.exists():
-            continue
+        stem = f"{d}_nifty"
+        existing = latest_manifest(target_dir, stem)
+        if not overwrite and existing is not None:
+            raw_name = existing.get("snapshot_file") or existing.get("raw_file") or f"{d}_nifty.raw"
+            if (target_dir / str(raw_name)).is_file():
+                continue
 
         # Missing evidence for this listed date; attempt fetch
         try:
@@ -259,23 +266,31 @@ def ensure_market_evidence_for_listed_dates(
     }
 
 
-def get_nifty_market_move(date_str: str) -> Optional[float]:
+def get_nifty_market_move(date_str: str, market_dir: Optional[Path] = None) -> Optional[float]:
     """Retrieve evidenced Nifty day return percentage for a specific date.
 
-    Reads parsed market evidence from data/evidence/market/<date>_nifty.json.
+    Resolves revisioned market manifests via latest_manifest (with read-only legacy fallback).
     Returns None if no evidence file exists or if day return cannot be computed.
     """
-    json_path = MARKET_EVIDENCE_DIR / f"{date_str}_nifty.json"
-    if not json_path.exists():
-        # Fallback check for any other pattern in evidence dir
-        matches = list(MARKET_EVIDENCE_DIR.glob(f"{date_str}*.json"))
-        if matches:
-            json_path = matches[0]
-        else:
-            return None
+    target_dir = market_dir or MARKET_EVIDENCE_DIR
+    data = latest_manifest(target_dir, f"{date_str}_nifty")
+    if data is None and target_dir.is_dir():
+        for cand in sorted(target_dir.glob(f"{date_str}*.json"), reverse=True):
+            try:
+                loaded = json.loads(cand.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict) and (
+                    "nifty_day_return_pct" in loaded
+                    or ("nifty_close" in loaded and "nifty_prev_close" in loaded)
+                ):
+                    data = loaded
+                    break
+            except Exception:
+                continue
+
+    if not isinstance(data, dict):
+        return None
 
     try:
-        data = json.loads(json_path.read_text(encoding="utf-8"))
         if "nifty_day_return_pct" in data and data["nifty_day_return_pct"] is not None:
             return float(data["nifty_day_return_pct"])
         if "nifty_close" in data and "nifty_prev_close" in data:

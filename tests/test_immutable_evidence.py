@@ -676,3 +676,160 @@ def test_readers_support_revisioned_and_legacy_manifests(tmp_path: Path, monkeyp
     assert len(mae_legacy["rows"]) == 1
     assert mae_legacy["rows"][0]["recorded_listing_open"] == 131.5
     assert mae_legacy["rows"][0]["outcome_source"] == "tier2b"
+
+
+def test_record_actual_from_exchange_uses_immutable_and_revisioned_manifest(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(actuals, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(opi_log, "ROOT_DIR", tmp_path)
+
+    log_file = tmp_path / "predictions" / "prediction_log.csv"
+    _write_synthetic_log(log_file, company="Kappa Labs Ltd", listing_date="2026-10-30", issue_price=100.0)
+
+    html = b"<html><body><h1>Kappa Labs Ltd</h1><p>2026-10-30</p><p>Open 122.50</p></body></html>"
+    res = actuals.record_actual_from_exchange(
+        company="Kappa Labs Ltd",
+        source_url="https://www.nseindia.com/get-quote/equity/KAPPA",
+        listing_price=122.5,
+        page_date="2026-10-30",
+        company_quote="Kappa Labs Ltd",
+        price_quote="Open 122.50",
+        log_path=log_file,
+        evidence_file=None if False else (lambda p: (p.write_bytes(html), p)[1])(tmp_path / "kappa.html"),
+    )
+
+    ev_dir = tmp_path / "data" / "evidence" / "actuals"
+    snap_path = tmp_path / res["snapshot_path"]
+    assert snap_path.exists()
+    assert snap_path.read_bytes() == html
+    assert hashlib.sha256(html).hexdigest()[:16] in snap_path.name
+
+    man = latest_manifest(ev_dir, "2026-10-30_kappa-labs-ltd")
+    assert man is not None
+    assert man["legacy"] is False
+    assert ".manifest." in Path(man["_manifest_path"]).name
+    assert man["snapshot_sha256"] == hashlib.sha256(html).hexdigest()
+    assert man["verification_status"] == "VERIFIED_IN_SNAPSHOT"
+
+
+def test_record_actual_from_tier2_uses_immutable_and_revisioned_manifest(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(actuals, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(opi_log, "ROOT_DIR", tmp_path)
+
+    log_file = tmp_path / "predictions" / "prediction_log.csv"
+    _write_synthetic_log(log_file, company="Lambda Bio Ltd", listing_date="2026-10-30", issue_price=100.0)
+
+    mock_hist = pd.DataFrame(
+        [{"Open": 140.0, "High": 145.0, "Low": 135.0, "Close": 142.0, "Volume": 1000}],
+        index=[pd.Timestamp("2026-10-30 00:00:00+05:30")],
+    )
+    mock_sec_html = "<html><body><div class='nse'>NSE</div><table><tr><td>Open</td><td>140.50</td></tr></table></body></html>"
+
+    res = actuals.record_actual_from_tier2(
+        company="Lambda Bio Ltd",
+        listing_date=date(2026, 10, 30),
+        issue_price=Decimal("100.0"),
+        nse_symbol="LAMBDA",
+        bse_code=None,
+        overview_url="https://www.chittorgarh.com/ipo/lambda/1/",
+        quote_url=None,
+        log_path=log_file,
+        mock_yfinance_history=mock_hist,
+        mock_second_source_text=mock_sec_html,
+    )
+    assert res["status"] == "RECORDED"
+
+    ev_dir = tmp_path / "data" / "evidence" / "actuals"
+    man = latest_manifest(ev_dir, "2026-10-30_lambda-bio-ltd")
+    assert man is not None
+    assert man["legacy"] is False
+    assert ".manifest." in Path(man["_manifest_path"]).name
+    snap_path = tmp_path / man["snapshot_path"]
+    assert snap_path.exists()
+    assert hashlib.sha256(snap_path.read_bytes()).hexdigest()[:16] in snap_path.name
+    assert man["snapshot_sha256"] == hashlib.sha256(snap_path.read_bytes()).hexdigest()
+    assert man["verification_status"] == "VERIFIED_TIER2_CROSS_CHECKED"
+
+
+def test_execute_chain_tier1_live_raw_json_end_to_end(tmp_path: Path, monkeypatch):
+    """Tier 1 live raw JSON from exchange API verifies against exact stored JSON bytes without fake HTML."""
+    monkeypatch.setattr(actuals, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(opi_log, "ROOT_DIR", tmp_path)
+
+    log_file = tmp_path / "predictions" / "prediction_log.csv"
+    _write_synthetic_log(log_file, company="Theta Energy Ltd", listing_date="2026-10-30", issue_price=100.0)
+
+    raw_json = b'{"info":{"companyName":"Theta Energy Ltd"},"metadata":{"listingDate":"30-Oct-2026"},"priceInfo":{"open":115.0,"close":118.0}}'
+
+    class _FakeResp:
+        status_code = 200
+        content = raw_json
+
+        def json(self):
+            return json.loads(raw_json.decode("utf-8"))
+
+    monkeypatch.setattr(actuals.requests, "get", lambda *a, **kw: _FakeResp())
+
+    out = execute_two_tier_outcome_chain(
+        company="Theta Energy Ltd",
+        log_path=log_file,
+        current_dt=datetime(2026, 11, 1, 12, 0, 0),
+        mock_nse_symbol="THETA",
+    )
+
+    assert out["status"] == "RECORDED"
+    assert out["tier"] == "tier1"
+    data = out["data"]
+    assert data["computed_listing_gain_pct"] == 15.0
+    snap_path = tmp_path / data["snapshot_path"]
+    assert snap_path.suffix == ".json"
+    assert snap_path.read_bytes() == raw_json
+    assert data["snapshot_sha256"] == hashlib.sha256(raw_json).hexdigest()
+
+    ev_dir = tmp_path / "data" / "evidence" / "actuals"
+    man = latest_manifest(ev_dir, "2026-10-30_theta-energy-ltd")
+    assert man is not None
+    assert man["legacy"] is False
+    assert man["verification_status"] == "VERIFIED_IN_SNAPSHOT"
+
+    df = pd.read_csv(log_file)
+    assert float(df.loc[0, "actual_gain_pct"]) == 15.0
+
+
+def test_tier1_raw_json_rejects_mismatched_open_price_or_missing_metadata(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(actuals, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(opi_log, "ROOT_DIR", tmp_path)
+
+    log_file = tmp_path / "predictions" / "prediction_log.csv"
+    _write_synthetic_log(log_file, company="Theta Energy Ltd", listing_date="2026-10-30", issue_price=100.0)
+
+    # JSON has open=115.0 and close=120.0; trying to pass listing_price=120.0 must be rejected
+    bad_json = tmp_path / "bad_open.json"
+    bad_json.write_bytes(
+        b'{"info":{"companyName":"Theta Energy Ltd"},"metadata":{"listingDate":"30-Oct-2026"},"priceInfo":{"open":115.0,"close":120.0}}'
+    )
+    with pytest.raises(ActualsEvidenceError, match="JSON payload has open"):
+        actuals.record_actual_from_evidence_file(
+            company="Theta Energy Ltd",
+            source_url="https://www.nseindia.com/api/quote-equity?symbol=THETA",
+            evidence_file=bad_json,
+            listing_price=120.0,
+            page_date="2026-10-30",
+            company_quote="Theta Energy Ltd",
+            price_quote="Open 120.00",
+            log_path=log_file,
+        )
+
+    # JSON missing listing date must also be rejected
+    no_date_json = tmp_path / "no_date.json"
+    no_date_json.write_bytes(b'{"info":{"companyName":"Theta Energy Ltd"},"priceInfo":{"open":115.0}}')
+    with pytest.raises(ActualsEvidenceError, match="listing date was not found"):
+        actuals.record_actual_from_evidence_file(
+            company="Theta Energy Ltd",
+            source_url="https://www.nseindia.com/api/quote-equity?symbol=THETA",
+            evidence_file=no_date_json,
+            listing_price=115.0,
+            page_date="2026-10-30",
+            company_quote="Theta Energy Ltd",
+            price_quote="Open 115.00",
+            log_path=log_file,
+        )

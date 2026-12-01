@@ -175,6 +175,35 @@ def _extract_table_open(content: str, listing_date: date) -> Decimal | None:
     return None
 
 
+def _extract_json_open(content: str) -> Decimal | None:
+    """Extract opening price from an official exchange JSON payload."""
+    stripped = (content or "").lstrip()
+    if not stripped.startswith(("{", "[")):
+        return None
+    try:
+        data = json.loads(stripped)
+    except (ValueError, json.JSONDecodeError):
+        return None
+    raw_open: Any = None
+    if isinstance(data, dict):
+        price_info = data.get("priceInfo")
+        if isinstance(price_info, dict) and "open" in price_info:
+            raw_open = price_info.get("open")
+        elif isinstance(data.get("data"), list) and data["data"]:
+            first = data["data"][0]
+            if isinstance(first, dict) and "open" in first:
+                raw_open = first.get("open")
+        elif "open" in data:
+            raw_open = data.get("open")
+    if raw_open is None or isinstance(raw_open, bool):
+        return None
+    try:
+        val = Decimal(str(raw_open).replace(",", "").strip())
+    except (InvalidOperation, ValueError):
+        return None
+    return val if val.is_finite() and val > 0 else None
+
+
 def make_yfinance_source_value(
     symbol: str,
     target_date: date,
@@ -721,6 +750,7 @@ def _verify_page(
 
     content_to_check = raw_content or page_text
     table_open = _extract_table_open(content_to_check, listing_date)
+    json_open = _extract_json_open(content_to_check) if table_open is None else None
     if table_open is not None:
         if table_open != listing_price:
             raise ActualsEvidenceError(
@@ -730,6 +760,19 @@ def _verify_page(
             raise ActualsEvidenceError("Opening-price quote was not found in the fetched exchange page.")
         if listing_price not in _decimal_price_tokens(price_quote):
             raise ActualsEvidenceError("The supplied opening price does not appear as a number in the price quote.")
+    elif json_open is not None:
+        if json_open != listing_price:
+            raise ActualsEvidenceError(
+                f"JSON payload has open {json_open}, does not match expected {listing_price}."
+            )
+        if not OPENING_PRICE_LABEL.search(compact_price_quote):
+            raise ActualsEvidenceError(
+                "Price quote must identify an opening/listing price (for example, 'Open Price' or 'Listing Price')."
+            )
+        if listing_price not in _decimal_price_tokens(price_quote):
+            raise ActualsEvidenceError("The supplied opening price does not appear as a number in the price quote.")
+        if listing_price not in _decimal_price_tokens(compact_page):
+            raise ActualsEvidenceError("The supplied opening price was not found in the exchange page.")
     else:
         if not compact_price_quote or compact_price_quote not in compact_page:
             raise ActualsEvidenceError("Opening-price quote was not found in the fetched exchange page.")
@@ -824,18 +867,17 @@ def record_actual_from_exchange(
     evidence_dir = ROOT_DIR / "data" / "evidence" / "actuals"
     evidence_dir.mkdir(parents=True, exist_ok=True)
     slug = re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-")
-    stem = f"{listing_date.isoformat()}_{slug}_{content_hash[:12]}"
-    extension = "html" if "html" in content_type or "xhtml" in content_type else "txt"
-    snapshot_path = evidence_dir / f"{stem}.{extension}"
-    manifest_path = evidence_dir / f"{stem}.json"
+    stem = f"{listing_date.isoformat()}_{slug}_tier1"
+    if evidence_file is not None:
+        ev_resolved = Path(evidence_file).resolve()
+        if ev_resolved.parent == evidence_dir.resolve() and re.match(
+            rf"^{re.escape(listing_date.isoformat())}_{re.escape(slug)}(?:_[^.]+)?\.[0-9a-f]{{16}}$",
+            ev_resolved.stem,
+        ):
+            stem = re.sub(r"\.[0-9a-f]{16}$", "", ev_resolved.stem)
+    extension = "html" if "html" in content_type or "xhtml" in content_type else ("json" if "json" in content_type else "txt")
+    snapshot_path = write_immutable(evidence_dir, stem, extension, raw_body)
 
-    # Save immutable source evidence exclusively before updating the prediction log.
-    try:
-        with snapshot_path.open("xb") as fh:
-            fh.write(raw_body)
-    except FileExistsError:
-        if hashlib.sha256(snapshot_path.read_bytes()).hexdigest() != content_hash:
-            raise ActualsEvidenceError("Evidence filename collision; no files or log rows were overwritten.")
     gain_pct = ((price - issue_price) / issue_price * Decimal("100")).quantize(Decimal("0.01"))
     manifest = {
         "company": company,
@@ -859,6 +901,7 @@ def record_actual_from_exchange(
             }
         ],
         "content_type": content_type,
+        "snapshot_file": snapshot_path.name,
         "snapshot_path": snapshot_path.relative_to(ROOT_DIR).as_posix(),
         "snapshot_sha256": content_hash,
         "company_quote": company_quote,
@@ -868,18 +911,8 @@ def record_actual_from_exchange(
         "computed_listing_gain_pct": float(gain_pct),
         "verification_status": "VERIFIED_IN_SNAPSHOT",
     }
-    manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-    try:
-        with manifest_path.open("xb") as fh:
-            fh.write(manifest_bytes)
-    except FileExistsError:
-        try:
-            existing_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise ActualsEvidenceError("Existing evidence manifest is unreadable; no log update was made.") from exc
-        if any(existing_manifest.get(key) != value for key, value in manifest.items() if key != "accessed_at"):
-            raise ActualsEvidenceError("Evidence manifest already exists with different metadata; no log update was made.")
-        manifest = existing_manifest
+    manifest_path = write_manifest_revision(evidence_dir, stem, manifest)
+    manifest_written = json.loads(manifest_path.read_text(encoding="utf-8"))
 
     ok, message = update_actual_outcome(
         company=company,
@@ -892,7 +925,7 @@ def record_actual_from_exchange(
     )
     if not ok:
         raise ActualsEvidenceError(f"Evidence saved, but prediction log was not changed: {message}")
-    return {**manifest, "update_message": message}
+    return {**manifest_written, "update_message": message}
 
 def record_actual_from_evidence_file(
     *,
@@ -1274,16 +1307,8 @@ def record_actual_from_tier2(
     evidence_dir = ROOT_DIR / "data" / "evidence" / "actuals"
     evidence_dir.mkdir(parents=True, exist_ok=True)
     slug = re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-")
-    stem = f"{listing_date.isoformat()}_{slug}_{content_hash[:12]}"
-    snapshot_path = evidence_dir / f"{stem}.txt"
-    manifest_path = evidence_dir / f"{stem}.json"
-
-    try:
-        with snapshot_path.open("xb") as fh:
-            fh.write(yf_raw)
-    except FileExistsError:
-        if hashlib.sha256(snapshot_path.read_bytes()).hexdigest() != content_hash:
-            raise ActualsEvidenceError("Evidence filename collision; no files or log rows were overwritten.")
+    stem = f"{listing_date.isoformat()}_{slug}_tier2"
+    snapshot_path = write_immutable(evidence_dir, stem, ".txt", yf_raw)
 
     gain_pct = ((Decimal(str(yf_open)) - issue_price) / issue_price * Decimal("100")).quantize(Decimal("0.01"))
     yf_source_val = make_yfinance_source_value(ticker_sym, listing_date, yf_open)
@@ -1311,6 +1336,7 @@ def record_actual_from_tier2(
         "source_publisher": yf_source_val["publisher"],
         "source_values": [yf_source_val, sec_meta],
         "content_type": "text/plain",
+        "snapshot_file": snapshot_path.name,
         "snapshot_path": snapshot_path.relative_to(ROOT_DIR).as_posix(),
         "snapshot_sha256": content_hash,
         "outcome_source": "tier2",
@@ -1325,18 +1351,8 @@ def record_actual_from_tier2(
         "computed_listing_gain_pct": float(gain_pct),
         "verification_status": "VERIFIED_TIER2_CROSS_CHECKED",
     }
-    manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-    try:
-        with manifest_path.open("xb") as fh:
-            fh.write(manifest_bytes)
-    except FileExistsError:
-        try:
-            existing_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise ActualsEvidenceError("Existing evidence manifest is unreadable; no log update was made.") from exc
-        if any(existing_manifest.get(key) != value for key, value in manifest.items() if key != "accessed_at"):
-            raise ActualsEvidenceError("Evidence manifest already exists with different metadata; no log update was made.")
-        manifest = existing_manifest
+    manifest_path = write_manifest_revision(evidence_dir, stem, manifest)
+    manifest_written = json.loads(manifest_path.read_text(encoding="utf-8"))
 
     ok, message = update_actual_outcome(
         company=company,
@@ -1356,7 +1372,7 @@ def record_actual_from_tier2(
         "tier": "tier2",
         "official_opening_price": yf_open,
         "actual_gain_pct": float(gain_pct),
-        "manifest": manifest,
+        "manifest": manifest_written,
         "message": message,
     }
 
@@ -2053,14 +2069,30 @@ def execute_two_tier_outcome_chain(
                             ".json",
                             r_check.content,
                         )
+                        open_dec = Decimal(str(open_p))
+                        price_quote = f"Open {open_p:.2f}" if open_dec == Decimal(f"{open_p:.2f}") else f"Open {open_dec}"
+                        company_quote = company
+                        if isinstance(data, dict):
+                            raw_text_cf = r_check.content.decode("utf-8", errors="replace").casefold()
+                            if company.casefold() not in raw_text_cf:
+                                cand_name = None
+                                if isinstance(data.get("info"), dict) and data["info"].get("companyName"):
+                                    cand_name = str(data["info"]["companyName"]).strip()
+                                elif isinstance(data.get("data"), list) and data["data"] and isinstance(data["data"][0], dict):
+                                    cand_name = str(data["data"][0].get("companyName") or "").strip() or None
+                                if cand_name:
+                                    norm_exp = re.sub(r"\b(limited|ltd|india|ipo)\b", "", company.lower()).split()
+                                    norm_cand = re.sub(r"\b(limited|ltd|india|ipo)\b", "", cand_name.lower()).split()
+                                    if norm_exp and norm_exp == norm_cand:
+                                        company_quote = cand_name
                         res_tier1 = record_actual_from_evidence_file(
                             company=company,
                             source_url=official_url,
                             evidence_file=snap_p,
                             listing_price=open_p,
                             page_date=listing_date.isoformat(),
-                            company_quote=company,
-                            price_quote=f"Open {open_p:.2f}",
+                            company_quote=company_quote,
+                            price_quote=price_quote,
                             log_path=target_log,
                         )
                         return {"status": "RECORDED", "tier": "tier1", "data": res_tier1}
