@@ -19,6 +19,7 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+import numpy as np
 import pandas as pd
 import yfinance as yf
 
@@ -35,6 +36,57 @@ from opi.score import score_ipo
 from opi.log import append_prediction_log, append_run_log, get_write_timestamp
 from opi.report import render_dashboard_html
 from opi.validate import validate_candidate_for_forward_logging
+
+
+def _parse_normalized_date(date_val: str, label: str = "as_of_date") -> pd.Timestamp:
+    """Parse a date-like string into a tz-naive normalized pandas Timestamp."""
+    if date_val is None or str(date_val).strip() == "":
+        raise ValueError(f"Invalid {label}: {date_val!r}")
+    ts = pd.to_datetime(date_val, errors="coerce")
+    if pd.isna(ts):
+        raise ValueError(f"Invalid {label}: {date_val!r}")
+    if ts.tzinfo is not None:
+        ts = ts.tz_localize(None)
+    return ts.normalize()
+
+
+def compute_recent_ipo_avg_gain(
+    as_of_date: str,
+    master_path: Optional[Path] = None,
+    window: int = 5,
+) -> float:
+    """Compute rolling mean listing_gain_pct over up to `window` IPOs listed strictly before `as_of_date`."""
+    if window <= 0:
+        raise ValueError(f"window must be positive, got {window}")
+
+    as_of_dt = _parse_normalized_date(as_of_date, label="as_of_date")
+    target_master = Path(master_path) if master_path is not None else (ROOT_DIR / "data" / "ipo_master.csv")
+    master = pd.read_csv(target_master, parse_dates=["listing_date"])
+
+    if "listing_date" not in master.columns or "listing_gain_pct" not in master.columns:
+        raise ValueError(
+            f"Master dataset {target_master} missing required columns 'listing_date'/'listing_gain_pct'"
+        )
+
+    listing_dt = pd.to_datetime(master["listing_date"], errors="coerce", format="mixed")
+    if getattr(listing_dt.dt, "tz", None) is not None:
+        listing_dt = listing_dt.dt.tz_localize(None)
+    listing_dt = listing_dt.dt.normalize()
+
+    gains = pd.to_numeric(master["listing_gain_pct"], errors="coerce")
+    eligible_mask = listing_dt.notna() & gains.notna() & np.isfinite(gains) & (listing_dt < as_of_dt)
+
+    eligible = master.loc[eligible_mask].copy()
+    if eligible.empty:
+        raise ValueError(
+            f"No eligible prior IPO listings with listing_date < as_of_date={as_of_date!r} in {target_master}"
+        )
+
+    eligible["_listing_dt"] = listing_dt.loc[eligible_mask]
+    eligible["_listing_gain_pct"] = gains.loc[eligible_mask]
+    eligible = eligible.sort_values("_listing_dt", kind="mergesort")
+    recent = eligible.iloc[-window:]
+    return round(float(recent["_listing_gain_pct"].mean()), 2)
 
 
 def get_market_data(as_of_date: str) -> tuple[float, float, float]:
@@ -59,9 +111,7 @@ def get_market_data(as_of_date: str) -> tuple[float, float, float]:
     sub_v = vix.loc[:dt]
     india_vix = round(float(sub_v.iloc[-1]["Close"]), 2)
 
-    master = pd.read_csv(ROOT_DIR / "data" / "ipo_master.csv", parse_dates=["listing_date"])
-    recent_5 = master.sort_values("listing_date").iloc[-5:]
-    recent_ipo_avg_gain = round(float(recent_5["listing_gain_pct"].mean()), 2)
+    recent_ipo_avg_gain = compute_recent_ipo_avg_gain(as_of_date=as_of_date)
 
     # Save raw market data with hash
     raw_payload = json.dumps({
@@ -152,7 +202,7 @@ def score_and_log_ipo(
     )
 
     # 2. Market Macro
-    nifty_30d, vix_val, recent_avg = get_market_data(close_date)
+    nifty_30d, vix_val, recent_avg = get_market_data(as_of_date=close_date)
 
     # 3. Assemble Feature Vector
     resolved_sector = sector or parsed.get("sector")

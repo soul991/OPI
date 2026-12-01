@@ -424,7 +424,7 @@ def run_preview_stage(
             recent_avg = 10.0
             try:
                 from scripts.score_ipo import get_market_data
-                nifty_30d, vix_val, recent_avg = get_market_data(close_date)
+                nifty_30d, vix_val, recent_avg = get_market_data(as_of_date=close_date)
             except Exception as me_err:
                 logger.debug(f"Market macro fetch fallback for preview: {me_err}")
 
