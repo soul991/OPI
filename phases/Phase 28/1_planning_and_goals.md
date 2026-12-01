@@ -5,7 +5,7 @@
 
 ## Goals & Scope
 
-1. **Part 1 — Verify Phase 27 & Fix Part 1 Faults (`a2d288b`):**
+1. **Part 1 — Verify Phase 27 & Fix Part 1 Faults (`f47c545`):**
    - Verified clean branch/worktree state, absence of stray directories or broken Phase 27 links, baseline pytest (`522 passed`), `scripts/verify_all.py` (`98 pass, 1 warn, 0 fail`), and `D-144`..`D-147` commit/test fidelity.
    - Remediated active mutable evidence writers in `opi/ingest.py::save_raw_market_data` (`6a46e8e`, `D-148`) and `opi/collect.py` (`786b295`, `D-149`); verified zero workflow breakage from `offline_cache=False`.
    - Documented read-only forensics for `HD Fire Protect Limited` CRLF/LF hash mismatch (`D-151` `OPEN`), remaining Tier 1 live inner / `opi/market.py` / legacy script gaps (`D-150` `OPEN`), and historical evidence + 9 forward drift rows (`D-152` `OPEN`) without modifying master rows or evidence files.
