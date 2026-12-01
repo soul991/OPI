@@ -4,36 +4,71 @@ Usage:
     streamlit run app/main.py
 """
 
-import os
-import sys
 import json
-from datetime import datetime
+import logging
+import sys
 from pathlib import Path
+from typing import Optional
 import pandas as pd
 import numpy as np
 import streamlit as st
 
 # Setup repository root on sys.path
 ROOT_DIR = Path(__file__).resolve().parents[1]
+logger = logging.getLogger(__name__)
+
+
+def _load_registry_data() -> dict:
+    """Load model/registry.json safely, logging errors server-side on failure."""
+    reg_path = ROOT_DIR / "model" / "registry.json"
+    if not reg_path.exists():
+        return {}
+    try:
+        data = json.loads(reg_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        logger.exception("Failed to read model registry metadata")
+        return {}
 
 
 def get_calibrated_probability_range():
-    reg_path = ROOT_DIR / "model" / "registry.json"
-    if reg_path.exists():
+    """Return (min, max) calibrated probability bounds from registry with safe fallback."""
+    data = _load_registry_data()
+    champ = data.get("active_champion", "v4.0.0-champion")
+    models = data.get("models", {})
+    model_entry = models.get(champ, {}) if isinstance(models, dict) else {}
+    r = data.get("calibrated_probability_range") or (
+        model_entry.get("calibrated_probability_range") if isinstance(model_entry, dict) else None
+    )
+    if isinstance(r, dict):
         try:
-            import json
-            data = json.loads(reg_path.read_text(encoding="utf-8"))
-            champ = data.get("active_champion", "v4.0.0-champion")
-            models = data.get("models", {})
-            r = data.get("calibrated_probability_range") or models.get(champ, {}).get("calibrated_probability_range")
-            if r:
-                return float(r.get("min", 0.091)), float(r.get("max", 0.882))
-        except Exception:
-            pass
+            return float(r.get("min", 0.091)), float(r.get("max", 0.882))
+        except (TypeError, ValueError):
+            logger.exception("Invalid calibrated_probability_range in model registry")
     return 0.091, 0.882
+
+
+def get_active_champion_display() -> str:
+    """Read active_champion from model/registry.json with safe fallback when unavailable."""
+    data = _load_registry_data()
+    champ = data.get("active_champion")
+    if not isinstance(champ, str) or not champ.strip():
+        return "unavailable"
+    champ = champ.strip()
+    models = data.get("models", {})
+    model_entry = models.get(champ, {}) if isinstance(models, dict) else {}
+    calibration = model_entry.get("calibration") if isinstance(model_entry, dict) else None
+    if calibration == "platt_logistic":
+        return f"{champ} (Platt-calibrated)"
+    if isinstance(calibration, str) and calibration.strip():
+        return f"{champ} ({calibration.strip()})"
+    return champ
+
+
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from opi.net_guard import NetworkGuardError, SAFE_UI_NET_ERROR
 from opi.schema import IPOCandidateSchema, FieldProposal
 from opi.research_agent import execute_research_run
 from opi.score import score_ipo
@@ -60,9 +95,24 @@ def load_historical_master() -> pd.DataFrame:
     """Load historical master IPO dataset for nearest neighbors and distribution analysis."""
     master_path = ROOT_DIR / "data" / "ipo_master.csv"
     if master_path.exists():
-        df = pd.read_csv(master_path, parse_dates=["listing_date"])
-        return df.dropna(subset=["listing_gain_pct"]).copy()
+        try:
+            df = pd.read_csv(master_path, parse_dates=["listing_date"])
+            return df.dropna(subset=["listing_gain_pct"]).copy()
+        except Exception:
+            logger.exception("Failed to load historical master dataset")
     return pd.DataFrame()
+
+
+def _is_network_guard_error(exc: BaseException) -> bool:
+    """Return True if exc or its cause chain indicates a NetworkGuardError / blocked source."""
+    seen: set[int] = set()
+    cur: Optional[BaseException] = exc
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        if isinstance(cur, NetworkGuardError) or SAFE_UI_NET_ERROR in str(cur).lower():
+            return True
+        cur = cur.__cause__ or cur.__context__
+    return False
 
 
 def find_nearest_5_neighbors(master_df: pd.DataFrame, target_feat: dict) -> pd.DataFrame:
@@ -109,33 +159,42 @@ with col_input:
 with col_btn:
     st.write("")
     st.write("")
-    analyze_btn = st.button("🚀 Analyze IPO", use_container_width=True)
+    analyze_btn = st.button("🚀 Analyze IPO", key="analyze_ipo_btn", use_container_width=True)
 
-# State initialization
-if "candidate_schema" not in st.session_state or analyze_btn:
-    with st.spinner(f"Initiating grounded research agent for '{query}'..."):
+# Only execute research run when the user explicitly clicks "Analyze IPO" (D-159)
+if analyze_btn:
+    cleaned_query = (query or "").strip()
+    if not cleaned_query:
+        st.warning("Please enter an IPO company name before clicking Analyze IPO.")
+        st.stop()
+    with st.spinner("Initiating grounded research agent..."):
         # Progress steps
         pbar = st.progress(20, text="Searching verified prospectus filings and aggregator tables...")
         try:
-            schema = execute_research_run(query)
-            pbar.progress(60, text="Fetching HTML pages and saving evidence snapshots under data/evidence/research/...")
+            schema = execute_research_run(cleaned_query)
+            pbar.progress(60, text="Fetching permitted sources and saving evidence snapshots...")
             pbar.progress(90, text="Running code-based numeric and quote grounding verification...")
             st.session_state["candidate_schema"] = schema
-            st.session_state["current_query"] = query
+            st.session_state["current_query"] = cleaned_query
             pbar.progress(100, text="Research run complete.")
             pbar.empty()
-        except (PermissionError, ValueError, RuntimeError) as exc:
+        except Exception as exc:
             pbar.empty()
-            st.error(
-                f"Research Agent configuration/runtime error: {exc}. "
-                "Set OPENROUTER_API_KEY (or OPI_ENV=test for offline mock mode) and click Analyze IPO."
-            )
+            st.session_state.pop("candidate_schema", None)
+            logger.exception("Research run failed for query=%r", cleaned_query)
+            if _is_network_guard_error(exc):
+                st.error(f"Research request blocked: {SAFE_UI_NET_ERROR}.")
+            else:
+                st.error(
+                    "Unable to complete IPO research due to a configuration or runtime error. "
+                    "Check server logs and try again."
+                )
             st.stop()
 
 schema = st.session_state.get("candidate_schema")
 if schema is None:
     st.info(
-        "No IPO candidate loaded. Set OPENROUTER_API_KEY (or OPI_ENV=test for offline mock mode) and click Analyze IPO."
+        "No IPO candidate loaded. Enter a company name above and click 'Analyze IPO' to start grounded research."
     )
     st.stop()
 else:
@@ -173,8 +232,9 @@ else:
         # Run Authoritative Scoring
         try:
             scored = score_ipo(features)
-        except Exception as score_err:
-            st.error(f"Scoring Error: {score_err}")
+        except Exception:
+            logger.exception("Scoring failed for candidate %r", schema.company)
+            st.error("Unable to score candidate due to an internal scoring error. Check server logs.")
             scored = None
 
         if scored:
@@ -264,8 +324,9 @@ else:
                         model_version=scored["model_version"]
                     )
                     st.success(f"Successfully logged FORWARD row for {schema.company} at {rec['scored_at']}!")
-                except Exception as append_err:
-                    st.error(f"Failed to append to log: {append_err}")
+                except Exception:
+                    logger.exception("Failed to append prediction log for %r", schema.company)
+                    st.error("Unable to record prediction to the forward log. Check server logs.")
 
 
     # ══════════════════════════════════════════════════════════════════════════════
@@ -331,36 +392,44 @@ else:
         st.subheader("Live Forward Track Record & Retraining Governance")
         log_path = ROOT_DIR / "predictions" / "prediction_log.csv"
         if log_path.exists():
-            log_df = pd.read_csv(log_path)
-            forward_df = log_df[log_df["status"] == "FORWARD"]
-            listed_forward = forward_df.dropna(subset=["actual_gain_pct"])
-            
-            # Provisional Banner
-            if len(listed_forward) < 30:
-                st.warning(
-                    f"⚠️ **PROVISIONAL EVALUATION BANNER**: Currently {len(listed_forward)} listed issues with recorded outcomes. "
-                    "Conformal and empirical calibration guarantees require n >= 30 completed forward issues. "
-                    "All performance numbers are provisional."
+            try:
+                log_df = pd.read_csv(log_path)
+            except Exception:
+                logger.exception("Failed to load forward prediction log")
+                st.error("Unable to load forward prediction log. Check server logs.")
+                log_df = None
+            if log_df is not None:
+                forward_df = log_df[log_df["status"] == "FORWARD"]
+                listed_forward = forward_df.dropna(subset=["actual_gain_pct"])
+                
+                # Provisional Banner
+                if len(listed_forward) < 30:
+                    st.warning(
+                        f"⚠️ **PROVISIONAL EVALUATION BANNER**: Currently {len(listed_forward)} listed issues with recorded outcomes. "
+                        "Conformal and empirical calibration guarantees require n >= 30 completed forward issues. "
+                        "All performance numbers are provisional."
+                    )
+
+                col_t1, col_t2, col_t3 = st.columns(3)
+                with col_t1:
+                    st.metric("Total Forward Predictions Logged", len(forward_df))
+                with col_t2:
+                    st.metric("Completed Listings (with Actuals)", len(listed_forward))
+                with col_t3:
+                    st.metric("Active Champion Model", get_active_champion_display())
+
+                st.write("#### Full Prediction Audit Ledger")
+                st.dataframe(
+                    log_df[["scored_at", "company", "listing_date", "pred_gain_pct", "pred_prob_gt10", "gmp_pct_at_scoring", "actual_gain_pct", "status"]],
+                    use_container_width=True
                 )
-
-            col_t1, col_t2, col_t3 = st.columns(3)
-            with col_t1:
-                st.metric("Total Forward Predictions Logged", len(forward_df))
-            with col_t2:
-                st.metric("Completed Listings (with Actuals)", len(listed_forward))
-            with col_t3:
-                st.metric("Active Champion Model", "v4.0.0-champion (Platt-calibrated)")
-
-            st.write("#### Full Prediction Audit Ledger")
-            st.dataframe(
-                log_df[["scored_at", "company", "listing_date", "pred_gain_pct", "pred_prob_gt10", "gmp_pct_at_scoring", "actual_gain_pct", "status"]],
-                use_container_width=True
-            )
         else:
             st.info("No forward prediction log found.")
 
         st.write("---")
         st.caption(
-            "Governance Policy: Automatic model promotion is strictly disabled in CI. "
-            "Candidate models require paired bootstrap 95% non-inferiority intervals and manual authorization."
+            "Governance Policy: Automatic model promotion is strictly disabled. "
+            "Scheduled CI is read-only (audit and shadow evaluation only); model promotion runs only via manual "
+            "`workflow_dispatch` approval in the `model-promotion` Environment, opening a PR for review "
+            "with paired bootstrap 95% non-inferiority verification."
         )
