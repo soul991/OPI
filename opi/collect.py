@@ -36,8 +36,6 @@ def fetch_and_save_research_snapshot(
         evidence_dir = ROOT_DIR / "data" / "evidence" / "research" / run_id
     evidence_dir.mkdir(parents=True, exist_ok=True)
     slug = slugify(field_name)
-    filename = f"{slug}.html"
-    target_path = evidence_dir / filename
 
     if html_override is not None:
         content = html_override
@@ -50,8 +48,11 @@ def fetch_and_save_research_snapshot(
         except Exception as e:
             return None, None, None, str(e)
 
-    target_path.write_text(content, encoding="utf-8", errors="replace")
-    content_hash = hashlib.sha256(content.encode("utf-8", errors="replace")).hexdigest()
+    from opi.actuals import write_immutable
+
+    content_bytes = content.encode("utf-8", errors="replace")
+    target_path = write_immutable(evidence_dir, slug, ".html", content_bytes)
+    content_hash = hashlib.sha256(content_bytes).hexdigest()
     try:
         rel_path = str(target_path.relative_to(ROOT_DIR)).replace("\\", "/")
     except ValueError:
@@ -164,14 +165,19 @@ def save_evidence_snapshot(
     company: str,
     ext: str = "html"
 ) -> Path:
-    """Save an evidence snapshot under data/evidence/<category>/<listing_date>_<slug>.<ext>."""
+    """Save an immutable evidence snapshot under data/evidence/<category>/<listing_date>_<slug>.<sha16>.<ext>."""
+    from opi.actuals import write_immutable
+
     evidence_dir = ROOT_DIR / "data" / "evidence" / category
     evidence_dir.mkdir(parents=True, exist_ok=True)
     slug = slugify(company)
-    filename = f"{listing_date}_{slug}.{ext}"
-    target_path = evidence_dir / filename
-    target_path.write_text(content, encoding="utf-8", errors="replace")
-    return target_path
+    suffix = ext if str(ext).startswith(".") else f".{ext}"
+    return write_immutable(
+        evidence_dir,
+        f"{listing_date}_{slug}",
+        suffix,
+        content.encode("utf-8", errors="replace"),
+    )
 
 
 def parse_chittorgarh_subscription(html_text: str) -> Dict[str, Optional[float]]:

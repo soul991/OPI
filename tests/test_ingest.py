@@ -343,3 +343,39 @@ def test_save_raw_market_data_immutable_does_not_overwrite(tmp_path):
     assert latest["snapshot_sha256"] == sha2
     assert latest["snapshot_file"] == raw2.name
 
+
+def test_collect_evidence_writers_use_immutable_storage(tmp_path, monkeypatch):
+    """Part 1 Step 5: Research and legacy collect snapshot writers must never overwrite in place."""
+    import opi.collect as collect_mod
+    from opi.collect import fetch_and_save_research_snapshot, save_evidence_snapshot
+
+    monkeypatch.setattr(collect_mod, "ROOT_DIR", tmp_path)
+
+    res_dir = tmp_path / "research"
+    rel1, sha1, _, err1 = fetch_and_save_research_snapshot(
+        url="https://example.com/a",
+        run_id="run_test_imm",
+        field_name="pe_ratio",
+        html_override="<html><body>PE 20x</body></html>",
+        target_dir=res_dir,
+    )
+    rel2, sha2, _, err2 = fetch_and_save_research_snapshot(
+        url="https://example.com/a",
+        run_id="run_test_imm",
+        field_name="pe_ratio",
+        html_override="<html><body>PE 25x</body></html>",
+        target_dir=res_dir,
+    )
+    assert err1 is None and err2 is None
+    assert sha1 != sha2
+    assert rel1 != rel2
+    assert (tmp_path / rel1).read_text(encoding="utf-8") == "<html><body>PE 20x</body></html>"
+    assert (tmp_path / rel2).read_text(encoding="utf-8") == "<html><body>PE 25x</body></html>"
+
+    p1 = save_evidence_snapshot("sub 1", "subscription", "2026-12-01", "Imm Corp", ext="html")
+    p2 = save_evidence_snapshot("sub 2", "subscription", "2026-12-01", "Imm Corp", ext="html")
+    assert p1 != p2
+    assert p1.read_text(encoding="utf-8") == "sub 1"
+    assert p2.read_text(encoding="utf-8") == "sub 2"
+
+
