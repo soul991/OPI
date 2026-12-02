@@ -77,6 +77,18 @@
       "sha256": "5acf4ad0902a99774058cf3fc678abef9f46a66aae3efad41a0951495686da44",
       "conformal_half_width_80": 10.39,
       "description": "Retrained HistGradientBoosting shadow model on 594 master rows (2010-01-04 to 2026-11-04)"
+    },
+    "v4.3.0-202612": {
+      "model_version": "v4.3.0-202612",
+      "artifact_path": "model/challengers/v4.3.0-202612.joblib",
+      "training_window": "2010-01-04 to 2026-11-05",
+      "train_rows": 595,
+      "created_at": "2026-12-01T21:44:20.940915+05:30",
+      "champion": false,
+      "role": "shadow",
+      "sha256": "025a1c15f269d8e1bf508ae0711ae350b44890831d5e0f784242f29b32157571",
+      "conformal_half_width_80": 17.62,
+      "description": "Retrained HistGradientBoosting shadow model on 595 master rows (2010-01-04 to 2026-11-05)"
     }
   }
 }
