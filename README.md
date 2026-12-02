@@ -33,6 +33,7 @@ The model was evaluated using a strict expanding walk-forward protocol across 20
 - **Live Dashboard (`dashboard/index.html`)**: [https://soul991.github.io/OPI/dashboard/](https://soul991.github.io/OPI/dashboard/) (GitHub Pages is inactive while the repository is private — `has_pages: false`, public URL returns HTTP 404; the live dashboard is committed at `dashboard/index.html` and checked via `scripts/verify_pages.py`'s private-repo local fallback).
 - **Autopilot Operations Guide**: [docs/AUTOPILOT.md](docs/AUTOPILOT.md) (autonomous cloud operations, scheduled pipelines, alert explanations, and human intervention points).
 - **Operational Runbook**: [docs/RUNBOOK.md](docs/RUNBOOK.md) (maintainer operational manual, alerting guide, key rotation, and monthly handover checklist).
+- **Data Provenance Policy**: [docs/data_provenance.md](docs/data_provenance.md) (legacy vs evidenced master tiers, `Paras Healthcare Limited` exception, `data/master_corrections.csv` audit trail, and frozen holdout rules).
 - The registered champion remains `v4.0.0-champion`, with a training window ending 2021-12-31; its artifact hash matches the registry. The master contains 333 IPOs through 2021 and 398 later rows. No training or model promotion was performed for this replay.
 - `predictions/champion_replay_v4.0.0-champion.csv` records inference-only comparisons across the 396 eligible Mainboard rows in `data/ipo_master.csv` dated 2022 onward. The two InvIT/REIT rows are excluded by the model's Mainboard eligibility rule. Replay MAE is 7.98 percentage points and positive/non-positive direction matched 84.3% of the time.
 - This is a retrospective replay using stored historical feature values; it is not a prospectively recorded prediction series, and not every historical feature has a verified pre-listing snapshot. The replay is shown separately from genuine FORWARD predictions and must not be presented as the live track record.
@@ -59,6 +60,7 @@ The model was evaluated using a strict expanding walk-forward protocol across 20
 - **Cleaned Dataset**: 731 Mainboard IPO records (2010 to 2026) in `data/ipo_master.csv`, 100% compliant with audit rules (0 FPOs, 0 unverified duplicates, 0 date-order violations).
 - **GMP Evidence Standard**: 321 verified historical GMP quotes in `data/ipo_master.csv`. All 77 unverified Phase 7 backfill rows lacking evidence snapshots were reverted to `NOT_RECORDED` per Protocol Section 4 and D-001/D-002.
 - **Registry of Excluded Rows**: Full provenance in `data/excluded_rows.csv` and corrections log in `phases/Phase 8/data_corrections.csv`.
+- **Master Evidence & Price Corrections (`D-151` / `D-152`)**: See [docs/data_provenance.md](docs/data_provenance.md) and append-only `data/master_corrections.csv` (legacy rows `0..730` and `Paras Healthcare Limited` retained as `ACCEPTED (legacy)`; post-legacy rows `731+` enforced by `tests/test_data_provenance.py`).
 
 ```
 OPI/
