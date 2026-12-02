@@ -38,11 +38,123 @@ def test_retrain_challenger_preserves_champion():
     assert reg_before == reg_after, "retrain_challenger.py illegally modified model/registry.json!"
 
 
-def test_retrain_challenger_returns_governance_metrics():
+def _build_synthetic_challenger_fixture(tmp_path: Path) -> dict:
+    """Create isolated synthetic master, holdout, and registry fixtures in tmp_path."""
+    import pandas as pd
+
+    sectors = [
+        "IT & Technology",
+        "Industrial & Manufacturing",
+        "Healthcare & Pharma",
+        "Financial Services",
+        "Consumer & Retail",
+    ]
+    exchanges = ["BOTH", "NSE", "BSE"]
+
+    def _row(idx: int, company: str, listing_date_str: str, gain_override: float | None = None) -> dict:
+        ld_ts = pd.Timestamp(listing_date_str)
+        issue_price = 100.0 + (idx % 10) * 45.0
+        sub_qib = round(1.5 + (idx % 11) * 7.5, 2)
+        sub_nii = round(1.2 + (idx % 9) * 5.0, 2)
+        sub_retail = round(0.9 + (idx % 8) * 2.5, 2)
+        sub_total = round(0.5 * sub_qib + 0.15 * sub_nii + 0.35 * sub_retail, 2)
+        gmp_pct = round(-8.0 + (idx % 14) * 4.5, 2)
+        gain = (
+            gain_override
+            if gain_override is not None
+            else round(0.75 * gmp_pct + 0.15 * sub_total + ((idx % 7) - 3) * 4.5, 2)
+        )
+        return {
+            "company": company,
+            "sector": sectors[idx % len(sectors)],
+            "exchange": exchanges[idx % len(exchanges)],
+            "open_date": (ld_ts - pd.Timedelta(days=6)).strftime("%Y-%m-%d"),
+            "close_date": (ld_ts - pd.Timedelta(days=4)).strftime("%Y-%m-%d"),
+            "listing_date": ld_ts.strftime("%Y-%m-%d"),
+            "issue_price": issue_price,
+            "issue_size_cr": 200.0 + (idx % 14) * 150.0,
+            "fresh_issue_pct": 60.0 if idx % 2 == 0 else 100.0,
+            "ofs_pct": 40.0 if idx % 2 == 0 else 0.0,
+            "lot_size": 25 + (idx % 5) * 15,
+            "sub_qib": sub_qib,
+            "sub_nii": sub_nii,
+            "sub_retail": sub_retail,
+            "sub_total": sub_total,
+            "pe_ratio": round(15.0 + (idx % 10) * 4.0, 2),
+            "peer_median_pe": round(18.0 + (idx % 8) * 3.5, 2),
+            "roe": round(12.0 + (idx % 6) * 2.5, 2),
+            "roce": round(14.0 + (idx % 6) * 2.5, 2),
+            "debt_equity": round(0.1 + (idx % 5) * 0.25, 2),
+            "revenue_growth_pct": round(10.0 + (idx % 7) * 5.0, 2),
+            "pat_margin_pct": round(6.0 + (idx % 5) * 3.0, 2),
+            "gmp_pct": gmp_pct,
+            "nifty_30d_return": round(-2.0 + (idx % 9) * 0.8, 2),
+            "india_vix": round(12.0 + (idx % 6) * 1.4, 2),
+            "recent_ipo_avg_gain": round(8.0 + (idx % 8) * 2.0, 2),
+            "listing_price": round(issue_price * (1.0 + gain / 100.0), 2),
+            "listing_gain_pct": gain,
+            "label_good": int(gain > 10.0),
+            "source_urls": "https://example.com/synthetic-ipo",
+            "notes": "synthetic test row",
+            "year": int(ld_ts.year),
+            "gmp_status": "OBSERVED",
+        }
+
+    rows = []
+    holdout_rows = []
+    idx = 0
+    train_start = pd.Timestamp("2023-06-01")
+    for k in range(70):
+        d = (train_start + pd.Timedelta(days=k * 10)).strftime("%Y-%m-%d")
+        if k == 69:
+            d = "2025-05-28"
+        rows.append(_row(idx, f"TrainCo {k:02d} Limited", d))
+        idx += 1
+
+    post_dates = pd.date_range("2025-06-05", periods=37, freq="10D").strftime("%Y-%m-%d").tolist()
+    for k, d in enumerate(post_dates):
+        rows.append(_row(idx, f"PostCo {k:02d} Limited", d))
+        idx += 1
+
+    holdout_dates = pd.date_range("2025-06-10", periods=15, freq="21D").strftime("%Y-%m-%d").tolist()
+    for k, d in enumerate(holdout_dates):
+        m_row = _row(idx, f"HoldoutCo {k:02d} Limited", d, gain_override=999.0)
+        rows.append(m_row)
+        holdout_rows.append(m_row)
+        idx += 1
+
+    master_path = tmp_path / "synthetic_ipo_master.csv"
+    holdout_path = tmp_path / "synthetic_ipo_holdout_test.csv"
+    pd.DataFrame(rows).to_csv(master_path, index=False)
+    pd.DataFrame(holdout_rows).drop(columns=["year", "gmp_status"]).to_csv(holdout_path, index=False)
+
+    reg = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    champ = reg["active_champion"]
+    reg["models"][champ]["training_window"] = "2010-01-04 to 2025-05-28"
+    reg["models"][champ]["conformal_half_width_80"] = 23.13
+    reg_path = tmp_path / "registry.json"
+    reg_path.write_text(json.dumps(reg, indent=2), encoding="utf-8")
+
+    return {
+        "master_path": master_path,
+        "holdout_path": holdout_path,
+        "registry_path": reg_path,
+        "n_eval": len(post_dates),
+        "n_holdout": len(holdout_rows),
+    }
+
+
+def test_retrain_challenger_returns_governance_metrics(tmp_path: Path):
     """Verify that run_challenger_comparison returns all leak-free policy checklist metrics."""
     from scripts.retrain_challenger import run_challenger_comparison
 
-    res = run_challenger_comparison(MASTER_DATA, rolling=False)
+    fx = _build_synthetic_challenger_fixture(tmp_path)
+    res = run_challenger_comparison(
+        fx["master_path"],
+        rolling=False,
+        holdout_path=fx["holdout_path"],
+        registry_path=fx["registry_path"],
+    )
     required_keys = [
         "mae_champ", "mae_challenger", "point_diff", "ci_95",
         "ece_champ", "ece_challenger", "brier_champ", "brier_challenger",
@@ -53,9 +165,10 @@ def test_retrain_challenger_returns_governance_metrics():
     for k in required_keys:
         assert k in res, f"Missing key '{k}' in challenger evaluation output dictionary"
         assert res[k] is not None, f"Key '{k}' in challenger output must not be None"
-    assert res["holdout_excluded_count"] == 149
-    assert res["n_eval"] == 53
+    assert res["holdout_excluded_count"] == fx["n_holdout"] == 15
+    assert res["n_eval"] == fx["n_eval"] == 37
     assert res["champ_train_end"] == "2025-05-28"
+    assert isinstance(res["chall_half_width"], float)
     assert res["chall_half_width"] != res["champ_half_width"]
 
 
@@ -82,17 +195,25 @@ def test_refactored_scripts_run_cleanly():
 def test_retrain_challenger_generates_markdown_report(tmp_path):
     """D-083 / D-140: Verify retrain_challenger.py writes leak-free comparison markdown report."""
     from scripts.retrain_challenger import run_challenger_comparison
+    fx = _build_synthetic_challenger_fixture(tmp_path)
     report_file = tmp_path / "challenger_report.md"
 
-    run_challenger_comparison(MASTER_DATA, rolling=False, report_path=report_file)
+    run_challenger_comparison(
+        fx["master_path"],
+        rolling=False,
+        report_path=report_file,
+        holdout_path=fx["holdout_path"],
+        registry_path=fx["registry_path"],
+    )
     assert report_file.exists(), "Markdown comparison report must be generated"
     content = report_file.read_text(encoding="utf-8")
     assert "# Monthly Challenger Model Evaluation Report" in content
     assert "Point MAE" in content
     assert "Governance Decision" in content
     assert "Champion Artifact" in content
-    assert "n=53" in content
+    assert f"n={fx['n_eval']}" in content
     assert "Holdout Rows Excluded" in content
+    assert f"`{fx['n_holdout']}`" in content
     assert "Challenger 80% Conformal Half-Width" in content
 
 

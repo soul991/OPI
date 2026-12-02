@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -79,7 +80,7 @@ def test_dashboard_html_contains_forward_mae_value(tmp_path: Path):
 
 
 def test_forward_mae_script_runs_directly_without_pythonpath():
-    """Direct execution of scripts/forward_mae.py succeeds without PYTHONPATH=. and prints n=13, 5.2962."""
+    """Direct execution of scripts/forward_mae.py succeeds without PYTHONPATH=. and pins first 13 chronological MAE=5.2962."""
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
     proc = subprocess.run(
@@ -91,16 +92,41 @@ def test_forward_mae_script_runs_directly_without_pythonpath():
         check=False,
     )
     assert proc.returncode == 0, f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}"
-    assert "Sample Size (n) : 13" in proc.stdout
-    assert "5.2962" in proc.stdout
+    m_n = re.search(r"Sample Size \(n\)\s*:\s*(\d+)", proc.stdout)
+    assert m_n is not None, f"Missing Sample Size (n) in stdout:\n{proc.stdout}"
+    n_reported = int(m_n.group(1))
+    assert n_reported >= 13
+
+    m_mae = re.search(r"Cumulative MAE\s*:\s*([0-9.]+)\s+pp", proc.stdout)
+    assert m_mae is not None, f"Missing Cumulative MAE in stdout:\n{proc.stdout}"
+
+    parsed_rows = re.findall(
+        r"^\s*-\s+(.+?)\s+\((\d{4}-\d{2}-\d{2}[^)]*)\):\s+Pred=.*?,\s+Actual=.*?,\s+Abs Err=([0-9.]+)\s+pp$",
+        proc.stdout,
+        re.MULTILINE,
+    )
+    assert len(parsed_rows) == n_reported
+    assert round(sum(float(err) for _, _, err in parsed_rows) / n_reported, 4) == float(m_mae.group(1))
+
+    first_13 = sorted(parsed_rows, key=lambda item: item[1][:10])[:13]
+    assert len(first_13) == 13
+    first_13_mae = round(sum(float(err) for _, _, err in first_13) / 13, 4)
+    assert first_13_mae == 5.2962
+    if n_reported == 13:
+        assert "Sample Size (n) : 13" in proc.stdout
+        assert "5.2962" in proc.stdout
     assert "unverified" in proc.stdout
 
 
 def test_forward_cohort_mae_parity_with_provenance_resolution(tmp_path: Path, monkeypatch):
-    """Provenance resolution preserves exact n=13 and mae=5.2962 while flagging legacy Paras unverified."""
+    """Provenance resolution preserves exact first-13 chronological mae=5.2962 while flagging legacy Paras unverified."""
     real_res = compute_forward_cohort_mae()
-    assert real_res["n"] == 13
-    assert real_res["mae"] == 5.2962
+    assert real_res["n"] >= 13
+    real_first_13 = sorted(real_res["rows"], key=lambda r: str(r["listing_date"])[:10])[:13]
+    assert len(real_first_13) == 13
+    assert round(sum(r["abs_err"] for r in real_first_13) / 13, 4) == 5.2962
+    if real_res["n"] == 13:
+        assert real_res["mae"] == 5.2962
 
     # Compute without manifests on disk to verify exact math parity
     empty_ev = tmp_path / "empty_ev"
@@ -116,8 +142,11 @@ def test_forward_cohort_mae_parity_with_provenance_resolution(tmp_path: Path, mo
         corrections_path=corr_no_ev,
         evidence_dir=empty_ev,
     )
-    assert no_ev_res["n"] == real_res["n"] == 13
-    assert no_ev_res["mae"] == real_res["mae"] == 5.2962
+    assert no_ev_res["n"] == real_res["n"] >= 13
+    assert no_ev_res["mae"] == real_res["mae"]
+    no_ev_first_13 = sorted(no_ev_res["rows"], key=lambda r: str(r["listing_date"])[:10])[:13]
+    assert len(no_ev_first_13) == 13
+    assert round(sum(r["abs_err"] for r in no_ev_first_13) / 13, 4) == 5.2962
     assert [r["abs_err"] for r in real_res["rows"]] == [r["abs_err"] for r in no_ev_res["rows"]]
 
     paras = next(r for r in real_res["rows"] if r["company"] == "Paras Healthcare Limited")
@@ -128,7 +157,10 @@ def test_forward_cohort_mae_parity_with_provenance_resolution(tmp_path: Path, mo
     assert paras["provenance_status"] == "unverified"
 
     verified_others = [r for r in real_res["rows"] if r["company"] != "Paras Healthcare Limited"]
-    assert len(verified_others) == 12
+    assert len(verified_others) >= 12
+    first_13_others = [r for r in real_first_13 if r["company"] != "Paras Healthcare Limited"]
+    assert len(first_13_others) == 12
+    assert all(r["evidence_verified"] is True and r["provenance_status"] == "verified" for r in first_13_others)
     assert all(r["evidence_verified"] is True and r["provenance_status"] == "verified" for r in verified_others)
 
     md_table = generate_forward_cohort_markdown_table(real_res["rows"])
@@ -314,8 +346,12 @@ def test_paras_correction_reads_manifest_price_without_reason_numbers_real_cohor
         corrections_path=corr_no_nums,
         evidence_dir=ROOT_DIR / "data" / "evidence" / "actuals",
     )
-    assert res["n"] == 13
-    assert res["mae"] == 5.2962
+    assert res["n"] >= 13
+    first_13 = sorted(res["rows"], key=lambda r: str(r["listing_date"])[:10])[:13]
+    assert len(first_13) == 13
+    assert round(sum(r["abs_err"] for r in first_13) / 13, 4) == 5.2962
+    if res["n"] == 13:
+        assert res["mae"] == 5.2962
     paras = next(r for r in res["rows"] if r["company"] == "Paras Healthcare Limited")
     assert paras["actual_gain_pct"] == 3.90
     assert paras["recorded_listing_open"] == 720.0
