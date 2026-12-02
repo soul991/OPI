@@ -743,12 +743,14 @@ def test_retired_models_never_loaded_by_any_active_path(tmp_path: Path, monkeypa
     # opi/retrain.evaluate_shadow_promotions skips retired entries
     mv_eval = tmp_path / "model_versions_eval.csv"
     pl_eval = tmp_path / "prediction_log_eval.csv"
+    holdout_eval = tmp_path / "holdout_eval.csv"
+    holdout_eval.write_text("company,listing_date\n", encoding="utf-8")
     _seed_promotion_csvs(mv_eval, pl_eval, n_pairs=25)
     decisions = evaluate_shadow_promotions(
         registry_path=model_dir / "registry.json",
         model_versions_path=mv_eval,
         prediction_log_path=pl_eval,
-        holdout_path=tmp_path / "missing_holdout.csv",
+        holdout_path=holdout_eval,
         promotions_log_path=tmp_path / "promotions_log.csv",
         execute=False,
     )

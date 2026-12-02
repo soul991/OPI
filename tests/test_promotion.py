@@ -45,6 +45,7 @@ def test_promotion_not_enough_pairs(tmp_path: Path):
                 "model_version": "v4.0.0-champion",
                 "champion": True,
                 "role": "champion",
+                "training_window": "2010-01-01 to 2025-05-28",
                 **_make_test_artifact(tmp_path, "v4.0.0-champion"),
             },
             "v4.1.0-202611": {
@@ -52,6 +53,7 @@ def test_promotion_not_enough_pairs(tmp_path: Path):
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-10-01",
+                "conformal_half_width_80": 15.0,
                 **_make_test_artifact(tmp_path, "v4.1.0-202611"),
             },
         },
@@ -107,6 +109,7 @@ def test_promotion_promote_when_all_criteria_met(tmp_path: Path):
                 "model_version": "v4.0.0-champion",
                 "champion": True,
                 "role": "champion",
+                "training_window": "2010-01-01 to 2025-05-28",
                 **_make_test_artifact(tmp_path, "v4.0.0-champion"),
             },
             "v4.1.0-202611": {
@@ -114,6 +117,7 @@ def test_promotion_promote_when_all_criteria_met(tmp_path: Path):
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-10-01",
+                "conformal_half_width_80": 15.0,
                 **_make_test_artifact(tmp_path, "v4.1.0-202611"),
             },
         },
@@ -174,6 +178,7 @@ def test_model_cannot_be_evaluated_on_training_data(tmp_path: Path):
                 "model_version": "v4.0.0-champion",
                 "champion": True,
                 "role": "champion",
+                "training_window": "2010-01-01 to 2025-05-28",
                 **_make_test_artifact(tmp_path, "v4.0.0-champion"),
             },
             "v4.1.0-202611": {
@@ -181,6 +186,7 @@ def test_model_cannot_be_evaluated_on_training_data(tmp_path: Path):
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-11-15",  # Training window extends to Nov 15
+                "conformal_half_width_80": 15.0,
                 **_make_test_artifact(tmp_path, "v4.1.0-202611"),
             },
         },
@@ -229,6 +235,7 @@ def test_promotion_keep_when_candidate_inferior(tmp_path: Path):
                 "model_version": "v4.0.0-champion",
                 "champion": True,
                 "role": "champion",
+                "training_window": "2010-01-01 to 2025-05-28",
                 **_make_test_artifact(tmp_path, "v4.0.0-champion"),
             },
             "v4.1.0-202611": {
@@ -236,6 +243,7 @@ def test_promotion_keep_when_candidate_inferior(tmp_path: Path):
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-10-01",
+                "conformal_half_width_80": 15.0,
                 **_make_test_artifact(tmp_path, "v4.1.0-202611"),
             },
         },
@@ -289,6 +297,7 @@ def test_promotion_cooldown_rejection(tmp_path: Path):
                 "model_version": "v4.0.0-champion",
                 "champion": True,
                 "role": "champion",
+                "training_window": "2010-01-01 to 2025-05-28",
                 **_make_test_artifact(tmp_path, "v4.0.0-champion"),
             },
             "v4.1.0-202611": {
@@ -296,6 +305,7 @@ def test_promotion_cooldown_rejection(tmp_path: Path):
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-10-01",
+                "conformal_half_width_80": 15.0,
                 **_make_test_artifact(tmp_path, "v4.1.0-202611"),
             },
         },
@@ -362,6 +372,7 @@ def test_promotion_cooldown_updated_inside_loop(tmp_path: Path):
                 "model_version": "v4.0.0-champion",
                 "champion": True,
                 "role": "champion",
+                "training_window": "2010-01-01 to 2025-05-28",
                 **_make_test_artifact(tmp_path, "v4.0.0-champion"),
             },
             "v4.1.0-202611": {
@@ -369,6 +380,7 @@ def test_promotion_cooldown_updated_inside_loop(tmp_path: Path):
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-10-01",
+                "conformal_half_width_80": 15.0,
                 **_make_test_artifact(tmp_path, "v4.1.0-202611"),
             },
             "v4.2.0-202611": {
@@ -376,6 +388,7 @@ def test_promotion_cooldown_updated_inside_loop(tmp_path: Path):
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-10-01",
+                "conformal_half_width_80": 15.0,
                 **_make_test_artifact(tmp_path, "v4.2.0-202611"),
             },
         },
@@ -438,6 +451,7 @@ def test_promotion_gate_execute_required(tmp_path: Path):
                 "model_version": "v4.0.0-champion",
                 "champion": True,
                 "role": "champion",
+                "training_window": "2010-01-01 to 2025-05-28",
                 **_make_test_artifact(tmp_path, "v4.0.0-champion"),
             },
             "v4.1.0-202611": {
@@ -445,6 +459,7 @@ def test_promotion_gate_execute_required(tmp_path: Path):
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-10-01",
+                "conformal_half_width_80": 15.0,
                 **_make_test_artifact(tmp_path, "v4.1.0-202611"),
             },
         },
@@ -572,6 +587,7 @@ def test_promotion_gate_coverage_thresholds(tmp_path: Path):
                     "model_version": "v4.0.0-champion",
                     "champion": True,
                     "role": "champion",
+                    "training_window": "2010-01-01 to 2025-05-28",
                     **_make_test_artifact(tmp_path, "v4.0.0-champion"),
                 },
                 "v4.1.0-202611": {
@@ -647,6 +663,7 @@ def test_promotion_gate_ece_delta_exceeded(tmp_path: Path):
                 "model_version": "v4.0.0-champion",
                 "champion": True,
                 "role": "champion",
+                "training_window": "2010-01-01 to 2025-05-28",
                 **_make_test_artifact(tmp_path, "v4.0.0-champion"),
             },
             "v4.1.0-202611": {
@@ -654,6 +671,7 @@ def test_promotion_gate_ece_delta_exceeded(tmp_path: Path):
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-10-01",
+                "conformal_half_width_80": 15.0,
                 **_make_test_artifact(tmp_path, "v4.1.0-202611"),
             },
         },
@@ -710,6 +728,7 @@ def test_promotion_gate_outcome_corrections_applied(tmp_path: Path):
                 "model_version": "v4.0.0-champion",
                 "champion": True,
                 "role": "champion",
+                "training_window": "2010-01-01 to 2025-05-28",
                 **_make_test_artifact(tmp_path, "v4.0.0-champion"),
             },
             "v4.1.0-202611": {
@@ -717,6 +736,7 @@ def test_promotion_gate_outcome_corrections_applied(tmp_path: Path):
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-10-01",
+                "conformal_half_width_80": 15.0,
                 **_make_test_artifact(tmp_path, "v4.1.0-202611"),
             },
         },
@@ -768,6 +788,7 @@ def test_failed_gate_cannot_change_registry_or_promotions_log(tmp_path: Path):
                 "model_version": "v4.0.0-champion",
                 "champion": True,
                 "role": "champion",
+                "training_window": "2010-01-01 to 2025-05-28",
                 **_make_test_artifact(tmp_path, "v4.0.0-champion"),
             },
             "v4.1.0-202611": {
@@ -775,6 +796,7 @@ def test_failed_gate_cannot_change_registry_or_promotions_log(tmp_path: Path):
                 "champion": False,
                 "role": "shadow",
                 "training_window": "2010-01-01 to 2026-10-01",
+                "conformal_half_width_80": 15.0,
                 **_make_test_artifact(tmp_path, "v4.1.0-202611"),
             },
         },

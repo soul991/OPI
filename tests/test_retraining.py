@@ -453,6 +453,7 @@ def test_monthly_retrain_cli_dry_run_preserves_registry_and_logs(tmp_path: Path,
                 "role": "shadow",
                 "sha256": shadow_sha,
                 "training_window": "2010-01-04 to 2026-10-01",
+                "conformal_half_width_80": 15.0,
             },
         },
     }
