@@ -2053,7 +2053,8 @@ def _discover_groww_index_links(company: str, *, timeout: int = 12) -> tuple[lis
     except NetworkGuardError as exc:
         logger.warning("Tier 2b Groww index fetch blocked (%s): %s", index_url, exc)
         return [], str(exc)
-    except Exception:
+    except Exception as exc:
+        logger.warning("Tier 2b Groww index fetch failed (%s): %s", index_url, exc)
         return [], None
 
     if resp.status_code != 200:
@@ -2075,8 +2076,8 @@ def _discover_groww_index_links(company: str, *, timeout: int = 12) -> tuple[lis
             if all(tok in combined for tok in norm_tokens) and any(kw in combined for kw in listing_kws):
                 if abs_u not in discovered:
                     discovered.append(abs_u)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Groww index anchor scan failed: %s", exc)
 
     for m_slug in re.finditer(r'"slug"\s*:\s*"([a-z0-9-]+)"', html):
         s_val = m_slug.group(1).lower()
@@ -2176,8 +2177,9 @@ def _resolve_tier2b_source_b(
                 logger.warning("Tier 2b Source B fetch blocked (%s): %s", cand_url, exc)
                 if blocked_reason_b is None:
                     blocked_reason_b = str(exc)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Tier 2b Source B probe failed (%s): %s", cand_url, exc)
+                rejection_reasons.append(f"{cand_url}: {type(exc).__name__}: {exc}")
         return None
 
     matched = _probe(candidates)
@@ -2599,6 +2601,15 @@ def record_actual_from_tier2_arbitrated(
                     raw_g = getattr(rg, "content", None)
                     if not isinstance(raw_g, bytes):
                         raw_g = (getattr(rg, "text", "") or "").encode("utf-8")
+                    ok_g, err_g = _verify_tier2b_source_page(
+                        raw_g,
+                        company=company,
+                        listing_date=listing_date,
+                        source_label=f"Arbitration Groww ({g_url})",
+                    )
+                    if not ok_g:
+                        logger.warning("%s", err_g)
+                        continue
                     g_meta = _extract_source_b_metadata(
                         raw_g,
                         listing_date=listing_date,

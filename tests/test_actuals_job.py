@@ -1138,3 +1138,79 @@ def test_tier2b_forwards_exchange_metadata_to_source_b_and_rejects_nse_bse_misma
     assert "exchange mismatch" in res_mis["reason"].lower()
     assert "NSE" in res_mis["reason"] and "BSE" in res_mis["reason"]
     assert pd.read_csv(log_mismatch, keep_default_na=False).iloc[0]["actual_gain_pct"] == ""
+
+
+def test_tier2b_probe_preserves_http_exception_and_arbitration_rejects_mismatched_groww(
+    synthetic_env, monkeypatch
+):
+    """Preserve HTTP probe exception diagnostics in Tier 2b and verify Groww company/date in arbitration."""
+    import opi.actuals as actuals
+
+    monkeypatch.setattr("opi.actuals.ROOT_DIR", synthetic_env["root"])
+    monkeypatch.setattr("opi.log.ROOT_DIR", synthetic_env["root"])
+
+    # 1. Non-NetworkGuardError exceptions in _probe must be preserved in diagnostics (never silently swallowed)
+    def _boom_get(url, *a, **k):
+        if "groww.in" in url:
+            raise RuntimeError("simulated-timeout-boom")
+        return _FakeTier2bResp(404, "", url=url)
+
+    monkeypatch.setattr(actuals.requests, "get", _boom_get)
+    log_probe = _write_forward_row(
+        synthetic_env["root"] / "probe_err",
+        company=synthetic_env["company"],
+        listing_date="2026-10-28",
+    )
+    source_a_ok = (
+        "<html><body><h1>Synthetic Corp</h1><p>2026-10-28 NSE</p>"
+        "<table><tr><td>Open</td><td>₹120.00</td></tr></table></body></html>"
+    )
+    res_probe = record_actual_from_tier2b(
+        company=synthetic_env["company"],
+        listing_date=synthetic_env["listing_date"],
+        issue_price=Decimal("100.0"),
+        overview_url="https://www.chittorgarh.com/ipo/synthetic-corp-ipo/9999/",
+        log_path=log_probe,
+        mock_source_a_text=source_a_ok,
+        nse_symbol="SYNTH",
+    )
+    assert res_probe["status"] == "SKIPPED_TIER2B_UNAVAILABLE"
+    assert "simulated-timeout-boom" in res_probe["reason"]
+
+    # 2. Arbitration Groww live probe must reject pages whose company or listing date does not match
+    log_arb = _write_forward_row(
+        synthetic_env["root"] / "arb_mismatch",
+        company=synthetic_env["company"],
+        listing_date="2026-10-28",
+    )
+    wrong_groww = (
+        "<html><body><h1>Unrelated Foo Industries</h1><p>2020-01-01 NSE</p>"
+        "<table><tr><td>Open</td><td>₹120.50</td></tr></table></body></html>"
+    )
+    monkeypatch.setattr(
+        actuals.requests,
+        "get",
+        lambda url, *a, **k: _FakeTier2bResp(200, wrong_groww, url=url)
+        if "groww.in" in url
+        else _FakeTier2bResp(404, "", url=url),
+    )
+    res_arb = record_actual_from_tier2_arbitrated(
+        company=synthetic_env["company"],
+        listing_date=synthetic_env["listing_date"],
+        issue_price=Decimal("100.0"),
+        nse_symbol="SYNTH",
+        bse_code="599999",
+        overview_url="https://www.chittorgarh.com/ipo/synthetic-corp-ipo/9999/",
+        log_path=log_arb,
+        initial_sources=[
+            {
+                "publisher": "Yahoo Finance",
+                "exchange": "NSE",
+                "quantity": "open",
+                "bar_date": "2026-10-28",
+                "value": 120.0,
+            }
+        ],
+    )
+    assert res_arb["status"] != "RECORDED"
+    assert pd.read_csv(log_arb, keep_default_na=False).iloc[0]["actual_gain_pct"] == ""
