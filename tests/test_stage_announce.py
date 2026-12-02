@@ -403,3 +403,10 @@ def test_announce_blocks_unpermitted_overview_url_without_fetching(mock_send, tm
     assert len(sent) == 1
     assert mock_send.call_count == 1
     assert "• Price Band / Price: TBD" in mock_send.call_args[0][0]
+
+
+def test_exhausted_delivery_marks_stage_failed(tmp_path):
+    candidate = {"company": "Failed Delivery", "close_date": "2026-12-01", "status": "UPCOMING"}
+    with patch("opi.stage_announce.send_telegram", return_value=False), pytest.raises(RuntimeError, match="Failed to deliver"):
+        run_announce_stage([candidate], alerts_csv=tmp_path / "alerts.csv")
+    assert not already_sent("Failed Delivery", "2026-12-01", "announce", tmp_path / "alerts.csv")

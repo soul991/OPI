@@ -333,6 +333,6 @@ def run_listing_stage(
                 )
                 logger.info(f"[DRY RUN] Listing alert simulated for {comp}.")
         else:
-            logger.error(f"Failed to deliver listing alert for {comp}.")
+            raise RuntimeError(f"Failed to deliver listing alert for {comp}.")
 
     return sent_listing_alerts

@@ -981,6 +981,6 @@ def run_preview_stage(
                 }
             )
         else:
-            logger.error(f"Failed to deliver preview alert for {company}.")
+            raise RuntimeError(f"Failed to deliver preview alert for {company}.")
 
     return sent_previews

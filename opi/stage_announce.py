@@ -264,6 +264,6 @@ def run_announce_stage(
                 sent_alerts.append({"company": company, "close_date": close_date, "status": "DRY_RUN"})
                 logger.info(f"[DRY RUN] Announce alert simulated for {company}.")
         else:
-            logger.error(f"Failed to deliver announce alert for {company}.")
+            raise RuntimeError(f"Failed to deliver announce alert for {company}.")
 
     return sent_alerts
