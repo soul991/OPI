@@ -179,18 +179,57 @@ def test_mock_research_run_end_to_end(monkeypatch, tmp_path):
 
 
 def test_live_run_log_has_provider_and_real_urls():
-    """D-026: Live research runs must record a non-mock provider and real web URLs."""
+    """D-026: Live research runs must record a non-mock provider, real https:// source_url entries, and daily.yml staging."""
     import json
+    import re
     from pathlib import Path
+
     root = Path(__file__).resolve().parents[1]
     runs_dir = root / "data" / "research_runs"
-    if not runs_dir.exists() or not list(runs_dir.glob("*.json")):
-        pytest.skip("No committed live research runs present yet (requires live API key and web access)")
-    for f in runs_dir.glob("*.json"):
+    assert runs_dir.exists(), "data/research_runs directory must exist"
+    run_files = sorted(runs_dir.glob("*.json"))
+    assert run_files, "Expected at least one committed live research run JSON in data/research_runs/"
+
+    for f in run_files:
         data = json.loads(f.read_text(encoding="utf-8"))
-        provider = str(data.get("provider", "")).lower()
-        notes = str(data.get("notes", "")).lower()
-        assert "mock" not in provider and "mock" not in notes, f"Committed run {f.name} used mock provider"
+        provider = str(data.get("provider", "")).strip()
+        notes = str(data.get("notes", "")).strip()
+        assert "mock" not in provider.lower() and "mock" not in notes.lower(), (
+            f"Committed run {f.name} used mock provider"
+        )
+
+        notes_match = re.search(r"\bvia\s+([a-z0-9_-]+)\s+provider\b", notes, re.I)
+        effective_provider = (provider or (notes_match.group(1) if notes_match else "")).strip().lower()
+        assert effective_provider in ("openrouter", "gemini"), (
+            f"Committed run {f.name} missing recognized live provider (got {effective_provider!r} in notes={notes!r})"
+        )
+
+        field_dicts = [v for v in data.values() if isinstance(v, dict)]
+        source_urls = [
+            str(v.get("source_url")).strip()
+            for v in field_dicts
+            if str(v.get("source_url") or "").strip()
+        ]
+        assert source_urls, f"Committed run {f.name} has no non-empty source_url entries"
+        for url in source_urls:
+            assert url.startswith("https://"), f"Non-HTTPS source_url in {f.name}: {url}"
+            assert "mock" not in url.lower() and "example.com" not in url.lower(), (
+                f"Fake/mock source_url in {f.name}: {url}"
+            )
+
+        for v in field_dicts:
+            if v.get("grounding_status") == "VERIFIED_IN_SNAPSHOT":
+                v_url = str(v.get("source_url") or "").strip()
+                assert v_url.startswith("https://"), f"Verified field in {f.name} lacks https:// source_url"
+                snap_path = str(v.get("snapshot_path") or "").strip()
+                if snap_path:
+                    assert (root / snap_path).exists(), f"Missing snapshot_path {snap_path} referenced by {f.name}"
+
+    daily_yml = root / ".github" / "workflows" / "daily.yml"
+    assert daily_yml.exists(), ".github/workflows/daily.yml must exist"
+    daily_text = daily_yml.read_text(encoding="utf-8")
+    assert "data/evidence/" in daily_text and "git add" in daily_text, "daily.yml must stage data/evidence/"
+    assert "git add data/research_runs/" in daily_text, "daily.yml must stage data/research_runs/"
 
 
 def test_ground_field_proposal_rejects_unapproved_urls_when_fixtures_empty_or_none(tmp_path, monkeypatch):
