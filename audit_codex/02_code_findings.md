@@ -1,0 +1,946 @@
+# Code audit
+
+See findings.csv for severity, location, evidence, impact and remediation. Source scope included Python modules and helpers, all six Actions definitions, dependency declarations, Streamlit, both Catalyst handlers and their tests.
+
+The runtime accepts only verified registered model digests before joblib deserialization. The registry and artifact still share one Git trust boundary. LLM field proposals pass URL allowlisting and grounding, but source text remains untrusted and a matching quotation cannot establish the truth of a field. GET validates HTTPS, allowed hosts, addresses, response size and each redirect. POST disables redirects. yfinance has its own transport. Streamlit gates research on the Analyze button and handles errors at the UI boundary.
+
+No pull_request_target in the six workflows. Action references are commit-pinned. Bootstrap upgrades to pip itself remain unpinned. Canary is the sole project lockfile exception. Workflow expressions interpolate dispatch stage in shell commands. Handle inputs via environment variables and validate stage on the runner. The monthly promotion environment is configured on Phase 34. The default branch differs.
+
+## Static checks
+
+ruff 1879 diagnostics: UP045=389, UP006=341, BLE001=210, F401=182, I001=174, S110=94, UP035=82, EXE001=62, F541=50, UP017=35, PLW1510=33, RUF059=25, SIM102=17, PLR0402=17, FURB167=16, FURB157=15, SIM117=14, F841=13, S112=13, RUF013=11, UP012=9, F821=7, RUF046=6, RUF015=5, C401=5, F811=5, UP007=5, C408=4, SIM103=3, FURB188=3, RUF019=3, SIM115=3, SIM118=2, PERF402=2, E722=2, RUF010=2, TRY004=2, RUF012=2, C414=2, FLY002=2, PIE810=2, RUF022=1, PLC0206=1, PIE808=1, SIM401=1, PERF102=1, FURB162=1, PLC3002=1, PYI041=1, UP028=1, PIE807=1 
+
+bandit 3638 diagnostics: B101=3393, B110=94, B603=52, B404=30, B607=24, B112=13, B105=11, B310=8, B106=5, B113=4, B311=3, B104=1 
+
+Ruff modernization, import ordering, whitespace and unused imports are maintenance work. Seven F821 diagnostics refer to deferred Optional/Tuple annotations in report.py, run_daily.py and verify_pages.py. Bandit B101 primarily flags test assertions. B603/B607 mark subprocess and executable search, B310 requires destination review, B110/B112 identify silent errors, and B105/B106 include mock secrets. These counts do not imply exploitable vulnerabilities. Lenient mypy reported 114 errors in 19 of 146 files. Actionlint returned zero diagnostics.
+
+- certifi 2026.4.22 PYSEC-2026-4320 
+
+- pillow 12.3.0 CVE-2026-112390, CVE-2026-112391, CVE-2026-112393, CVE-2026-112395, CVE-2026-112399, CVE-2026-112400, CVE-2026-112401, CVE-2026-112404, CVE-2026-112406, CVE-2026-112891, CVE-2026-112892, CVE-2026-112893, CVE-2026-112894, CVE-2026-112895, CVE-2026-112897, CVE-2026-112899, CVE-2026-112900, CVE-2026-128066, CVE-2026-128067, CVE-2026-96638, CVE-2026-96640, CVE-2026-96778, GHSA-78g4-xqwv-q3g8, PYSEC-2026-4326, PYSEC-2026-4327, PYSEC-2026-4328, PYSEC-2026-4329, PYSEC-2026-4330, PYSEC-2026-4331, PYSEC-2026-4332, PYSEC-2026-4333, PYSEC-2026-4334, PYSEC-2026-4335, PYSEC-2026-4336, PYSEC-2026-4337, PYSEC-2026-4338, PYSEC-2026-4339, PYSEC-2026-4340, PYSEC-2026-4341, PYSEC-2026-4342, PYSEC-2026-4343, PYSEC-2026-4363 
+
+- soupsieve 2.8.3 CVE-2026-126190, CVE-2026-126191, CVE-2026-126192, CVE-2026-126193, PYSEC-2026-3071, PYSEC-2026-3072, PYSEC-2026-4170, PYSEC-2026-4171 
+
+- urllib3 2.7.0 PYSEC-2026-4175, PYSEC-2026-4176, PYSEC-2026-4177 
+
+## Regression suite and closure sampling
+
+Both full runs passed all 826 tests with 29 warnings. Coverage was 63% across opi, scripts and app. The 26 selected cited tests passed independently. A shared smoke test cannot establish every assertion in a multi-part closure.
+
+- **D-001** — `tests/test_gmp_evidence.py::test_snapshot_for_every_sourced_gmp_row`. e0ec672 phase8-gate-a. Assertion inspected: `gmp_path.exists() / ev_dir.exists() / corr_path.exists() / master_path.exists() / len(merged) >= 70 / (merged['gmp_status'] == 'NOT_RECORDED').all() / merged['gmp_pct'].isna()`.
+- **D-002** — `tests/test_reporting.py::test_headline_metrics_recompute`. e0ec672 phase8-gate-a. Assertion inspected: `target_ph is not None / col in b.columns / abs(rep - v) <= tol`.
+- **D-142** — `tests/test_ingest.py::test_parse_chittorgarh_overview_comma_prices`. 6b972c0 fix(phase23): data parsing fixes for comma prices, date anchors, and validation (Part 3), c954440 fix(phase32): fix D-142 comma-price parsing and exchange attribution. Assertion inspected: `out_band['issue_price'] == 1358.0 / out_band['lot_size'] == 1250 / out_band['issue_size_cr'] == 1450.5 / out_single['issue_price'] == 1119.0`.
+- **D-151** — `tests/test_immutable_evidence.py::test_hd_fire_protect_d151_manifest_revision_passes_validate_evidence`. 4ff1466 fix(phase34): add manifest revision resolving D-151 HD Fire Protect CRLF hash mismatch. Assertion inspected: `len(hd_rows) == 1 / ok is True / manifest is not None / manifest['legacy'] is False / manifest['verification_status'] == 'VERIFIED_IN_SNAPSHOT' / manifest['supersedes'] == '20`.
+- **D-152** — `tests/test_master_price_corrections.py::test_apply_corrects_float32_noise_and_leaves_unchanged_and_legacy`. d54ddc0 fix(phase34): apply verified manifest price corrections for D-152, d54ddc0 fix(phase34): apply verified manifest price corrections for D-152. Assertion inspected: `report['in_scope_count'] == 3 / len(report['applied']) == 2 / len(report['unchanged']) == 1 / updated_rows[0]['listing_price'] == '120.05' / updated_rows[1]['listing_price'] =`.
+- **D-153** — `tests/test_score_ipo_leakage_and_market.py::test_future_master_append_leaves_market_data_and_score_and_log_ipo_unchanged`. 705725c fix(phase28): filter recent_ipo_avg_gain by listing_date < as_of_date (A01, M-10/D-139). Assertion inspected: `avg_after == avg_before / market_after == market_before / market_after[2] == avg_before / res_after['predicted_gain_pct'] == res_before['predicted_gain_pct'] / res_after['prob`.
+- **D-154** — `tests/test_score_ipo_leakage_and_market.py::test_get_market_data_pre_2026_08_03_uses_dynamic_60d_window`. 58d8645 fix(phase28): compute dynamic 60d market window and raise MarketDataUnavailable (A10). Assertion inspected: `calls == [('^NSEI', expected_start, expected_end), ('^INDIAVIX', expected_start, expected_end)] / all((start != '2026-08-01' for _, start, _ in calls)) / nifty_30d == pytest.a`.
+- **D-155** — `tests/test_final_evaluation.py::test_conformal_90_not_computed_when_quantiles_missing_or_partial`. e322d73 phase28-preregistration, 5908d5c fix(phase28): align conformal intervals and Brier score targets (A04). Assertion inspected: `half_w_80 == pytest.approx(23.13, rel=0.001) / res_missing['conformal_coverage_90_pct'] is None / res_missing['conformal_covered_count_90'] is None / res_missing['conformal_wi`.
+- **D-156** — `tests/test_retraining.py::test_monthly_retrain_cli_execute_requires_approval_and_blocks_schedule`. ae4ae32 fix(phase29): separate scheduled read-only audit from manual PR model promotion (A08 / D-156). Assertion inspected: `called == {'train': False, 'eval': False}`.
+- **D-157** — `tests/test_net_guard.py::test_guarded_get_dns_rebinding_loopback_after_fetch`. 86935c7 fix(phase29): add net_guard SSRF protection and wire collector fetches (A05), b2440c4 fix(phase29): wire opi/actuals.py HTTP fetches through opi.net_guard.guarded_get. Assertion inspected: `resp.closed is True / resp.iter_called is False`.
+- **D-158** — `tests/test_model_integrity.py::test_load_champion_model_fails_closed_without_fallback`. f19e080 fix(phase29): enforce fail-closed SHA-256 model artifact verification (A12). Assertion inspected: `exception or delegated check`.
+- **D-159** — `tests/test_app.py::test_initial_render_does_not_invoke_research_run`. bd6d019 fix(phase29): gate Streamlit analysis behind button click and sanitize error boundaries (A13). Assertion inspected: `not at.exception / calls == [] / not at.exception / calls == [] / len(at.metric) == 0`.
+- **D-160** — `tests/test_score_ipo_leakage_and_market.py::test_score_and_log_ipo_rejects_future_close_date_including_dry_run`. b1a51a6 fix(p29-part1): reject future close_date/as_of_date above today IST in A01 callers, 76442db fix(p29-part1): deduplicate MarketDataUnavailable run_log entries and handle CLI ValueError. Assertion inspected: `not dry_run_log.exists() / not pred_log.exists() / not pred_log.exists() / run_log.exists() / len(rl_df) == 1 / rl_df.iloc[0]['status'] == 'REJECTED_FORWARD_VALIDATION'`.
+- **D-161** — `tests/test_stage_preview.py::test_prepare_preview_scoring_inputs_contract_and_non_defaultable_fields`. 5423abb fix(phase30): remove silent preview defaults and enforce A07 INCOMPLETE_INPUTS disclosure. Assertion inspected: `set(PREVIEW_DEFAULTS.keys()) == {'nifty_30d_return', 'india_vix', 'recent_ipo_avg_gain', 'issue_size_cr', 'fresh_issue_pct', 'ofs_pct', 'sub / res_ok['status'] == 'OK' / res_o`.
+- **D-162** — `tests/test_forward_mae.py::test_paras_correction_reads_manifest_price_without_reason_numbers_real_cohort`. d81fe0d fix(phase27): implement immutable evidence and manifest revisions (A03), 2242933 fix(phase30): resolve Tier 2b and correction manifest provenance in forward_mae (A09). Assertion inspected: `res['n'] >= 13 / len(first_13) == 13 / round(sum((r['abs_err'] for r in first_13)) / 13, 4) == 5.2962 / paras['actual_gain_pct'] == 3.9 / paras['recorded_listing_open'] == 720`.
+- **D-163** — `tests/test_ci.py::test_canary_sole_require_hashes_exemption_and_python_311`. b7b6ddb chore(phase30): pin Python 3.11, hashed lockfile, CI --require-hashes, and check_hashes (A11). Assertion inspected: `len(wf_files) >= 6 / exempt_wfs == ['canary.yml'] / "python-version: '3.11'" in text / 'pip install --upgrade -r requirements.txt' in text / 'EXEMPTION' in text or 'exempt' in`.
+- **D-164** — `tests/test_net_guard.py::test_allowed_collector_hosts_strict`. da6e276 fix(p30-part1): align MAX_REDIRECTS to 3 in actuals and fix ingest docstring, b5bc88e fix(p30-part1): route watchdog OpenRouter probe through net_guard, d871f46 fix(p30-part1): trim unused hosts from net_guard allowlists, f11ed96 fix(p30-part1): refuse legacy joblib.load scripts and verify log_prediction, 723e94b test(p30-part1): validate workflow YAML structure, schedules, and promotion gates, 151ec7a fix(p30-part1): add zero-skip pure-Python YAML parser fallback in test_ci.py. Assertion inspected: `ALLOWED_COLLECTOR_HOSTS == expected / OFFICIAL_EXCHANGE_HOSTS == frozenset({'www.nseindia.com', 'www.bseindia.com', 'api.bseindia.com'}) / ALLOWED_LLM_HOSTS == frozenset({'ope`.
+- **D-165** — `tests/test_reporting.py::test_verify_all_runs`. 5423abb fix(phase30): remove silent preview defaults and enforce A07 INCOMPLETE_INPUTS disclosure, b64bfb9 docs(p31-part1): align D-161 file list in DEFECTS.md [D-165]. Assertion inspected: `script_path.exists() / res.returncode == 0 / res.stdout / '[PASS] master dataset exists' in res.stdout or '[PASS] no duplicate' in res.stdout`.
+- **D-166** — `tests/test_dashboard.py::test_dashboard_defect_counter_matches_register`. 7e9336a docs(p31-part1): update D-142 severity to Medium/High and state live comma bugs [D-166]. Assertion inspected: `dash_path.exists() / m_card is not None / card_count == expected_unresolved / m_sect is not None / sect_count == expected_unresolved`.
+- **D-167** — `tests/test_reporting.py::test_verify_all_runs`. 9786127 docs(ops): document private Pages fallback, guard workflow Pages builds, update DEFECTS, 5238a77 docs(p31-part1): align D-152 count and D-013/D-026/D-140 open_defects notes [D-167]. Assertion inspected: `script_path.exists() / res.returncode == 0 / res.stdout / '[PASS] master dataset exists' in res.stdout or '[PASS] no duplicate' in res.stdout`.
+- **D-168** — `tests/test_docs.py::test_readme_links_to_runbook`. 806093c docs(p31-part1): sync README environment variables and secrets with workflows and code [D-168]. Assertion inspected: `readme_path.exists() / 'docs/RUNBOOK.md' in readme_text`.
+- **D-169** — `tests/test_model_integrity.py::test_retired_models_never_loaded_by_any_active_path`. ec3b3c6 fix(p32-part1): refuse retired model entries across active model loaders. Assertion inspected: `loaded_paths == [] / loaded_paths == [] / list(mv_df['role']) == ['champion'] / retired_path.resolve() not in loaded_paths / decisions == [] / retired_path.resolve() not in lo`.
+- **D-170** — `tests/test_challenger_evaluation.py::test_insufficient_post_cutoff_data_fails_closed`. 7b7a1b7 docs(phase32): add D-140 retrain_challenger pre-fix audit and invalidation notice, 784de2f fix(phase32): fix D-140 retrain_challenger leakage, holdout isolation, and conformal eval. Assertion inspected: `res['n_eval'] == expected_n / res['eligible_for_review'] is False / res['status'] == f'insufficient data (n={expected_n})' / f'insufficient data (n={expected_n})' in md / 'DO `.
+- **D-171** — `tests/test_actuals_comma_prices.py::test_rs_no_space_not_misclassified_as_csv_and_decimal_tokens`. bec2f2a fix(p33-part1): harden D-142 Rs.1,000 and table/prose parsing in opi/actuals.py. Assertion inspected: `_is_csv_table_line('Rs.1,000') is False / _is_csv_table_line('2026-10-28 Rs.1,000 1402.50') is False / _is_csv_table_line('2026-10-28 Rs.1,35,800.50 140000') is False / _is_cs`.
+- **D-172** — `tests/test_shadow_promotion_audit.py::test_champion_training_window_leakage_excluded`. 6113553 fix(p33-part1): harden evaluate_shadow_promotions cutoffs, holdout gate, and conformal check. Assertion inspected: `len(decisions) == 1 / decisions[0]['n_pairs'] == 10 / decisions[0]['decision'] == 'NOT_ENOUGH_PAIRS' / json.loads(r_path.read_text(encoding='utf-8'))['active_champion'] == 'v4`.
+- **D-173** — `tests/test_data_provenance.py::test_post_730_master_rows_pass_validate_evidence_ratchet`. ed9ea21 docs(p34-part1): fix D-026 test_dashboard description in DEFECTS.md, 3d678ef test(phase34): isolate challenger tests and anchor cohort assertions against appends, 71982d4 feat(phase34): add data provenance policy, README link, and ratchet test. Assertion inspected: `len(verified) >= 12 / ('HD Fire Protect Limited', '2026-10-21') in verified_keys / ('Bombay Coated & Special Steels', '2026-11-05') in verified_keys / ('Paras Healthcare Limit`.
+
+## Network and process entry points
+
+First-argument names identify the input to each call. Literal arguments are suppressed. Collectors consume fixed indexes, discovered links, LLM-grounded evidence URLs and symbol-derived quote URLs. All guarded collectors share the redirect/transport limitation in OPI-13. Telegram and Catalyst use fixed provider destinations. verify_pages uses a repository Pages URL. yfinance is a distinct SDK trust boundary. Subprocess argument-vector sites include repository checks, watchdog queries and CI Git operations.
+
+- opi/actuals.py — 97 guarded_get(url), 2046 guarded_get(index_url), 1400 guarded_get(Subscript), 1469 yf.Ticker(symbol), 1539 guarded_get(overview_url), 1588 guarded_get(quote_url), 2141 guarded_get(cand_url), 2593 guarded_get(g_url), 2633 guarded_get(quote_url), 2963 guarded_get(official_url)
+- opi/collect.py — 46 guarded_get(url), 268 guarded_get(subscription_url), 289 guarded_get(gmp_url)
+- opi/discover.py — 502 guarded_get(DISCOVERY_URL), 226 guarded_get(overview_url)
+- opi/gmp.py — 70 guarded_get(INVESTORGAIN_LIST_URL)
+- opi/ingest.py — 469 guarded_get(url)
+- opi/market.py — 61 yf.Ticker(literal), 69 yf.Ticker(literal)
+- opi/notify.py — 114 urllib.request.urlopen(req)
+- opi/outcomes.py — 274 guarded_get(source_a_url), 290 guarded_get(source_b_url)
+- opi/report.py — 315 subprocess.run(List)
+- opi/research_agent.py — 304 guarded_post(url), 172 guarded_get(Attribute), 226 guarded_post(Attribute)
+- opi/retrain.py — 115 subprocess.run(List)
+- opi/score.py — 78 joblib.load(Call)
+- opi/stage_announce.py — 186 guarded_get(overview_url)
+- scripts/ci_local.py — 20 subprocess.run(List), 44 subprocess.run(List), 37 subprocess.run(cmd)
+- scripts/download_all_raw_data.py — 69 guarded_get(url), 107 guarded_get(url), 83 guarded_get(url), 97 guarded_get(url), 44 guarded_get(url)
+- scripts/fetch_market_data.py — 19 yf.download(literal), 32 yf.download(literal)
+- scripts/manage_alerts.py — 91 subprocess.run(BinOp)
+- scripts/probe_sources.py — 43 guarded_get(overview_url), 132 guarded_get(literal), 133 guarded_get(url), 176 guarded_get(url), 216 guarded_get(url), 246 yf.Ticker(ticker_str), 280 guarded_get(overview_url), 302 guarded_get(quote_url), 92 guarded_get(Subscript)
+- scripts/record_schedule_lag.py — 28 subprocess.run(cmd)
+- scripts/score_ipo.py — 105 yf.download(ticker)
+- scripts/verify_all.py — 63 subprocess.run(List), 252 subprocess.run(List), 183 subprocess.run(List), 305 subprocess.run(List), 311 subprocess.run(List), 314 subprocess.run(List)
+- scripts/verify_extra.py — 145 subprocess.run(List)
+- scripts/verify_pages.py — 31 subprocess.run(List), 63 urllib.request.urlopen(req)
+- scripts/watchdog.py — 107 subprocess.run(List), 497 subprocess.run(List), 143 guarded_get(models_url), 521 subprocess.run(List), 551 subprocess.run(List), 552 subprocess.run(List), 553 subprocess.run(List), 554 subprocess.run(List), 559 subprocess.run(List), 560 subprocess.run(List), 51 subprocess.run(List)
+- catalyst/opi_job_trigger/main.py — 144 urllib.request.urlopen(req), 220 urllib.request.urlopen(req)
+- catalyst/opi_trigger/main.py — 144 urllib.request.urlopen(req), 220 urllib.request.urlopen(req)
+
+## Write paths
+
+Syntactic inventory of CSV, direct path writes and evidence helpers. The frozen-holdout writer in model/train.py is reachable from CI model regeneration. Fixed output locations and closures on temporary fixture paths require caller context.
+
+- opi/actuals.py — 1110 write_manifest_revision, 1265 write_immutable, 1300 write_manifest_revision, 1751 write_immutable, 1794 write_manifest_revision, 2426 write_immutable, 2430 write_immutable, 2454 write_manifest_revision, 2484 write_manifest_revision, 2820 write_immutable, 2857 write_manifest_revision, 1068 write_immutable, 2828 write_immutable, 2983 write_immutable
+- opi/alert_state.py — 140 new_row.to_csv
+- opi/collect.py — 58 write_immutable, 179 write_immutable
+- opi/ingest.py — 56 write_immutable, 69 write_manifest_revision, 514 write_immutable, 528 write_manifest_revision
+- opi/log.py — 446 df.to_csv
+- opi/market.py — 164 write_immutable, 167 write_manifest_revision
+- opi/report.py — 1379 out_path.write_text, 611 out_file.write_text
+- opi/stage_preview.py — 391 target_path.write_text, 400 target_path.write_text, 945 pd.DataFrame([row_data], columns=header_cols).to_csv
+- scripts/backtest_10_historical_ipos.py — 203 res_df.to_csv
+- scripts/download_all_raw_data.py — 62 df.to_csv
+- scripts/evaluate_tail_and_intervals.py — 313 sum_df.to_csv, 370 OUTPUT_MD.write_text
+- scripts/fetch_market_data.py — 25 nifty.to_csv, 37 vix.to_csv, 50 close[['nifty_30d_return']].dropna().to_csv
+- scripts/final_evaluation.py — 412 out_path.write_text
+- scripts/forward_postmortem.py — 200 target_path.write_text
+- scripts/generate_forward_status.py — 145 OUTPUT_MD.write_text
+- scripts/legacy/build_clean_master.py — 372 df.to_csv
+- scripts/legacy/phase4_fix_sectors.py — 164 df.to_csv
+- scripts/legacy/phase5_extract_fundamentals.py — 239 cov_df.to_csv, 395 sourced_df.to_csv, 399 master_df.to_csv
+- scripts/merge_gmp.py — 81 master_df.to_csv
+- scripts/phase4_fill_fundamentals.py — 160 coverage_df.to_csv, 270 corrections_df.to_csv, 304 all_outliers_df.to_csv, 321 df.to_csv
+- scripts/phase4_split.py — 117 train.to_csv, 118 val.to_csv, 119 test.to_csv
+- scripts/phase4_train_evaluate.py — 427 results_df.to_csv
+- scripts/phase5_rolling_train_evaluate.py — 402 pred_df.to_csv, 407 q_summary_df.to_csv, 557 boot_df.to_csv, 583 cal_table.to_csv, 613 tail_summary_df.to_csv
+- scripts/phase6_rolling_train_evaluate.py — 390 pred_df.to_csv, 428 q_df.to_csv, 529 pd.DataFrame(boot_rows).to_csv, 551 pd.DataFrame(conf_summary).to_csv, 558 cal_table.to_csv, 570 tail_df.to_csv, 607 pd.DataFrame(comp_rows).to_csv
+- scripts/phase7_rolling_train_evaluate.py — 443 pred_df.to_csv, 485 q_df.to_csv, 618 pd.DataFrame(boot_rows).to_csv, 675 pd.DataFrame(conf_summary).to_csv, 682 cal_table.to_csv, 694 tail_df.to_csv, 736 pd.DataFrame(comp_rows).to_csv
+- scripts/probe_sources.py — 474 out_file.write_text
+- scripts/record_schedule_lag.py — 184 args.output.write_text
+- scripts/retrain_challenger.py — 677 r_out.write_text
+- scripts/verify_pages.py — 148 save_path.write_text
+- scripts/watchdog.py — 548 heartbeat_file.write_text, 653 (ROOT_DIR / 'watchdog_failed_step.txt').write_text
+- model/train.py — 108 train.to_csv, 109 holdout.to_csv
+
+## Live-count test review
+
+The exactly-13 assertion in tests/test_model_versioning.py:54 applies to backfilled rows. Daily appends use backfilled=False. tests/test_forward_mae.py:112 anchors the first 13 chronological observations. tests/test_challenger_evaluation.py:244 asserts 149 excluded holdout entries. Those counts describe frozen subsets, and ordinary daily appends alone need not break them. D-168’s link-only assertion is limited evidence for configuration parity. The concurrent delivery simulation and missing-manifest send both reproduced behavior absent from the passing suite.
+
+### ruff location index
+
+Grouped source locations for reproducing the rule-level triage above. Counts include repeated diagnostics at the same location.
+
+- BLE001, catalyst/opi_job_trigger/main.py — 153, 160, 174, 232, 236, 283, 289, 298, 302, 312, 323, 349
+- BLE001, catalyst/opi_trigger/main.py — 153, 160, 174, 232, 236, 283, 289, 298, 302, 312, 323, 349
+- BLE001, opi/actuals.py — 156, 478, 639, 758, 1452, 1471, 1496, 1500, 1554, 1621, 2056, 2079, 2180, 2627, 2657, 2666, 2928, 2958, 3018, 3025
+- BLE001, opi/alert_state.py — 76
+- BLE001, opi/collect.py — 52, 133, 277, 298
+- BLE001, opi/discover.py — 40, 72, 93, 130, 136, 208, 221, 229, 285, 290, 295, 302, 310, 324, 397, 424, 443, 478, 512
+- BLE001, opi/gmp.py — 74
+- BLE001, opi/ingest.py — 139, 195
+- BLE001, opi/log.py — 194, 240, 265, 315
+- BLE001, opi/market.py — 63, 71, 197, 206, 218, 255, 287, 300
+- BLE001, opi/net_guard.py — 173, 235
+- BLE001, opi/notify.py — 132, 150, 158, 192
+- BLE001, opi/notify_run.py — 58
+- BLE001, opi/outcomes.py — 77, 281, 297
+- BLE001, opi/report.py — 18, 205, 285, 298, 324, 349, 365, 381, 397, 405, 445, 461, 500, 545, 635, 665, 676, 700, 719, 769, 798, 808, 873, 891
+- BLE001, opi/research_agent.py — 151, 186, 264, 564
+- BLE001, opi/retrain.py — 123, 308, 327, 589, 979
+- BLE001, opi/run_daily.py — 47, 62, 71, 102, 154, 181, 195
+- BLE001, opi/stage_announce.py — 197
+- BLE001, opi/stage_listing.py — 42, 152, 167, 191, 252, 301
+- BLE001, opi/stage_preview.py — 147, 165, 250, 270, 663, 672, 688, 785, 855
+- BLE001, opi/validate.py — 95, 124, 217
+- BLE001, scripts/download_all_raw_data.py — 52
+- BLE001, scripts/final_evaluation.py — 87, 163, 308
+- BLE001, scripts/forward_postmortem.py — 51, 60
+- BLE001, scripts/forward_report.py — 79, 206, 256, 303
+- BLE001, scripts/generate_forward_status.py — 106
+- BLE001, scripts/legacy/phase4_fix_sectors.py — 213
+- BLE001, scripts/manage_alerts.py — 114, 171
+- BLE001, scripts/phase4_train_evaluate.py — 222
+- BLE001, scripts/preview_vs_forward.py — 31, 50
+- BLE001, scripts/probe_sources.py — 102, 107, 147, 151, 188, 192, 224, 260, 318
+- BLE001, scripts/promote_forward_rows.py — 303
+- BLE001, scripts/score_ipo.py — 295, 415, 463
+- BLE001, scripts/verify_all.py — 376, 408, 423, 732
+- BLE001, scripts/verify_extra.py — 114
+- BLE001, scripts/verify_pages.py — 42, 96
+- BLE001, scripts/watchdog.py — 75, 167, 171, 207, 230, 244, 294, 326, 369, 405, 529, 562, 654
+- BLE001, tests/test_ci.py — 97
+- BLE001, tests/test_dashboard.py — 264
+- BLE001, tests/test_postmortem.py — 56, 66, 68, 79
+- BLE001, tests/test_reporting.py — 140, 470
+- C401, opi/actuals.py — 461, 2683, 2772, 2814, 2847
+- C408, scripts/verify_all.py — 213
+- C408, tests/test_actuals_offline.py — 31, 35
+- C408, tests/test_actuals_rendered.py — 85
+- C414, tests/test_actuals_pending.py — 163, 177
+- E722, scripts/legacy/build_clean_master.py — 262, 268
+- EXE001, catalyst/opi_job_trigger/main.py — 1
+- EXE001, catalyst/opi_trigger/main.py — 1
+- EXE001, model/evaluate_holdout.py — 1
+- EXE001, model/predict.py — 1
+- EXE001, model/train.py — 1
+- EXE001, opi/market.py — 1
+- EXE001, opi/outcomes.py — 1
+- EXE001, scripts/apply_master_price_corrections.py — 1
+- EXE001, scripts/apply_paras_correction.py — 1
+- EXE001, scripts/audit_dataset.py — 1
+- EXE001, scripts/backtest_10_historical_ipos.py — 1
+- EXE001, scripts/backtest_paytm.py — 1
+- EXE001, scripts/ci_local.py — 1
+- EXE001, scripts/download_all_raw_data.py — 1
+- EXE001, scripts/evaluate_tail_and_intervals.py — 1
+- EXE001, scripts/fetch_market_data.py — 1
+- EXE001, scripts/final_evaluation.py — 1
+- EXE001, scripts/forward_postmortem.py — 1
+- EXE001, scripts/forward_report.py — 1
+- EXE001, scripts/generate_forward_status.py — 1
+- EXE001, scripts/legacy/build_clean_master.py — 1
+- EXE001, scripts/legacy/phase4_fix_sectors.py — 1
+- EXE001, scripts/legacy/phase5_extract_fundamentals.py — 1
+- EXE001, scripts/log_prediction.py — 1
+- EXE001, scripts/manage_alerts.py — 1
+- EXE001, scripts/merge_gmp.py — 1
+- EXE001, scripts/phase4_fill_fundamentals.py — 1
+- EXE001, scripts/phase4_split.py — 1
+- EXE001, scripts/phase4_train_evaluate.py — 1
+- EXE001, scripts/phase5_rolling_train_evaluate.py — 1
+- EXE001, scripts/phase6_rolling_train_evaluate.py — 1
+- EXE001, scripts/phase7_rolling_train_evaluate.py — 1
+- EXE001, scripts/preview_vs_forward.py — 1
+- EXE001, scripts/probe_sources.py — 1
+- EXE001, scripts/promote_forward_rows.py — 1
+- EXE001, scripts/recompute_gate_a12.py — 1
+- EXE001, scripts/recompute_gate_a13.py — 1
+- EXE001, scripts/recompute_gate_a14.py — 1
+- EXE001, scripts/recompute_gate_a15.py — 1
+- EXE001, scripts/recompute_gate_a16.py — 1
+- EXE001, scripts/recompute_gate_a17.py — 1
+- EXE001, scripts/recompute_phase15.py — 1
+- EXE001, scripts/reconcile_coverage.py — 1
+- EXE001, scripts/record_schedule_lag.py — 1
+- EXE001, scripts/retrain_challenger.py — 1
+- EXE001, scripts/score_ipo.py — 1
+- EXE001, scripts/score_oct19_ipos.py — 1
+- EXE001, scripts/update_actuals.py — 1
+- EXE001, scripts/verify_all.py — 1
+- EXE001, scripts/verify_extra.py — 1
+- EXE001, scripts/verify_pages.py — 1
+- EXE001, scripts/watchdog.py — 1
+- EXE001, tests/test_actuals_divergence.py — 1
+- EXE001, tests/test_actuals_exchange_policy.py — 1
+- EXE001, tests/test_actuals_job.py — 1
+- EXE001, tests/test_actuals_manifest.py — 1
+- EXE001, tests/test_actuals_pending.py — 1
+- EXE001, tests/test_dashboard.py — 1
+- EXE001, tests/test_outcomes_corrections.py — 1
+- EXE001, tests/test_part5_quality.py — 1
+- EXE001, tests/test_pre_listing.py — 1
+- EXE001, tests/test_workflow_entrypoints.py — 1
+- F401, app/main.py — 77, 86
+- F401, opi/actuals.py — 16
+- F401, opi/collect.py — 4
+- F401, opi/discover.py — 10, 13
+- F401, opi/ingest.py — 12
+- F401, opi/log.py — 9
+- F401, opi/notify_run.py — 10
+- F401, opi/outcomes.py — 18, 19, 21, 22, 29
+- F401, opi/report.py — 271
+- F401, opi/research_agent.py — 11
+- F401, opi/retrain.py — 39
+- F401, opi/run_daily.py — 10, 11, 12, 17, 18, 19, 20
+- F401, opi/schema.py — 4
+- F401, opi/score.py — 6
+- F401, opi/stage_listing.py — 9, 13
+- F401, opi/stage_preview.py — 9
+- F401, scripts/audit_dataset.py — 23
+- F401, scripts/evaluate_tail_and_intervals.py — 16, 17, 20, 24
+- F401, scripts/forward_report.py — 24
+- F401, scripts/legacy/build_clean_master.py — 14
+- F401, scripts/legacy/phase4_fix_sectors.py — 29
+- F401, scripts/log_prediction.py — 43, 44
+- F401, scripts/merge_gmp.py — 17
+- F401, scripts/phase5_rolling_train_evaluate.py — 26, 27, 31
+- F401, scripts/phase6_rolling_train_evaluate.py — 29
+- F401, scripts/phase7_rolling_train_evaluate.py — 29
+- F401, scripts/probe_sources.py — 16, 23
+- F401, scripts/recompute_gate_a12.py — 9
+- F401, scripts/recompute_gate_a13.py — 5
+- F401, scripts/recompute_gate_a14.py — 6
+- F401, scripts/recompute_gate_a15.py — 6
+- F401, scripts/recompute_gate_a16.py — 8
+- F401, scripts/recompute_gate_a17.py — 8
+- F401, scripts/score_ipo.py — 30, 36
+- F401, scripts/watchdog.py — 17, 18
+- F401, tests/conftest.py — 13
+- F401, tests/test_actuals_divergence.py — 20, 27
+- F401, tests/test_actuals_job.py — 23, 33
+- F401, tests/test_actuals_manifest.py — 18, 21, 28
+- F401, tests/test_actuals_pending.py — 24
+- F401, tests/test_actuals_rendered.py — 15, 16, 17
+- F401, tests/test_alert_lifecycle_simulation.py — 16, 19
+- F401, tests/test_alert_state.py — 6, 15
+- F401, tests/test_alerts.py — 5, 6, 8, 14, 16
+- F401, tests/test_catalyst.py — 12, 18, 23
+- F401, tests/test_challenger_evaluation.py — 6
+- F401, tests/test_ci.py — 5, 11
+- F401, tests/test_daily_agent.py — 3, 5, 11
+- F401, tests/test_discover.py — 4
+- F401, tests/test_discover_listed.py — 11, 13, 17, 18, 19, 20
+- F401, tests/test_docs.py — 4
+- F401, tests/test_forward_log.py — 6
+- F401, tests/test_gmp_discovery.py — 3, 8
+- F401, tests/test_governance.py — 4, 8
+- F401, tests/test_immutable_evidence.py — 8
+- F401, tests/test_ingest_cache.py — 12
+- F401, tests/test_market_evidence_job.py — 4, 8
+- F401, tests/test_model_integrity.py — 17
+- F401, tests/test_model_versioning.py — 12, 13, 16, 21, 23
+- F401, tests/test_notify.py — 14
+- F401, tests/test_opi_pipeline.py — 3, 5, 13, 16
+- F401, tests/test_outcomes_corrections.py — 15, 16, 17, 23
+- F401, tests/test_part1_hardening.py — 14, 19, 20, 41
+- F401, tests/test_part3_retraining.py — 9, 11, 13, 15, 17, 18, 22
+- F401, tests/test_part4_ci_ops.py — 24, 25, 31, 91, 101, 137
+- F401, tests/test_part5_quality.py — 25, 28, 30, 36
+- F401, tests/test_postmortem.py — 7
+- F401, tests/test_pre_listing.py — 17, 19, 20
+- F401, tests/test_promotion.py — 17
+- F401, tests/test_research_agent.py — 3, 8
+- F401, tests/test_research_agent_schema.py — 3, 12
+- F401, tests/test_retraining.py — 482
+- F401, tests/test_schema.py — 3
+- F401, tests/test_scoring_guard.py — 5
+- F401, tests/test_stage_announce.py — 7
+- F401, tests/test_stage_listing.py — 6
+- F401, tests/test_stage_preview.py — 11, 18
+- F401, tests/test_validation.py — 4, 5, 14
+- F401, tests/test_watchdog.py — 16
+- F541, app/main.py — 314, 522
+- F541, model/train.py — 145, 146, 147, 194
+- F541, scripts/audit_dataset.py — 145
+- F541, scripts/backtest_paytm.py — 124, 125
+- F541, scripts/ci_local.py — 43
+- F541, scripts/evaluate_tail_and_intervals.py — 345, 348
+- F541, scripts/legacy/phase4_fix_sectors.py — 126, 127, 128, 159, 169, 184, 185, 186, 205, 262, 263, 264
+- F541, scripts/legacy/phase5_extract_fundamentals.py — 416
+- F541, scripts/merge_gmp.py — 84
+- F541, scripts/phase4_split.py — 78, 79, 80, 121
+- F541, scripts/phase4_train_evaluate.py — 250, 266, 269, 283, 286, 355, 380, 388, 407, 412, 428, 461, 484
+- F541, scripts/probe_sources.py — 435
+- F541, scripts/recompute_gate_a14.py — 145
+- F541, scripts/watchdog.py — 124, 573
+- F541, tests/test_actuals_rendered.py — 114
+- F541, tests/test_reporting.py — 231, 308
+- F811, opi/log.py — 200
+- F811, tests/test_discover_listed.py — 203
+- F811, tests/test_opi_pipeline.py — 211
+- F811, tests/test_watchdog.py — 675
+- F821, opi/report.py — 308, 370
+- F821, opi/run_daily.py — 27
+- F821, scripts/verify_pages.py — 28, 48
+- F841, opi/collect.py — 248
+- F841, opi/research_agent.py — 61
+- F841, scripts/generate_forward_status.py — 107
+- F841, scripts/legacy/phase4_fix_sectors.py — 133
+- F841, scripts/log_prediction.py — 182
+- F841, scripts/phase4_train_evaluate.py — 370
+- F841, scripts/probe_sources.py — 132
+- F841, scripts/recompute_gate_a17.py — 120
+- F841, tests/test_market_evidence_job.py — 164
+- F841, tests/test_model_versioning.py — 98
+- F841, tests/test_part1_hardening.py — 263
+- F841, tests/test_pre_listing.py — 138
+- F841, tests/test_retraining.py — 282
+- FLY002, tests/test_alerts.py — 24
+- FLY002, tests/test_dashboard.py — 51
+- FURB157, opi/actuals.py — 1267, 1753, 2417, 2665, 2795
+- FURB157, opi/log.py — 418
+- FURB157, scripts/apply_master_price_corrections.py — 73, 284
+- FURB157, tests/test_actuals_comma_prices.py — 24, 53, 192, 205, 245, 247, 269
+- FURB162, scripts/record_schedule_lag.py — 37
+- FURB167, opi/actuals.py — 630
+- FURB167, opi/collect.py — 224
+- FURB167, opi/discover.py — 124
+- FURB167, opi/validate.py — 226
+- FURB167, scripts/verify_all.py — 41, 246
+- FURB167, scripts/verify_extra.py — 70, 124, 133
+- FURB167, tests/test_part4_ci_ops.py — 173
+- FURB167, tests/test_reporting.py — 266, 274, 287, 288, 289
+- FURB167, tests/test_research_agent.py — 201
+- FURB188, opi/research_agent.py — 241, 243, 245
+- I001, app/main.py — 7, 71
+- I001, catalyst/opi_job_trigger/main.py — 18
+- I001, catalyst/opi_trigger/main.py — 18
+- I001, model/predict.py — 22
+- I001, model/train.py — 21
+- I001, opi/__init__.py — 5
+- I001, opi/actuals.py — 3
+- I001, opi/alert_state.py — 7
+- I001, opi/collect.py — 3
+- I001, opi/discover.py — 7
+- I001, opi/gmp.py — 8
+- I001, opi/ingest.py — 8
+- I001, opi/log.py — 3, 200, 369
+- I001, opi/market.py — 10, 78
+- I001, opi/notify_run.py — 7
+- I001, opi/outcomes.py — 15
+- I001, opi/report.py — 3, 19, 271, 310
+- I001, opi/research_agent.py — 3
+- I001, opi/retrain.py — 11, 39
+- I001, opi/run_daily.py — 7
+- I001, opi/schema.py — 3
+- I001, opi/score.py — 3
+- I001, opi/stage_announce.py — 7
+- I001, opi/stage_listing.py — 9
+- I001, opi/stage_preview.py — 9
+- I001, opi/validate.py — 3
+- I001, scripts/apply_master_price_corrections.py — 20
+- I001, scripts/audit_dataset.py — 20
+- I001, scripts/audit_nov1_gmp_impact.py — 1, 5
+- I001, scripts/backtest_10_historical_ipos.py — 15, 22
+- I001, scripts/backtest_paytm.py — 9, 16
+- I001, scripts/ci_local.py — 7
+- I001, scripts/download_all_raw_data.py — 15
+- I001, scripts/evaluate_tail_and_intervals.py — 14
+- I001, scripts/fetch_market_data.py — 10
+- I001, scripts/final_evaluation.py — 11
+- I001, scripts/forward_postmortem.py — 11
+- I001, scripts/forward_report.py — 15
+- I001, scripts/generate_forward_status.py — 4
+- I001, scripts/legacy/build_clean_master.py — 14
+- I001, scripts/legacy/phase4_fix_sectors.py — 24
+- I001, scripts/legacy/phase5_extract_fundamentals.py — 30
+- I001, scripts/log_prediction.py — 19, 35
+- I001, scripts/merge_gmp.py — 13
+- I001, scripts/phase4_fill_fundamentals.py — 21
+- I001, scripts/phase4_split.py — 20
+- I001, scripts/phase4_train_evaluate.py — 16
+- I001, scripts/phase5_rolling_train_evaluate.py — 26
+- I001, scripts/phase6_rolling_train_evaluate.py — 28
+- I001, scripts/phase7_rolling_train_evaluate.py — 28
+- I001, scripts/preview_vs_forward.py — 7, 18
+- I001, scripts/probe_sources.py — 31
+- I001, scripts/promote_forward_rows.py — 23
+- I001, scripts/recompute_gate_a12.py — 8
+- I001, scripts/recompute_gate_a13.py — 5
+- I001, scripts/recompute_gate_a14.py — 5
+- I001, scripts/recompute_gate_a15.py — 5
+- I001, scripts/recompute_gate_a16.py — 7, 16
+- I001, scripts/recompute_gate_a17.py — 7, 16
+- I001, scripts/recompute_phase15.py — 7
+- I001, scripts/reconcile_coverage.py — 9
+- I001, scripts/record_schedule_lag.py — 4
+- I001, scripts/retrain_challenger.py — 22
+- I001, scripts/score_ipo.py — 8, 22
+- I001, scripts/update_actuals.py — 21
+- I001, scripts/verify_all.py — 10
+- I001, scripts/verify_extra.py — 6, 137
+- I001, scripts/verify_pages.py — 10
+- I001, tests/conftest.py — 11
+- I001, tests/test_actuals_comma_prices.py — 3
+- I001, tests/test_actuals_job.py — 409, 620, 784, 841
+- I001, tests/test_actuals_pending.py — 109, 212, 253
+- I001, tests/test_actuals_rendered.py — 13
+- I001, tests/test_actuals_symbol_resolution.py — 3
+- I001, tests/test_alert_lifecycle_simulation.py — 16
+- I001, tests/test_alert_state.py — 5
+- I001, tests/test_alerts.py — 1, 4, 12
+- I001, tests/test_app.py — 651
+- I001, tests/test_catalyst.py — 12
+- I001, tests/test_ci.py — 3
+- I001, tests/test_conformal_experiment.py — 3
+- I001, tests/test_daily_agent.py — 3, 200
+- I001, tests/test_dashboard.py — 4, 255, 380
+- I001, tests/test_data_integrity.py — 1, 4, 101
+- I001, tests/test_discover.py — 3, 156, 192
+- I001, tests/test_discover_listed.py — 8
+- I001, tests/test_docs.py — 3
+- I001, tests/test_final_evaluation.py — 3
+- I001, tests/test_forward_log.py — 3, 120
+- I001, tests/test_forward_mae.py — 3
+- I001, tests/test_gate_a.py — 9, 21
+- I001, tests/test_gmp_discovery.py — 3
+- I001, tests/test_gmp_evidence.py — 3
+- I001, tests/test_governance.py — 3, 74
+- I001, tests/test_ingest.py — 3
+- I001, tests/test_market_evidence_job.py — 3
+- I001, tests/test_master_price_corrections.py — 3
+- I001, tests/test_model_versioning.py — 11
+- I001, tests/test_network_guard.py — 3
+- I001, tests/test_notify_run.py — 5
+- I001, tests/test_openrouter_agent.py — 3
+- I001, tests/test_opi_pipeline.py — 3, 12, 210
+- I001, tests/test_outcomes_corrections.py — 13
+- I001, tests/test_part1_hardening.py — 14
+- I001, tests/test_part3_retraining.py — 9
+- I001, tests/test_part4_ci_ops.py — 122, 136
+- I001, tests/test_part5_quality.py — 255, 277, 307
+- I001, tests/test_postmortem.py — 3
+- I001, tests/test_pre_listing.py — 14
+- I001, tests/test_promotion.py — 11
+- I001, tests/test_reporting.py — 3, 370
+- I001, tests/test_research_agent.py — 3
+- I001, tests/test_research_agent_schema.py — 3
+- I001, tests/test_retraining.py — 3, 270, 379, 474, 481, 549
+- I001, tests/test_schema.py — 3
+- I001, tests/test_score_ipo_leakage_and_market.py — 9, 799
+- I001, tests/test_scoring_guard.py — 3, 10
+- I001, tests/test_shadow_promotion_audit.py — 11
+- I001, tests/test_stage_announce.py — 5
+- I001, tests/test_stage_listing.py — 5
+- I001, tests/test_stage_preview.py — 5
+- I001, tests/test_validation.py — 3
+- I001, tests/test_watchdog.py — 1, 4, 275, 643
+- I001, tests/test_workflow_entrypoints.py — 12
+- PERF102, scripts/reconcile_coverage.py — 68
+- PERF402, scripts/download_all_raw_data.py — 49
+- PERF402, scripts/watchdog.py — 293
+- PIE807, tests/test_reporting.py — 349
+- PIE808, scripts/phase4_train_evaluate.py — 346
+- PIE810, tests/test_workflow_entrypoints.py — 44, 47
+- PLC0206, scripts/legacy/build_clean_master.py — 251
+- PLC3002, tests/test_immutable_evidence.py — 698
+- PLR0402, tests/test_actuals_job.py — 517, 577, 747, 786, 843, 951, 1026, 1147
+- PLR0402, tests/test_actuals_offline.py — 9
+- PLR0402, tests/test_actuals_rendered.py — 21
+- PLR0402, tests/test_forward_mae.py — 13
+- PLR0402, tests/test_immutable_evidence.py — 17, 650
+- PLR0402, tests/test_model_integrity.py — 493, 495, 544, 645
+- PLW1510, opi/report.py — 315
+- PLW1510, scripts/ci_local.py — 37, 44
+- PLW1510, scripts/verify_all.py — 63, 183, 252, 305, 311, 314
+- PLW1510, scripts/verify_extra.py — 145
+- PLW1510, scripts/watchdog.py — 497
+- PLW1510, tests/test_app.py — 376
+- PLW1510, tests/test_ci.py — 57, 90
+- PLW1510, tests/test_model_integrity.py — 513, 546
+- PLW1510, tests/test_network_guard.py — 53, 61
+- PLW1510, tests/test_notify_run.py — 14
+- PLW1510, tests/test_openrouter_agent.py — 103, 107
+- PLW1510, tests/test_promotion.py — 845, 858
+- PLW1510, tests/test_reporting.py — 62, 311
+- PLW1510, tests/test_retraining.py — 26, 185
+- PLW1510, tests/test_score_ipo_leakage_and_market.py — 848
+- PLW1510, tests/test_stage_preview.py — 179
+- PLW1510, tests/test_watchdog.py — 421
+- PLW1510, tests/test_workflow_entrypoints.py — 81, 114, 128
+- PYI041, tests/test_master_price_corrections.py — 87
+- RUF010, scripts/phase4_fill_fundamentals.py — 165, 254
+- RUF012, tests/test_actuals_job.py — 245
+- RUF012, tests/test_actuals_offline.py — 122
+- RUF013, catalyst/opi_job_trigger/main.py — 51, 65, 78, 189
+- RUF013, catalyst/opi_trigger/main.py — 51, 65, 78, 189
+- RUF013, scripts/evaluate_tail_and_intervals.py — 39
+- RUF015, opi/actuals.py — 346
+- RUF015, tests/test_actuals_rendered.py — 231
+- RUF015, tests/test_verify_all_hashes.py — 71, 90, 105
+- RUF019, opi/stage_listing.py — 285, 291, 293
+- RUF022, opi/__init__.py — 11
+- RUF046, opi/actuals.py — 234
+- RUF046, scripts/retrain_challenger.py — 220, 221, 390, 448, 497
+- RUF059, opi/report.py — 447
+- RUF059, opi/research_agent.py — 475
+- RUF059, scripts/log_prediction.py — 309
+- RUF059, scripts/phase4_split.py — 167
+- RUF059, scripts/verify_all.py — 341
+- RUF059, scripts/watchdog.py — 610, 626, 634, 683, 695
+- RUF059, tests/test_actuals_manifest.py — 280, 305
+- RUF059, tests/test_actuals_offline.py — 107
+- RUF059, tests/test_ingest_cache.py — 238
+- RUF059, tests/test_model_integrity.py — 227, 655
+- RUF059, tests/test_opi_pipeline.py — 98
+- RUF059, tests/test_outcomes_corrections.py — 146
+- RUF059, tests/test_watchdog.py — 484, 499, 522, 720
+- S110, catalyst/opi_job_trigger/main.py — 153, 283, 289, 298, 302, 312, 323, 349
+- S110, catalyst/opi_trigger/main.py — 153, 283, 289, 298, 302, 312, 323, 349
+- S110, opi/actuals.py — 156, 478, 639, 758, 1452, 1621
+- S110, opi/collect.py — 133
+- S110, opi/discover.py — 72, 93, 130, 136, 221, 229, 302, 310, 324, 424, 478
+- S110, opi/gmp.py — 74
+- S110, opi/log.py — 240
+- S110, opi/net_guard.py — 173
+- S110, opi/notify.py — 132, 150
+- S110, opi/report.py — 285, 298, 324, 365, 381, 405, 445, 500, 545, 665, 676, 700, 719, 798, 808, 873, 891
+- S110, opi/research_agent.py — 564
+- S110, opi/retrain.py — 327, 589
+- S110, opi/run_daily.py — 71, 102, 154
+- S110, opi/stage_listing.py — 152, 191, 252, 301
+- S110, opi/stage_preview.py — 165, 250, 663, 672
+- S110, scripts/final_evaluation.py — 87, 163, 308
+- S110, scripts/forward_postmortem.py — 51
+- S110, scripts/forward_report.py — 79, 256, 303
+- S110, scripts/legacy/build_clean_master.py — 262, 268
+- S110, scripts/manage_alerts.py — 171
+- S110, scripts/probe_sources.py — 102
+- S110, scripts/score_ipo.py — 295, 463
+- S110, scripts/verify_extra.py — 114
+- S110, scripts/verify_pages.py — 42, 96
+- S110, scripts/watchdog.py — 167, 230, 294, 654
+- S110, tests/test_postmortem.py — 56, 66, 68, 79
+- S112, opi/discover.py — 208, 285, 397
+- S112, opi/market.py — 218, 287
+- S112, opi/report.py — 397, 635
+- S112, opi/run_daily.py — 195
+- S112, opi/stage_listing.py — 167
+- S112, scripts/phase4_train_evaluate.py — 222
+- S112, scripts/verify_all.py — 376, 423
+- S112, scripts/watchdog.py — 244
+- SIM102, catalyst/opi_job_trigger/main.py — 164
+- SIM102, catalyst/opi_trigger/main.py — 164
+- SIM102, opi/actuals.py — 2076, 3129
+- SIM102, opi/discover.py — 113
+- SIM102, opi/net_guard.py — 308
+- SIM102, opi/research_agent.py — 119, 444
+- SIM102, opi/score.py — 119
+- SIM102, opi/stage_announce.py — 159
+- SIM102, opi/validate.py — 112
+- SIM102, scripts/final_evaluation.py — 296
+- SIM102, scripts/legacy/build_clean_master.py — 236
+- SIM102, scripts/legacy/phase4_fix_sectors.py — 53
+- SIM102, scripts/verify_all.py — 498
+- SIM102, tests/test_ci.py — 340
+- SIM102, tests/test_model_integrity.py — 414
+- SIM103, opi/actuals.py — 367
+- SIM103, opi/stage_preview.py — 170
+- SIM103, scripts/forward_mae.py — 47
+- SIM115, scripts/manage_alerts.py — 287
+- SIM115, scripts/verify_extra.py — 15
+- SIM115, tests/test_forward_log.py — 108
+- SIM117, tests/test_daily_agent.py — 64, 119
+- SIM117, tests/test_market_evidence_job.py — 69, 119, 231
+- SIM117, tests/test_research_agent_schema.py — 118
+- SIM117, tests/test_score_ipo_leakage_and_market.py — 486, 509, 537, 839
+- SIM117, tests/test_watchdog.py — 31, 47, 226, 634
+- SIM118, opi/retrain.py — 133
+- SIM118, tests/test_reporting.py — 404
+- SIM401, scripts/promote_forward_rows.py — 86
+- TRY004, scripts/retrain_challenger.py — 61
+- TRY004, tests/test_ci.py — 411
+- UP006, opi/alert_state.py — 54
+- UP006, opi/collect.py — 33, 75, 144, 187, 216, 246, 249
+- UP006, opi/discover.py — 239, 248, 490
+- UP006, opi/gmp.py — 42, 45
+- UP006, opi/ingest.py — 73, 76, 112, 188, 235, 287, 290, 367, 371, 420, 467, 539, 563, 604, 607, 609, 638
+- UP006, opi/log.py — 71, 113, 122, 212, 255, 329, 364
+- UP006, opi/market.py — 32, 81, 180, 225, 226
+- UP006, opi/net_guard.py — 180, 182, 184, 317, 370
+- UP006, opi/notify.py — 25, 39
+- UP006, opi/outcomes.py — 264
+- UP006, opi/report.py — 37, 104, 154, 176, 185, 198, 343, 344, 370, 526, 529, 614, 640, 642
+- UP006, opi/research_agent.py — 54, 59, 169, 190, 278, 361, 506, 507
+- UP006, opi/retrain.py — 77, 127, 151, 500, 545, 565, 592, 686, 706, 920
+- UP006, opi/schema.py — 80, 109
+- UP006, opi/score.py — 90, 100, 101, 168, 183, 218, 257, 258, 260
+- UP006, opi/stage_announce.py — 84, 135, 146, 179, 203, 207, 219
+- UP006, opi/stage_listing.py — 119, 141, 155
+- UP006, opi/stage_preview.py — 62, 75, 76, 77, 92, 107, 184, 187, 231, 232, 234, 235, 448, 449, 452, 460, 461, 462, 508, 509, 511, 544, 588, 595, 624, 675, 792, 818
+- UP006, opi/validate.py — 76, 130, 162, 198, 234
+- UP006, scripts/apply_master_price_corrections.py — 97, 122, 124, 177, 180, 197, 200, 205, 324, 345, 346, 365, 398, 416, 417, 427, 428, 429, 430, 431, 446, 492, 529
+- UP006, scripts/evaluate_tail_and_intervals.py — 39, 68, 84, 100
+- UP006, scripts/final_evaluation.py — 33, 52, 94, 129, 173, 193, 196, 313, 324, 339, 340
+- UP006, scripts/forward_mae.py — 39, 52, 67, 98, 120, 143, 174, 306, 318
+- UP006, scripts/forward_postmortem.py — 54
+- UP006, scripts/manage_alerts.py — 78, 101
+- UP006, scripts/probe_sources.py — 39, 112, 157, 198, 230, 266
+- UP006, scripts/promote_forward_rows.py — 89, 98, 101, 119, 162, 248, 271, 341, 370
+- UP006, scripts/retrain_challenger.py — 80, 118, 132, 154, 230, 231, 248, 345, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 527
+- UP006, scripts/score_ipo.py — 228, 233
+- UP006, scripts/watchdog.py — 41, 98, 127, 193, 220, 233, 331, 336, 374, 375, 494, 518, 576, 577, 667, 680
+- UP006, tests/test_data_provenance.py — 18, 29, 30, 51, 52, 109
+- UP006, tests/test_promotion.py — 24, 582
+- UP006, tests/test_shadow_promotion_audit.py — 28, 38, 109, 120
+- UP007, opi/log.py — 327
+- UP007, opi/score.py — 23, 71, 100, 257
+- UP012, tests/test_data_provenance.py — 90
+- UP012, tests/test_discover.py — 204
+- UP012, tests/test_immutable_evidence.py — 459, 468, 477
+- UP012, tests/test_master_price_corrections.py — 95
+- UP012, tests/test_notify.py — 151
+- UP012, tests/test_promotion.py — 26
+- UP012, tests/test_shadow_promotion_audit.py — 30
+- UP017, catalyst/opi_job_trigger/main.py — 93
+- UP017, catalyst/opi_trigger/main.py — 93
+- UP017, opi/actuals.py — 994, 1052
+- UP017, opi/ingest.py — 63, 378, 519
+- UP017, opi/market.py — 82
+- UP017, opi/report.py — 335
+- UP017, scripts/apply_master_price_corrections.py — 448
+- UP017, scripts/final_evaluation.py — 344
+- UP017, scripts/manage_alerts.py — 156, 242
+- UP017, scripts/probe_sources.py — 342
+- UP017, scripts/promote_forward_rows.py — 397
+- UP017, scripts/record_schedule_lag.py — 45, 48, 64
+- UP017, scripts/verify_pages.py — 55, 95
+- UP017, scripts/watchdog.py — 86, 217, 284, 532, 541
+- UP017, tests/test_actuals_job.py — 556, 564
+- UP017, tests/test_immutable_evidence.py — 169
+- UP017, tests/test_validation.py — 392
+- UP017, tests/test_watchdog.py — 24, 40, 190, 205, 260, 278
+- UP028, tests/test_net_guard.py — 47
+- UP035, opi/actuals.py — 16
+- UP035, opi/alert_state.py — 11
+- UP035, opi/collect.py — 8
+- UP035, opi/discover.py — 16
+- UP035, opi/gmp.py — 12
+- UP035, opi/ingest.py — 16
+- UP035, opi/log.py — 11, 200
+- UP035, opi/market.py — 18
+- UP035, opi/net_guard.py — 8
+- UP035, opi/notify.py — 16
+- UP035, opi/notify_run.py — 10
+- UP035, opi/outcomes.py — 24
+- UP035, opi/report.py — 12
+- UP035, opi/research_agent.py — 11
+- UP035, opi/retrain.py — 24
+- UP035, opi/schema.py — 4
+- UP035, opi/score.py — 10
+- UP035, opi/stage_announce.py — 11
+- UP035, opi/stage_listing.py — 16
+- UP035, opi/stage_preview.py — 18
+- UP035, opi/validate.py — 5
+- UP035, scripts/apply_master_price_corrections.py — 32
+- UP035, scripts/evaluate_tail_and_intervals.py — 20
+- UP035, scripts/final_evaluation.py — 19
+- UP035, scripts/forward_mae.py — 12
+- UP035, scripts/forward_postmortem.py — 17
+- UP035, scripts/manage_alerts.py — 20
+- UP035, scripts/probe_sources.py — 23
+- UP035, scripts/promote_forward_rows.py — 33
+- UP035, scripts/retrain_challenger.py — 27
+- UP035, scripts/score_ipo.py — 16
+- UP035, scripts/watchdog.py — 23
+- UP035, tests/test_data_provenance.py — 8
+- UP035, tests/test_promotion.py — 15
+- UP035, tests/test_shadow_promotion_audit.py — 17
+- UP045, app/main.py — 132, 191
+- UP045, opi/actuals.py — 185, 197, 328, 372, 398, 482, 648, 650, 651, 652, 844, 872, 1015, 1340, 1348, 1370, 1461, 1462, 1480, 1481, 1522, 1523, 1525, 1526, 1527, 1528, 1529, 1632, 1633, 1634, 1635, 1637, 1638, 2000, 2001, 2002, 2037, 2096, 2097, 2098, 2099, 2100, 2101, 2102, 2131, 2133, 2134, 2135, 2137, 2211, 2260, 2261, 2280, 2281, 2283, 2284, 2285, 2286, 2287, 2288, 2289, 2290, 2291, 2302, 2321, 2541, 2542, 2544, 2546, 2547, 2708, 2900, 2901, 2902, 2903, 2904, 2905, 2906, 2907, 2908, 2944
+- UP045, opi/alert_state.py — 44, 54, 84, 109, 110
+- UP045, opi/collect.py — 31, 32, 33, 141, 187, 216, 242, 243, 244, 245
+- UP045, opi/discover.py — 77, 100, 101, 119, 141, 175, 236, 237, 485, 486, 489
+- UP045, opi/gmp.py — 28, 62, 79, 91, 93, 94
+- UP045, opi/ingest.py — 48, 188, 198, 199, 224, 236, 237, 291, 292, 390, 419, 420, 563, 603, 604
+- UP045, opi/log.py — 35, 38, 71, 96, 116, 119, 120, 121, 211, 256, 322, 323, 324, 326, 327, 364
+- UP045, opi/market.py — 31, 175, 178, 179, 269
+- UP045, opi/net_guard.py — 180, 317, 370
+- UP045, opi/notify.py — 25, 71, 72, 111
+- UP045, opi/outcomes.py — 57, 62, 83, 84, 95, 152, 153, 154, 190, 191, 261, 262, 263, 264, 301, 315
+- UP045, opi/report.py — 176, 183, 184, 342, 343, 526, 527, 529, 614, 640, 839, 840
+- UP045, opi/research_agent.py — 54, 59, 134, 273, 361, 362, 505, 506, 507, 508, 509
+- UP045, opi/retrain.py — 110, 127, 145, 146, 147, 148, 149, 394, 432, 449, 466, 481, 493, 494, 495, 496, 497, 498, 575, 609, 802, 904, 920
+- UP045, opi/schema.py — 19, 20, 21, 22, 23, 24, 26, 28, 30, 77
+- UP045, opi/score.py — 24, 72, 183, 218, 258, 259
+- UP045, opi/stage_announce.py — 203, 205, 206
+- UP045, opi/stage_listing.py — 34, 63, 64, 65, 76, 112, 114, 115, 116, 117, 118
+- UP045, opi/stage_preview.py — 104, 105, 106, 138, 195, 220, 221, 222, 223, 224, 225, 226, 229, 231, 232, 234, 235, 358, 404, 433, 449, 451, 544, 588, 590, 591, 592, 593, 768
+- UP045, opi/validate.py — 74, 75, 196, 197
+- UP045, scripts/apply_master_price_corrections.py — 93, 94, 95, 96, 124, 180, 393, 394, 395, 396, 529
+- UP045, scripts/final_evaluation.py — 94, 129, 141, 142, 175, 333
+- UP045, scripts/forward_mae.py — 39, 52, 67, 98, 120, 143
+- UP045, scripts/forward_postmortem.py — 32
+- UP045, scripts/manage_alerts.py — 49, 78, 119, 147, 148, 149
+- UP045, scripts/preview_vs_forward.py — 23, 36
+- UP045, scripts/probe_sources.py — 39, 266
+- UP045, scripts/promote_forward_rows.py — 89, 101, 161, 162, 248, 257, 258, 270, 325, 337, 338, 339, 340, 370
+- UP045, scripts/retrain_challenger.py — 193, 230, 339, 340, 341, 342
+- UP045, scripts/score_ipo.py — 59, 224, 225, 226, 228, 230, 231, 232
+- UP045, scripts/watchdog.py — 44, 127, 189, 190, 191, 277, 319, 331, 332, 333, 334, 494, 666, 667, 668, 669
+- UP045, tests/test_data_provenance.py — 24, 26, 27
+
+### bandit location index
+
+Grouped source locations for reproducing the rule-level triage above. Counts include repeated diagnostics at the same location.
+
+- B101, opi/retrain.py — 307
+- B101, scripts/phase4_split.py — 108, 109, 110, 111
+- B101, scripts/phase7_rolling_train_evaluate.py — 703
+- B101, scripts/recompute_gate_a15.py — 125
+- B101, scripts/recompute_gate_a17.py — 201, 204, 206, 208, 210, 212, 214, 216, 218, 220, 222
+- B101, tests/test_actuals_comma_prices.py — 32, 35, 38, 44, 61, 79, 96, 97, 98, 107, 108, 109, 126, 127, 137, 138, 147, 148, 149, 159, 160, 161, 175, 187, 188, 189, 190, 192, 193, 194, 197, 198, 199, 213, 216, 219, 222, 225, 231, 233, 235, 236, 254, 256, 257, 263, 266, 267, 268, 269, 272, 273, 276, 277, 278, 281, 282, 283, 294, 295, 296, 304, 305, 313, 314, 323, 324, 325, 333, 334, 335, 347, 356, 365, 374, 383, 387, 396, 400
+- B101, tests/test_actuals_divergence.py — 34, 121, 122, 123, 125, 128, 129, 130, 131, 132, 133, 137, 138, 142, 143, 206, 207, 208, 209, 247, 248, 252, 289, 290, 334, 335, 380, 381, 405, 407
+- B101, tests/test_actuals_exchange_policy.py — 88, 89, 90, 91, 117, 118, 144, 145, 146, 147, 174, 175
+- B101, tests/test_actuals_job.py — 95, 96, 100, 101, 104, 105, 109, 110, 113, 117, 118, 141, 142, 143, 144, 148, 149, 172, 173, 176, 199, 200, 203, 215, 216, 232, 235, 257, 259, 260, 272, 276, 277, 278, 288, 289, 290, 302, 303, 307, 308, 314, 318, 319, 320, 347, 348, 359, 360, 364, 370, 372, 373, 374, 400, 401, 402, 403, 406, 407, 415, 416, 422, 423, 424, 425, 451, 453, 519, 544, 558, 570, 571, 572, 619, 622, 626, 627, 628, 673, 674, 700, 701, 702, 718, 719, 720, 740, 741, 742, 778, 779, 817, 818, 819, 820, 822, 835, 836, 863, 864, 886, 887, 888, 920, 921, 922, 923, 940, 941, 946, 954, 962, 1002, 1003, 1004, 1019, 1020, 1021, 1054, 1055, 1056, 1057, 1078, 1079, 1080, 1097, 1098, 1119, 1120, 1137, 1138, 1139, 1140, 1177, 1178, 1215, 1216
+- B101, tests/test_actuals_manifest.py — 39, 40, 41, 42, 43, 46, 47, 48, 49, 50, 53, 54, 55, 56, 62, 71, 72, 73, 74, 80, 89, 90, 91, 92, 98, 107, 108, 109, 110, 116, 125, 126, 127, 128, 134, 143, 144, 145, 146, 152, 161, 162, 163, 164, 225, 229, 230, 231, 234, 235, 239, 240, 241, 242, 243, 247, 248, 249, 250, 251, 262, 275, 276, 277, 278, 288, 289, 301, 302, 303, 314, 315, 326, 327
+- B101, tests/test_actuals_offline.py — 48, 50, 51, 52, 58, 64, 83, 110, 116, 131, 132, 156, 167, 168, 237, 261, 277, 290, 309, 310, 311, 326, 327, 328, 343, 344, 345, 355, 356, 371, 372, 392, 393, 394, 411, 412, 413, 456, 457, 458, 459, 496, 497, 498, 499, 506, 529, 530, 531, 532, 548, 549
+- B101, tests/test_actuals_pending.py — 99, 103, 107, 113, 115, 118, 119, 120, 121, 125, 126, 127, 128, 129, 130, 131, 132, 178, 179, 181, 216, 218, 222, 223, 257, 265, 267
+- B101, tests/test_actuals_rendered.py — 103, 104, 105, 108, 128, 129, 226, 233
+- B101, tests/test_actuals_symbol_resolution.py — 29, 30, 51, 52, 65, 66
+- B101, tests/test_alert_lifecycle_simulation.py — 89, 90, 94, 95, 99, 143, 144, 148, 149, 158, 159, 168, 198, 199, 215, 216, 226, 227, 234, 235, 269, 270, 274, 275, 318, 319, 328, 329, 358, 359, 375, 376, 386, 387, 393, 394
+- B101, tests/test_alert_state.py — 22, 24, 26, 33, 34, 35, 43, 58, 59, 60, 61, 84, 85
+- B101, tests/test_alerts.py — 30, 31, 32, 33, 34, 46, 47, 48, 53, 54, 55, 56, 57, 58, 67, 68, 94, 95, 97, 98, 99, 101, 129, 130, 132, 133, 134, 135, 137, 163, 164, 166, 167, 168, 169, 170, 201, 202, 204, 208, 209, 212, 214, 215, 216, 217, 218, 264, 265, 267, 272, 274, 275, 276
+- B101, tests/test_app.py — 80, 81, 83, 84, 87, 89, 90, 94, 96, 113, 114, 118, 119, 120, 177, 178, 183, 184, 185, 188, 189, 190, 195, 198, 200, 202, 203, 204, 205, 209, 224, 226, 231, 240, 241, 292, 293, 296, 298, 306, 307, 310, 312, 314, 315, 317, 319, 331, 332, 339, 340, 341, 345, 355, 356, 362, 363, 364, 368, 384, 385, 386, 387, 412, 413, 419, 420, 421, 422, 426, 481, 486, 487, 489, 490, 491, 494, 495, 497, 499, 503, 504, 506, 507, 508, 509, 510, 511, 515, 521, 522, 523, 524, 525, 544, 545, 546, 549, 550, 552, 553, 554, 555, 621, 622, 623, 624, 625, 626, 627, 639, 640, 642, 643, 645, 646, 718, 719, 720, 723, 724
+- B101, tests/test_catalyst.py — 32, 33, 34, 35, 38, 44, 48, 52, 56, 60, 68, 69, 70, 77, 78, 94, 95, 96, 97, 101, 102, 103, 105, 106, 107, 119, 120, 121, 123, 135, 136, 137, 140, 141, 154, 157, 159, 160, 161, 176, 177, 197, 217, 218, 219, 221, 228, 238, 242, 245, 247, 250, 272, 273, 300, 310, 316, 319, 322, 323, 324, 329, 335
+- B101, tests/test_challenger_evaluation.py — 200, 201, 202, 203, 204, 205, 206, 209, 213, 215, 218, 220, 221, 222, 244, 270, 293, 294, 295, 296, 299, 300, 301, 307, 308, 309, 322, 323, 325, 326, 327, 328, 340, 371, 372, 373, 376, 398, 399, 400, 402, 403, 405, 406, 407, 408
+- B101, tests/test_ci.py — 23, 32, 33, 42, 48, 49, 50, 51, 64, 70, 72, 73, 79, 81, 82, 83, 94, 106, 108, 109, 110, 111, 117, 119, 120, 126, 128, 129, 130, 131, 136, 139, 141, 142, 143, 146, 153, 156, 157, 160, 163, 170, 179, 184, 190, 191, 194, 199, 202, 206, 210, 217, 218, 219, 220, 226, 228, 229, 230, 233, 235, 236, 237, 244, 245, 251, 253, 260, 261, 262, 263, 265, 271, 272, 273, 280, 282, 283, 284, 286, 287, 289, 308, 311, 462, 469, 492, 500, 502, 504, 508, 509, 534, 539, 548, 550, 554, 560, 564, 568, 578, 581, 588, 599, 602, 603, 605, 607, 608, 610, 617, 618, 623
+- B101, tests/test_conformal_experiment.py — 13, 14, 17, 18, 19, 20, 27, 28, 38, 39, 42, 43, 49, 50, 57, 58, 61, 62, 63
+- B101, tests/test_daily_agent.py — 78, 79, 82, 85, 87, 88, 89, 90, 132, 133, 134, 138, 192, 196, 204, 208, 211, 212, 213
+- B101, tests/test_dashboard.py — 34, 39, 41, 45, 47, 72, 74, 82, 83, 84, 85, 86, 87, 90, 93, 98, 99, 101, 102, 109, 112, 114, 120, 126, 129, 131, 141, 143, 147, 148, 152, 154, 159, 160, 172, 174, 177, 179, 184, 185, 192, 195, 196, 197, 198, 199, 200, 203, 205, 206, 216, 219, 220, 221, 222, 223, 224, 231, 234, 235, 236, 237, 238, 244, 247, 248, 249, 250, 268, 274, 275, 317, 324, 327, 329, 331, 332, 374, 375, 394, 397, 398, 399, 404, 421, 422, 423, 424, 425, 426, 427, 428, 447, 448, 449, 450, 451, 452, 453, 462, 463, 464, 465, 466, 467, 473, 474, 475, 476, 486, 487, 488, 489, 496, 497, 498, 499, 506, 507, 508, 513, 523, 524, 533, 534, 543, 544, 545, 546
+- B101, tests/test_data_integrity.py — 14, 15, 19, 21, 25, 28, 29, 36, 46, 57, 62, 72, 73, 74, 82, 83, 86, 89, 93, 110, 118, 122, 123
+- B101, tests/test_data_provenance.py — 122, 124, 125, 126, 155, 164
+- B101, tests/test_discover.py — 13, 20, 21, 22, 23, 26, 27, 31, 34, 37, 40, 52, 55, 58, 59, 63, 66, 67, 68, 74, 82, 87, 92, 97, 104, 107, 110, 118, 125, 128, 145, 146, 147, 148, 150, 151, 163, 178, 179, 183, 187, 236
+- B101, tests/test_discover_listed.py — 114, 116, 120, 138, 139, 142, 205, 217, 219, 220
+- B101, tests/test_docs.py — 12, 30, 33, 34, 35, 36, 42, 44
+- B101, tests/test_evidence_write_guard.py — 42, 44, 45, 61, 68, 72, 73, 74, 79, 97, 120
+- B101, tests/test_final_evaluation.py — 34, 35, 36, 42, 43, 44, 55, 56, 57, 58, 74, 75, 76, 77, 78, 83, 85, 102, 103, 104, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 142, 143, 144, 145, 150, 151, 152, 163, 164, 165, 179, 181, 182, 183, 188, 189, 202, 204, 205, 206, 217, 218, 219, 220, 227, 228, 233, 234, 235, 241, 250, 251, 252, 253, 254, 255, 256, 257, 262, 263, 264, 273, 274, 275, 285, 286, 287, 298, 299, 300, 301, 318, 319, 321, 324, 325, 330, 331, 332, 346, 350, 352, 353, 354, 355, 361, 364, 371, 378
+- B101, tests/test_forward_log.py — 14, 17, 25, 29, 34, 35, 41, 50, 58, 61, 66, 73, 77, 83, 86, 87, 92, 93, 94, 95, 96, 97, 99, 101, 107, 109, 114, 115, 133, 134, 135, 136, 137, 164, 165, 167, 168
+- B101, tests/test_forward_mae.py — 61, 64, 66, 75, 78, 79, 94, 96, 98, 101, 108, 109, 112, 114, 116, 117, 118, 124, 126, 127, 129, 145, 146, 148, 149, 150, 153, 154, 155, 156, 157, 160, 162, 163, 164, 168, 169, 211, 213, 214, 215, 216, 217, 255, 257, 258, 259, 260, 261, 264, 265, 327, 329, 330, 331, 332, 333, 334, 349, 351, 352, 354, 356, 357, 358, 359, 360, 361, 455, 458, 459, 460, 461, 462, 463, 466, 467, 468, 469
+- B101, tests/test_gate_a.py — 28, 31, 40, 41, 42, 43, 44, 54, 62, 81, 94, 95, 113, 122, 125, 129, 131, 134, 136, 140, 141, 142, 145, 167, 168, 174, 176, 179, 181, 182, 198, 207, 216, 217, 223, 226, 227, 235, 236, 245, 257, 268, 272, 276, 280, 287, 297, 303, 316, 317, 318, 319, 325, 327, 329, 330, 336, 339, 340, 341, 342, 348, 352, 354, 362, 364, 367, 373, 376, 384, 385, 390, 393, 394, 395, 402, 405, 406, 407, 413, 416, 417
+- B101, tests/test_gmp_discovery.py — 17, 30, 34, 38, 39, 40, 43, 44, 57, 58, 69, 70, 80, 84, 88, 89, 90, 91
+- B101, tests/test_gmp_evidence.py — 17, 18, 25, 26, 30, 31, 32, 38
+- B101, tests/test_governance.py — 30, 53, 54, 68, 69, 135, 138, 140, 141, 142, 143, 146, 147, 153, 156, 159, 160, 161, 162, 163, 166, 167, 168, 169, 172, 173
+- B101, tests/test_immutable_evidence.py — 66, 67, 68, 69, 80, 81, 82, 83, 93, 94, 95, 96, 108, 130, 131, 132, 135, 136, 137, 138, 139, 140, 157, 158, 159, 162, 163, 164, 165, 190, 191, 192, 209, 217, 218, 219, 226, 227, 230, 231, 232, 262, 263, 264, 304, 305, 306, 355, 356, 357, 380, 381, 382, 383, 384, 408, 429, 430, 431, 432, 433, 435, 438, 439, 493, 498, 514, 518, 521, 522, 523, 524, 525, 526, 574, 575, 576, 577, 625, 637, 643, 645, 646, 647, 654, 655, 677, 678, 679, 703, 704, 705, 708, 709, 710, 711, 712, 740, 744, 745, 746, 748, 749, 750, 751, 780, 781, 783, 785, 786, 787, 791, 792, 793, 796, 861, 864, 883, 884, 903, 904, 907, 908, 909, 910, 911, 912, 914, 917, 928, 931, 935, 936, 937, 938, 939, 943, 948, 951
+- B101, tests/test_ingest.py — 20, 25, 30, 35, 40, 49, 53, 54, 68, 69, 70, 73, 74, 89, 90, 91, 99, 116, 117, 130, 131, 132, 133, 139, 140, 148, 149, 168, 169, 170, 171, 172, 173, 174, 188, 189, 190, 191, 192, 206, 207, 208, 209, 210, 218, 287, 289, 290, 292, 293, 294, 295, 296, 297, 298, 299, 300, 351, 352, 353, 354, 358, 359, 360, 361, 362, 363, 366, 367, 368, 393, 394, 395, 396, 397, 401, 402, 403
+- B101, tests/test_ingest_cache.py — 84, 85, 86, 89, 91, 117, 118, 119, 123, 124, 125, 130, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 144, 147, 148, 149, 159, 186, 187, 188, 189, 190, 192, 193, 198, 199, 200, 201, 226, 227, 231, 232, 233, 234, 239, 240, 241, 246, 253, 254, 260, 261, 291, 293, 300, 301, 302, 315, 316, 391, 392, 393, 394, 395, 399, 401, 403, 404, 412, 414, 415, 416, 417, 418, 420, 421, 457, 460, 492, 493, 533, 550, 556, 574, 591, 592, 612, 613, 617
+- B101, tests/test_market_evidence_job.py — 79, 80, 82, 83, 86, 87, 88, 91, 92, 93, 94, 95, 96, 97, 98, 99, 129, 130, 131, 132, 173, 174, 241, 242, 243, 246, 247, 249, 250, 251, 266, 278, 279, 281, 282, 283, 284
+- B101, tests/test_master_price_corrections.py — 138, 139, 140, 141, 142, 167, 168, 169, 172, 173, 174, 175, 176, 179, 180, 181, 182, 183, 207, 208, 209, 210, 211, 232, 233, 234, 235, 259, 260, 261, 286, 288, 289, 290, 291, 319, 321, 322, 332, 333, 334, 335, 336, 341, 342, 343, 360, 362, 363, 366, 367, 368, 391, 394, 395, 396, 399, 440, 462, 463
+- B101, tests/test_model_integrity.py — 92, 94, 97, 98, 106, 107, 272, 273, 274, 276, 277, 278, 328, 329, 330, 331, 332, 364, 365, 366, 367, 368, 401, 402, 403, 404, 435, 488, 519, 520, 537, 538, 539, 552, 553, 557, 558, 559, 589, 621, 626, 627, 628, 631, 632, 633, 640, 688, 720, 740, 741, 757, 758
+- B101, tests/test_model_versioning.py — 31, 47, 50, 54, 55, 56, 61, 81, 113, 114, 118, 119, 120, 121, 122, 123, 124
+- B101, tests/test_net_guard.py — 79, 97, 98, 104, 105, 106, 119, 232, 246, 247, 261, 262, 278, 279, 280, 281, 282, 300, 301, 319, 333, 336, 344, 345, 351, 369, 370, 375, 378
+- B101, tests/test_network_guard.py — 16, 17, 26, 27, 36, 37, 46, 47, 55, 63
+- B101, tests/test_notify.py — 27, 28, 35, 36, 43, 44, 49, 50, 57, 59, 60, 66, 67, 72, 74, 75, 100, 101, 121, 122, 139, 140, 157
+- B101, tests/test_notify_run.py — 19, 20, 21, 27, 34, 41, 55, 58, 59, 60, 61, 62, 63
+- B101, tests/test_openrouter_agent.py — 18, 22, 23, 24, 25, 59, 60, 61, 86, 87, 96, 97, 98, 104, 110, 132, 133, 138
+- B101, tests/test_opi_pipeline.py — 36, 37, 38, 39, 51, 52, 63, 64, 72, 73, 82, 83, 92, 93, 130, 133, 154, 155, 156, 161, 162, 163, 177, 178, 179, 180, 185, 199, 202, 205, 256, 259, 260, 261, 262
+- B101, tests/test_outcomes_corrections.py — 39, 43, 87, 88, 89, 90, 95, 100, 101, 102, 107, 108, 112, 113, 115, 116, 117, 153, 154, 155, 156
+- B101, tests/test_part1_hardening.py — 64, 65, 100, 101, 127, 128, 144, 145, 194, 196, 203, 217, 218, 246, 258, 295, 296, 346, 347, 351, 365, 366, 367, 385, 386, 398, 402, 417, 422, 423, 424, 425, 426, 427, 434, 435, 436, 437, 440, 445, 446, 447, 450, 506, 507, 508, 509, 510, 511, 512, 513, 514, 515, 544, 545, 546
+- B101, tests/test_part3_retraining.py — 32, 35, 37, 38, 39, 108, 178, 193, 194, 263, 267, 268
+- B101, tests/test_part4_ci_ops.py — 44, 45, 48, 49, 50, 56, 57, 58, 67, 72, 75, 84, 86, 96, 117, 131, 140, 155, 156, 157, 158, 169, 170, 174, 183, 189, 190, 196, 197, 198, 199, 230, 231, 232, 251, 252, 254, 260, 261
+- B101, tests/test_part5_quality.py — 59, 62, 63, 87, 93, 117, 123, 172, 208, 209, 222, 226, 244, 245, 246, 261, 262, 266, 267, 271, 272, 285, 286, 293, 299, 301, 302, 314, 315, 326, 327, 328, 330, 333, 337, 339
+- B101, tests/test_postmortem.py — 18, 21, 22, 23, 24, 25, 28, 29, 30, 33, 34, 40, 45, 87, 94
+- B101, tests/test_pre_listing.py — 48, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 79, 99, 101, 102, 103, 105, 106, 107, 110, 111, 112, 132, 139, 141, 142, 143, 144, 145, 151, 153, 154, 155, 156, 184, 187, 188, 192, 193
+- B101, tests/test_promotion.py — 88, 89, 90, 94, 95, 153, 154, 155, 156, 160, 161, 162, 163, 164, 219, 220, 221, 278, 279, 280, 283, 353, 354, 355, 358, 422, 424, 425, 427, 428, 429, 433, 495, 496, 497, 500, 502, 562, 563, 564, 565, 568, 569, 638, 639, 643, 644, 648, 649, 709, 710, 711, 714, 772, 774, 831, 832, 852, 853, 865, 866
+- B101, tests/test_promotion_evidence.py — 116, 128, 129, 146, 161, 162, 175, 176, 189, 190, 207, 208, 231, 232, 253, 254, 269, 270, 271, 289, 290, 313, 314, 330, 331, 332, 391, 392, 422, 470, 471, 472, 473, 474, 475, 476, 477, 485, 487, 489, 491, 506, 507, 523, 524, 547, 551, 583, 585, 587
+- B101, tests/test_reporting.py — 31, 35, 53, 59, 63, 64, 65, 71, 73, 74, 75, 82, 83, 86, 88, 92, 94, 100, 102, 103, 104, 110, 112, 113, 114, 115, 116, 117, 118, 119, 122, 124, 125, 131, 134, 186, 191, 195, 199, 204, 210, 212, 213, 214, 215, 229, 231, 236, 238, 239, 240, 241, 244, 246, 247, 248, 308, 319, 320, 354, 355, 356, 357, 365, 385, 388, 400, 407, 432, 433, 445, 446, 449, 452, 454, 455, 456, 473, 476, 477
+- B101, tests/test_research_agent.py — 26, 29, 32, 36, 40, 44, 54, 55, 56, 61, 62, 63, 85, 86, 91, 92, 95, 96, 103, 104, 105, 106, 107, 108, 109, 110, 117, 118, 122, 123, 131, 132, 152, 153, 166, 167, 168, 169, 170, 171, 172, 176, 177, 178, 189, 191, 197, 203, 213, 215, 216, 223, 226, 229, 231, 232, 262, 263, 264, 266, 280, 281, 299, 300
+- B101, tests/test_research_agent_schema.py — 28, 29, 30, 37, 74, 75, 76, 77, 85, 86, 133, 134, 136, 139, 140, 149, 150, 151, 152
+- B101, tests/test_retraining.py — 20, 21, 32, 33, 34, 35, 38, 166, 167, 168, 169, 170, 171, 172, 184, 191, 192, 208, 210, 211, 212, 213, 214, 215, 216, 217, 224, 225, 228, 235, 239, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 257, 258, 259, 260, 261, 262, 263, 264, 265, 292, 294, 300, 301, 304, 307, 313, 316, 317, 318, 333, 337, 368, 369, 370, 371, 375, 376, 382, 383, 384, 385, 389, 391, 392, 393, 394, 424, 460, 467, 469, 475, 476, 526, 540, 610, 612, 613, 614, 615, 616, 654, 687, 688, 689, 690
+- B101, tests/test_schema.py — 11, 15, 19, 23, 27, 40, 41, 42, 43, 56, 57, 58, 59, 60
+- B101, tests/test_score_ipo_leakage_and_market.py — 64, 69, 85, 87, 202, 203, 204, 205, 206, 210, 211, 250, 251, 335, 339, 340, 341, 342, 380, 385, 386, 387, 501, 503, 504, 505, 521, 540, 542, 580, 581, 583, 584, 585, 587, 589, 590, 619, 620, 621, 622, 624, 674, 675, 692, 693, 695, 696, 789, 790, 793, 794, 795, 842, 844, 845, 862, 863, 864
+- B101, tests/test_scoring_guard.py — 16, 17, 19, 20, 21, 50, 51, 52, 53, 54, 55, 59, 60, 61, 62, 91, 92, 93, 96, 97, 103, 106, 112, 113, 114
+- B101, tests/test_shadow_promotion_audit.py — 169, 170, 171, 172, 218, 219, 220, 221, 222, 268, 269, 270, 271, 313, 314, 315, 316, 317, 342, 343, 344, 345, 346, 402, 403, 404, 465, 466, 467
+- B101, tests/test_stage_announce.py — 30, 31, 32, 33, 34, 35, 36, 37, 58, 59, 60, 61, 66, 67, 100, 101, 114, 118, 136, 137, 138, 178, 179, 187, 189, 190, 191, 192, 193, 194, 195, 196, 198, 199, 203, 204, 205, 229, 230, 232, 233, 234, 235, 236, 237, 238, 239, 260, 261, 280, 281, 282, 283, 300, 301, 302, 303, 304, 305, 306, 325, 326, 327, 328, 329, 330, 331, 372, 373, 375, 376, 377, 378, 403, 404, 405
+- B101, tests/test_stage_listing.py — 31, 32, 33, 34, 35, 36, 37, 78, 79, 80, 81, 82, 92, 93, 130, 131, 132, 170, 171, 172, 212, 213, 252, 253, 254, 256, 275, 276, 277, 278, 279, 280, 281, 299, 300, 301, 302, 303, 304, 415, 416, 417, 418, 422, 423, 424, 425, 426, 428, 429, 440, 441
+- B101, tests/test_stage_preview.py — 28, 29, 32, 33, 36, 37, 40, 41, 47, 48, 52, 53, 57, 62, 63, 89, 90, 91, 92, 93, 94, 135, 136, 137, 138, 139, 140, 142, 143, 146, 148, 149, 150, 151, 152, 154, 155, 156, 157, 163, 164, 174, 175, 184, 185, 222, 223, 224, 225, 257, 258, 259, 260, 264, 265, 266, 267, 270, 272, 273, 274, 275, 277, 296, 320, 347, 348, 349, 350, 351, 352, 353, 354, 378, 379, 380, 437, 438, 439, 440, 441, 442, 456, 457, 458, 459, 460, 461, 465, 466, 467, 468, 526, 527, 528, 529, 530, 531, 544, 545, 546, 547, 548, 549, 550, 551, 554, 555, 556, 557, 558, 559, 634, 635, 637, 638, 639, 641, 642, 643, 682, 684, 685, 686, 690, 691, 693, 694, 714, 715, 716, 717, 719, 720, 721, 722, 723, 724, 725, 728, 729, 730, 734, 767, 768, 769, 770, 771, 772, 773, 774, 775, 776, 777, 778, 779, 784, 785, 786, 787, 788, 789, 795, 796, 797, 798, 799, 800, 841, 843, 844, 845, 847, 850, 851, 910, 912, 913, 914, 915, 916, 968, 969, 973, 974, 975, 976, 977, 981, 982, 984, 985, 987, 988, 989, 990
+- B101, tests/test_validation.py — 23, 24, 29, 30, 35, 36, 41, 42, 57, 58, 67, 76, 85, 108, 109, 132, 133, 155, 156, 178, 179, 204, 205, 251, 254, 257, 258, 271, 280, 292, 293, 304, 312, 320, 328, 336, 347, 348, 356, 357, 365, 366, 374, 375, 384, 385, 440, 441, 442, 443, 444, 489, 490, 493, 494, 495, 496, 497, 503
+- B101, tests/test_verify_all_hashes.py — 51, 52, 58, 72, 73, 74, 75, 91, 92, 106, 107
+- B101, tests/test_watchdog.py — 34, 35, 50, 51, 63, 64, 76, 77, 107, 108, 109, 110, 111, 126, 127, 128, 129, 155, 156, 157, 183, 184, 185, 199, 200, 214, 215, 229, 230, 232, 238, 240, 241, 242, 264, 265, 267, 268, 270, 301, 303, 304, 305, 311, 313, 314, 320, 322, 334, 335, 336, 357, 358, 362, 363, 367, 368, 369, 370, 371, 372, 384, 385, 406, 407, 408, 409, 410, 428, 429, 452, 453, 454, 455, 456, 470, 471, 472, 473, 487, 488, 502, 503, 525, 526, 527, 528, 531, 532, 537, 555, 556, 557, 558, 604, 607, 613, 617, 619, 620, 621, 627, 631, 658, 670, 687, 699, 723, 724, 725, 731, 732, 733, 734, 763, 764, 782, 784, 785, 786, 794, 825, 826, 827, 828, 829, 830, 841, 842, 843, 844, 863, 864, 865, 866, 874, 875, 876, 877, 907, 908, 909, 910, 911, 912, 913, 932, 933, 934, 935, 954, 955, 956, 957, 975, 976, 977, 978, 998, 999, 1000
+- B101, tests/test_workflow_entrypoints.py — 60, 78, 89, 123, 124, 125, 135
+- B104, tests/test_net_guard.py — 176
+- B105, tests/test_alerts.py — 39, 63
+- B105, tests/test_catalyst.py — 64, 148, 174, 195, 215, 270, 298
+- B105, tests/test_notify.py — 20
+- B105, tests/test_part1_hardening.py — 412
+- B106, tests/test_catalyst.py — 93, 118, 134
+- B106, tests/test_part4_ci_ops.py — 225, 246
+- B110, catalyst/opi_job_trigger/main.py — 153, 283, 289, 298, 302, 312, 323, 349
+- B110, catalyst/opi_trigger/main.py — 153, 283, 289, 298, 302, 312, 323, 349
+- B110, opi/actuals.py — 156, 478, 639, 758, 1452, 1621
+- B110, opi/collect.py — 133
+- B110, opi/discover.py — 72, 93, 130, 136, 221, 229, 302, 310, 324, 424, 478
+- B110, opi/gmp.py — 74
+- B110, opi/log.py — 240
+- B110, opi/net_guard.py — 173
+- B110, opi/notify.py — 132, 150
+- B110, opi/report.py — 285, 298, 324, 365, 381, 405, 445, 500, 545, 665, 676, 700, 719, 798, 808, 873, 891
+- B110, opi/research_agent.py — 564
+- B110, opi/retrain.py — 327, 589
+- B110, opi/run_daily.py — 71, 102, 154
+- B110, opi/stage_listing.py — 152, 191, 252, 301
+- B110, opi/stage_preview.py — 165, 250, 663, 672
+- B110, scripts/final_evaluation.py — 87, 163, 308
+- B110, scripts/forward_postmortem.py — 51
+- B110, scripts/forward_report.py — 79, 256, 303
+- B110, scripts/legacy/build_clean_master.py — 262, 268
+- B110, scripts/manage_alerts.py — 171
+- B110, scripts/probe_sources.py — 102
+- B110, scripts/score_ipo.py — 295, 463
+- B110, scripts/verify_extra.py — 114
+- B110, scripts/verify_pages.py — 42, 96
+- B110, scripts/watchdog.py — 167, 230, 294, 654
+- B110, tests/test_postmortem.py — 56, 66, 68, 79
+- B112, opi/discover.py — 208, 285, 397
+- B112, opi/market.py — 218, 287
+- B112, opi/report.py — 397, 635
+- B112, opi/run_daily.py — 195
+- B112, opi/stage_listing.py — 167
+- B112, scripts/phase4_train_evaluate.py — 222
+- B112, scripts/verify_all.py — 376, 423
+- B112, scripts/watchdog.py — 244
+- B113, tests/test_network_guard.py — 14, 24
+- B113, tests/test_part5_quality.py — 260, 265
+- B310, catalyst/opi_job_trigger/main.py — 144, 220
+- B310, catalyst/opi_trigger/main.py — 144, 220
+- B310, opi/notify.py — 114
+- B310, scripts/verify_pages.py — 63
+- B310, tests/test_network_guard.py — 34
+- B310, tests/test_part5_quality.py — 270
+- B311, scripts/recompute_gate_a14.py — 113
+- B311, scripts/recompute_gate_a15.py — 117
+- B311, scripts/recompute_gate_a16.py — 148
+- B404, opi/report.py — 271, 310
+- B404, opi/retrain.py — 19
+- B404, scripts/ci_local.py — 7
+- B404, scripts/manage_alerts.py — 17
+- B404, scripts/record_schedule_lag.py — 6
+- B404, scripts/verify_all.py — 10
+- B404, scripts/verify_extra.py — 137
+- B404, scripts/verify_pages.py — 17
+- B404, scripts/watchdog.py — 20
+- B404, tests/conftest.py — 15
+- B404, tests/test_alerts.py — 6
+- B404, tests/test_app.py — 6
+- B404, tests/test_ci.py — 8
+- B404, tests/test_evidence_write_guard.py — 6
+- B404, tests/test_final_evaluation.py — 4
+- B404, tests/test_forward_mae.py — 7
+- B404, tests/test_model_integrity.py — 8
+- B404, tests/test_network_guard.py — 4
+- B404, tests/test_notify_run.py — 5
+- B404, tests/test_openrouter_agent.py — 5
+- B404, tests/test_part4_ci_ops.py — 24
+- B404, tests/test_promotion.py — 838
+- B404, tests/test_reporting.py — 5, 255
+- B404, tests/test_retraining.py — 6
+- B404, tests/test_score_ipo_leakage_and_market.py — 799
+- B404, tests/test_stage_preview.py — 6
+- B404, tests/test_watchdog.py — 417
+- B404, tests/test_workflow_entrypoints.py — 16
+- B603, opi/report.py — 315
+- B603, opi/retrain.py — 115
+- B603, scripts/ci_local.py — 20, 37, 44
+- B603, scripts/manage_alerts.py — 91
+- B603, scripts/record_schedule_lag.py — 28
+- B603, scripts/verify_all.py — 63, 183, 252, 305, 311, 314
+- B603, scripts/verify_extra.py — 145
+- B603, scripts/verify_pages.py — 31
+- B603, scripts/watchdog.py — 51, 107, 497, 521, 551, 552, 553, 554, 559, 560
+- B603, tests/test_app.py — 376
+- B603, tests/test_ci.py — 57, 90
+- B603, tests/test_evidence_write_guard.py — 54
+- B603, tests/test_final_evaluation.py — 27, 89
+- B603, tests/test_forward_mae.py — 86
+- B603, tests/test_model_integrity.py — 513, 546
+- B603, tests/test_network_guard.py — 53, 61
+- B603, tests/test_notify_run.py — 14
+- B603, tests/test_openrouter_agent.py — 103, 107
+- B603, tests/test_promotion.py — 845, 858
+- B603, tests/test_reporting.py — 62, 311
+- B603, tests/test_retraining.py — 26, 185
+- B603, tests/test_score_ipo_leakage_and_market.py — 848
+- B603, tests/test_stage_preview.py — 179
+- B603, tests/test_watchdog.py — 421
+- B603, tests/test_workflow_entrypoints.py — 81, 99, 114, 128
+- B607, opi/report.py — 315
+- B607, opi/retrain.py — 115
+- B607, scripts/ci_local.py — 20
+- B607, scripts/verify_all.py — 183, 252, 305, 311
+- B607, scripts/verify_extra.py — 145
+- B607, scripts/verify_pages.py — 31
+- B607, scripts/watchdog.py — 521, 551, 552, 553, 554, 559, 560
+- B607, tests/test_ci.py — 57
+- B607, tests/test_evidence_write_guard.py — 54
+- B607, tests/test_network_guard.py — 53, 61
+- B607, tests/test_openrouter_agent.py — 103, 107
+- B607, tests/test_reporting.py — 311
+- B607, tests/test_workflow_entrypoints.py — 99
