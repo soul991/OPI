@@ -25,3 +25,12 @@ def test_champion_cutoff_in_replay_description():
     readme = (ROOT / "README.md").read_text()
     assert f"training window ending {cutoff}" in readme
     assert "overlaps the training window" in readme
+
+
+def test_operational_workflows_fail_closed_on_missing_champion():
+    for name in ("daily", "notify"):
+        workflow = (ROOT / f".github/workflows/{name}.yml").read_text()
+        assert "python model/train.py" not in workflow
+        assert "load_champion_model()" in workflow
+    source = (ROOT / "model/train.py").read_text()
+    assert 'holdout.to_csv(' not in source

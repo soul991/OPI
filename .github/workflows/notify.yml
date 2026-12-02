@@ -72,9 +72,7 @@ jobs:
       - name: Verify Model Binary Exists
         id: verify_model
         run: |
-          if [ ! -f "model/ipo_model_phase4.joblib" ] && [ ! -f "model/ipo_model.joblib" ]; then
-            python model/train.py
-          fi
+          python -c "from opi.score import load_champion_model; load_champion_model()"
 
       - name: Run Pytest
         id: run_pytest
