@@ -1,0 +1,8 @@
+# Verification limits
+
+- GitHub environment reviewer membership, actual Catalyst trigger ACLs, exact dispatch uptime, provider delivery receipts and secret validity require owner access. Substantive changes are visible in Git, idle or failed invocations can leave no commit. See 06 for read-only checks.
+- Archive HTTP failures and ambiguous issuer names are listed per row in 03. A third-party table can use a different exchange or price convention. Source-page truth, point-in-time availability of every historical input and the 731 legacy rows remain uncertain.
+- Existing stored prediction rows omit explicit prediction interval bounds. Forward coverage is a replay of the documented serving rule. Original messages cannot be recovered from truncated digests.
+- The verified-only pool has 12 outcomes against the challenger minimum of 50. A matched verified-only versus all-data retrain has insufficient support. No production promotion was performed.
+- Git pattern and scanner results cannot rule out arbitrary opaque passwords or credentials inside binary data. Full system reachability of individual dependency advisories, a semantic review of every historical function variant, and individual manual adjudication of all static diagnostics are incomplete. No vulnerability exploit was created. Standalone captures lacking a manifest cannot be hash-authenticated against an expected digest.
+- Branch conflict results describe current refs in a merge simulation. Coverage measures opi, scripts and app only. The 26 closure tests prove their own assertions. Historical closure entries often cite phase numbers instead of fix commits. For these, 02 gives the commit that introduced the cited test where identifiable.
