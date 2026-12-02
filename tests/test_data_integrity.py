@@ -51,11 +51,13 @@ def test_sector_catchall_share_reported():
     """D-011: Verify exact share of Industrial & Manufacturing sector."""
     master_path = ROOT / "data" / "ipo_master.csv"
     m = pd.read_csv(master_path)
-    
-    total = len(m)
-    im_count = (m["sector"] == "Industrial & Manufacturing").sum()
+    cohort = m[m["listing_date"].astype(str) <= "2026-10-15"]
+
+    total = len(cohort)
+    assert total == 731, f"Expected 731 pre-forward rows <= 2026-10-15, got {total}"
+    im_count = (cohort["sector"] == "Industrial & Manufacturing").sum()
     share = im_count / total * 100
-    
+
     # Verify share is documented accurately (~18.74%, definitely under 25% and not > 30%)
     assert 18.0 <= share <= 19.5, f"Expected Industrial & Manufacturing share ~18.74%, got {share:.2f}%"
 

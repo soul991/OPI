@@ -30,6 +30,8 @@ REGISTRY_PATH = ROOT_DIR / "model" / "registry.json"
 DASHBOARD_DIR = ROOT_DIR / "dashboard"
 REPLAY_PATH = ROOT_DIR / "predictions" / "champion_replay_v4.0.0-champion.csv"
 PRE_LISTING_MD_PATH = ROOT_DIR / "predictions" / "pre_listing_predictions.md"
+RESEARCH_MODELS_PATH = ROOT_DIR / "config" / "research_models.json"
+_DEFAULT_RESEARCH_MODELS_PATH = RESEARCH_MODELS_PATH
 
 
 def _champion_replay_summary() -> Dict[str, Any]:
@@ -169,6 +171,99 @@ def parse_defects_summary() -> Dict[str, Any]:
                 counts[status] = counts.get(status, 0) + 1
                 counts["TOTAL"] += 1
     return counts
+
+
+def count_open_defects(defects: Optional[Dict[str, Any]] = None) -> int:
+    """Return total count of unresolved defects (OPEN, PARTIAL, NOT FIXED)."""
+    summary = defects if defects is not None else parse_defects_summary()
+    return int(summary.get("OPEN", 0)) + int(summary.get("PARTIAL", 0)) + int(summary.get("NOT FIXED", 0))
+
+
+def get_llm_provider_status(
+    provider: Optional[str] = None,
+    models_config_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Derive research LLM provider status and subtitle from OPI_LLM_PROVIDER and config/research_models.json."""
+    raw_provider = os.getenv("OPI_LLM_PROVIDER") if provider is None else provider
+    norm_provider = (raw_provider or "").strip().lower() or "openrouter"
+
+    if norm_provider == "openrouter":
+        if models_config_path is not None:
+            cfg_path = models_config_path
+        elif RESEARCH_MODELS_PATH != _DEFAULT_RESEARCH_MODELS_PATH:
+            cfg_path = RESEARCH_MODELS_PATH
+        else:
+            cfg_path = ROOT_DIR / "config" / "research_models.json"
+
+        models: List[str] = []
+        if cfg_path.exists():
+            try:
+                cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+                raw_models = cfg.get("models", [])
+                if isinstance(raw_models, list):
+                    models = [str(m).strip() for m in raw_models if str(m).strip()]
+            except Exception:
+                models = []
+
+        if models:
+            primary_model = models[0]
+            count = len(models)
+            all_free = all(m.endswith(":free") for m in models)
+            model_word = "model" if count == 1 else "models"
+            fallback_note = f"{count - 1} fallback" if count > 1 else "no fallback"
+            tier_prefix = "Free tier · " if all_free else ""
+            return {
+                "provider": "openrouter",
+                "primary_model": primary_model,
+                "models": models,
+                "model_count": count,
+                "status": f"Active (OpenRouter / {primary_model})",
+                "subtitle": f"{tier_prefix}{count} {model_word} configured ({fallback_note})",
+                "color": "#10b981",
+            }
+        return {
+            "provider": "openrouter",
+            "primary_model": None,
+            "models": [],
+            "model_count": 0,
+            "status": "Unconfigured (OpenRouter / 0 models)",
+            "subtitle": "No models configured in config/research_models.json",
+            "color": "#f59e0b",
+        }
+
+    if norm_provider == "gemini":
+        gemini_model = "gemini-2.5-flash"
+        return {
+            "provider": "gemini",
+            "primary_model": gemini_model,
+            "models": [gemini_model],
+            "model_count": 1,
+            "status": f"Active (Gemini / {gemini_model})",
+            "subtitle": f"Google Gemini API · model {gemini_model}",
+            "color": "#10b981",
+        }
+
+    if norm_provider == "mock":
+        return {
+            "provider": "mock",
+            "primary_model": "mock",
+            "models": ["mock"],
+            "model_count": 1,
+            "status": "Mock (Test Only)",
+            "subtitle": "Offline deterministic fixtures (OPI_ENV=test only)",
+            "color": "#6b7280",
+        }
+
+    display_provider = (raw_provider or norm_provider).strip() or norm_provider
+    return {
+        "provider": norm_provider,
+        "primary_model": None,
+        "models": [],
+        "model_count": 0,
+        "status": f"Custom ({display_provider})",
+        "subtitle": f"Configured via OPI_LLM_PROVIDER={display_provider}",
+        "color": "#f59e0b",
+    }
 
 
 def get_last_cloud_run_time(workflow: str = "daily.yml", runner=None) -> str:
@@ -542,7 +637,7 @@ def count_valid_shadow_models(reg_models: Dict[str, Any], root_dir: Optional[Pat
     return valid_count
 
 
-def generate_dashboard_data() -> Dict[str, Any]:
+def generate_dashboard_data(research_models_path: Optional[Path] = None) -> Dict[str, Any]:
     """Compile all necessary data for the forward test dashboard."""
     data: Dict[str, Any] = {
         "generated_at": datetime.now(IST).strftime("%Y-%m-%dT%H:%M:%S"),
@@ -720,6 +815,7 @@ def generate_dashboard_data() -> Dict[str, Any]:
     data["commit_short_sha"] = commit_sha
     data["published_utc"] = published_utc
 
+    llm_info = get_llm_provider_status(models_config_path=research_models_path)
     data["autopilot"] = {
         "last_daily_run": get_last_cloud_run_time("daily.yml"),
         "last_watchdog_run": get_last_cloud_run_time("watchdog.yml"),
@@ -727,14 +823,22 @@ def generate_dashboard_data() -> Dict[str, Any]:
         "active_champion": data["model_version"],
         "shadow_count": shadow_count,
         "pending_outcomes_count": data.get("listed_outcome_pending_count", 0),
-        "open_alerts_count": defects["OPEN"] + defects["PARTIAL"] + defects.get("NOT FIXED", 0),
-        "openrouter_status": "Active (Mistral / Free Tier)",
+        "open_alerts_count": count_open_defects(defects),
+        "openrouter_status": llm_info["status"],
+        "llm_provider": llm_info["provider"],
+        "llm_primary_model": llm_info["primary_model"],
+        "llm_model_count": llm_info["model_count"],
+        "llm_provider_subtitle": llm_info["subtitle"],
+        "llm_provider_color": llm_info["color"],
     }
 
     return data
 
 
-def render_dashboard_html(output_dir: Optional[Path] = None) -> Path:
+def render_dashboard_html(
+    output_dir: Optional[Path] = None,
+    research_models_path: Optional[Path] = None,
+) -> Path:
     """Render and write dashboard HTML to dashboard/index.html."""
     out_dir = output_dir or DASHBOARD_DIR
     if output_dir is None and os.environ.get("OPI_ENV") == "test" and out_dir == ROOT_DIR / "dashboard":
@@ -743,7 +847,11 @@ def render_dashboard_html(output_dir: Optional[Path] = None) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / "index.html"
 
-    d = generate_dashboard_data()
+    d = (
+        generate_dashboard_data(research_models_path=research_models_path)
+        if research_models_path is not None
+        else generate_dashboard_data()
+    )
     n_listed = d["listed_forward_count"]
     n_fwd = d["forward_rows_count"]
     defects = d["defects_summary"]
@@ -956,6 +1064,13 @@ def render_dashboard_html(output_dir: Optional[Path] = None) -> Path:
         "No active champion predictions recorded.</td></tr>"
     )
 
+    autopilot = d.get("autopilot", {})
+    llm_status_html = html_lib.escape(str(autopilot.get("openrouter_status") or ""))
+    llm_subtitle_html = html_lib.escape(str(autopilot.get("llm_provider_subtitle") or ""))
+    raw_llm_color = str(autopilot.get("llm_provider_color") or "#10b981")
+    llm_color = raw_llm_color if re.fullmatch(r"#[0-9a-fA-F]{3,8}", raw_llm_color) else "#10b981"
+    unresolved_defects_count = count_open_defects(defects)
+
     html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1017,8 +1132,8 @@ def render_dashboard_html(output_dir: Optional[Path] = None) -> Path:
             </div>
             <div class="card">
                 <div class="card-label">Open / Partial / Not Fixed Defects</div>
-                <div class="card-num" style="color: {'#10b981' if (defects['OPEN'] + defects['PARTIAL'] + defects.get('NOT FIXED', 0)) == 0 else '#f59e0b'};">
-                    {defects['OPEN'] + defects['PARTIAL'] + defects.get('NOT FIXED', 0)}
+                <div class="card-num" style="color: {'#10b981' if unresolved_defects_count == 0 else '#f59e0b'};">
+                    {unresolved_defects_count}
                 </div>
             </div>
             <div class="card">
@@ -1076,8 +1191,8 @@ def render_dashboard_html(output_dir: Optional[Path] = None) -> Path:
                 </div>
                 <div class="card">
                     <div class="card-label">LLM Provider (Research)</div>
-                    <div class="card-num" style="font-size: 15px; color: #10b981;">{d['autopilot']['openrouter_status']}</div>
-                    <div style="font-size: 12px; color: #6b7280; margin-top: 6px;">OpenRouter free tier with fallback</div>
+                    <div class="card-num" style="font-size: 15px; color: {llm_color}; overflow-wrap: anywhere;">{llm_status_html}</div>
+                    <div style="font-size: 12px; color: #6b7280; margin-top: 6px;">{llm_subtitle_html}</div>
                 </div>
             </div>
         </div>
@@ -1248,7 +1363,7 @@ def render_dashboard_html(output_dir: Optional[Path] = None) -> Path:
                 Fixed: <strong>{defects['FIXED']}</strong> | 
                 Accepted: <strong>{defects['ACCEPTED']}</strong> | 
                 Deferred: <strong>{defects.get('DEFERRED', 0)}</strong> | 
-                Open/Partial/Not Fixed: <strong>{defects['OPEN'] + defects['PARTIAL'] + defects.get('NOT FIXED', 0)}</strong>
+                Open/Partial/Not Fixed: <strong>{unresolved_defects_count}</strong>
             </p>
         </div>
 

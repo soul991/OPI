@@ -234,20 +234,27 @@ def generate_markdown_results_table(log_path: str | Path = LOG_PATH) -> str:
                 err_g_str = "N/A"
             status_str = "LISTED"
 
-            m = re.search(r"snapshot=([^\s;]+\.html)", str(r["notes"]))
+            m = re.search(r"snapshot=([^\s;|]+)", str(r["notes"]))
             open_p = None
             snap_id = ""
             jdata = None
             if m:
-                snap_path = ROOT_DIR / Path(m.group(1))
+                raw_snap = Path(m.group(1))
+                snap_path = raw_snap if raw_snap.is_absolute() else (ROOT_DIR / raw_snap)
                 json_p = snap_path.with_suffix(".json")
-                if json_p.exists():
-                    try:
+                try:
+                    if json_p != snap_path and json_p.exists():
                         jdata = json.loads(json_p.read_text(encoding="utf-8"))
+                    else:
+                        from opi.actuals import latest_manifest
+
+                        base_stem = re.sub(r"\.[0-9a-f]{16}$", "", snap_path.stem)
+                        jdata = latest_manifest(snap_path.parent, base_stem)
+                    if isinstance(jdata, dict):
                         open_p = jdata.get("official_opening_price")
                         snap_id = str(jdata.get("snapshot_sha256", ""))[:12]
-                    except Exception:
-                        pass
+                except Exception:
+                    pass
             if r.get("is_corrected"):
                 open_p = 720.00
             elif open_p is None:

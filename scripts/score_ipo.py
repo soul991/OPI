@@ -19,46 +19,190 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+import numpy as np
 import pandas as pd
 import yfinance as yf
 
 from opi.discover import is_company_in_master, get_today_ist
-from opi.ingest import ingest_ipo_data, save_raw_market_data, IngestionError, slugify
+from opi.ingest import (
+    ingest_ipo_data,
+    save_raw_market_data,
+    IngestionError,
+    slugify,
+    resolve_verified_cached_snapshot,
+    url_cache_hash,
+)
 from opi.score import score_ipo
 from opi.log import append_prediction_log, append_run_log, get_write_timestamp
 from opi.report import render_dashboard_html
 from opi.validate import validate_candidate_for_forward_logging
 
 
+class MarketDataUnavailable(RuntimeError):
+    """Raised when required public market data (Nifty 50 or India VIX) is missing or invalid."""
+
+
+def _parse_normalized_date(date_val: str, label: str = "as_of_date") -> pd.Timestamp:
+    """Parse a date-like string into a tz-naive normalized pandas Timestamp."""
+    if date_val is None or str(date_val).strip() == "":
+        raise ValueError(f"Invalid {label}: {date_val!r}")
+    ts = pd.to_datetime(date_val, errors="coerce")
+    if pd.isna(ts):
+        raise ValueError(f"Invalid {label}: {date_val!r}")
+    if ts.tzinfo is not None:
+        ts = ts.tz_localize(None)
+    return ts.normalize()
+
+
+def compute_recent_ipo_avg_gain(
+    as_of_date: str,
+    master_path: Optional[Path] = None,
+    window: int = 5,
+) -> float:
+    """Compute rolling mean listing_gain_pct over up to `window` IPOs listed strictly before `as_of_date`."""
+    if window <= 0:
+        raise ValueError(f"window must be positive, got {window}")
+
+    as_of_dt = _parse_normalized_date(as_of_date, label="as_of_date")
+    target_master = Path(master_path) if master_path is not None else (ROOT_DIR / "data" / "ipo_master.csv")
+    master = pd.read_csv(target_master, parse_dates=["listing_date"])
+
+    if "listing_date" not in master.columns or "listing_gain_pct" not in master.columns:
+        raise ValueError(
+            f"Master dataset {target_master} missing required columns 'listing_date'/'listing_gain_pct'"
+        )
+
+    listing_dt = pd.to_datetime(master["listing_date"], errors="coerce", format="mixed")
+    if getattr(listing_dt.dt, "tz", None) is not None:
+        listing_dt = listing_dt.dt.tz_localize(None)
+    listing_dt = listing_dt.dt.normalize()
+
+    gains = pd.to_numeric(master["listing_gain_pct"], errors="coerce")
+    eligible_mask = listing_dt.notna() & gains.notna() & np.isfinite(gains) & (listing_dt < as_of_dt)
+
+    eligible = master.loc[eligible_mask].copy()
+    if eligible.empty:
+        raise ValueError(
+            f"No eligible prior IPO listings with listing_date < as_of_date={as_of_date!r} in {target_master}"
+        )
+
+    eligible["_listing_dt"] = listing_dt.loc[eligible_mask]
+    eligible["_listing_gain_pct"] = gains.loc[eligible_mask]
+    eligible = eligible.sort_values("_listing_dt", kind="mergesort")
+    recent = eligible.iloc[-window:]
+    return round(float(recent["_listing_gain_pct"].mean()), 2)
+
+
+def _download_and_normalize_close(
+    ticker: str,
+    start_date: str,
+    end_date: str,
+    as_of_dt: pd.Timestamp,
+    date_range_label: str,
+) -> pd.DataFrame:
+    """Download yfinance bars for `ticker` and return sorted, tz-naive Close bars with index <= as_of_dt."""
+    try:
+        raw_df = yf.download(ticker, start=start_date, end=end_date, progress=False)
+    except Exception as exc:
+        raise MarketDataUnavailable(
+            f"Failed to download {ticker} market data for {date_range_label}: {exc}"
+        ) from exc
+
+    if raw_df is None or not isinstance(raw_df, pd.DataFrame) or raw_df.empty:
+        raise MarketDataUnavailable(
+            f"Empty market data returned for {ticker} in {date_range_label}"
+        )
+
+    df = raw_df.copy()
+    if isinstance(df.columns, pd.MultiIndex):
+        if "Close" in df.columns.get_level_values(0):
+            df.columns = df.columns.get_level_values(0)
+        elif df.columns.nlevels > 1 and "Close" in df.columns.get_level_values(1):
+            df.columns = df.columns.get_level_values(1)
+        else:
+            df.columns = df.columns.get_level_values(0)
+
+    if "Close" not in df.columns:
+        raise MarketDataUnavailable(
+            f"Missing 'Close' column for {ticker} in {date_range_label}"
+        )
+
+    close_col = df["Close"]
+    if isinstance(close_col, pd.DataFrame):
+        close_col = close_col.iloc[:, 0]
+
+    idx = pd.to_datetime(df.index, errors="coerce")
+    if getattr(idx, "tz", None) is not None:
+        idx = idx.tz_localize(None)
+    idx = idx.normalize()
+
+    close_vals = pd.to_numeric(close_col, errors="coerce")
+    norm = pd.DataFrame({"Close": close_vals.to_numpy()}, index=idx)
+    norm = norm[norm.index.notna()]
+    norm = norm[norm["Close"].notna() & np.isfinite(norm["Close"])]
+    norm = norm.sort_index(kind="mergesort")
+    # Explicitly drop any returned bar strictly after as_of_date
+    norm = norm.loc[norm.index <= as_of_dt]
+
+    if norm.empty:
+        raise MarketDataUnavailable(
+            f"No valid {ticker} close bars on or before {as_of_dt.strftime('%Y-%m-%d')} in {date_range_label}"
+        )
+    return norm
+
+
 def get_market_data(as_of_date: str) -> tuple[float, float, float]:
     """Fetch market macro data, save raw response with SHA-256 hash, and return (nifty_30d, vix, recent_avg)."""
     print(f"Fetching public market data for Nifty 50 and India VIX as of {as_of_date}...")
-    dt = pd.to_datetime(as_of_date)
-    end_date = (dt + pd.Timedelta(days=2)).strftime("%Y-%m-%d")
-    nifty = yf.download("^NSEI", start="2026-08-01", end=end_date, progress=False)
-    if isinstance(nifty.columns, pd.MultiIndex):
-        nifty.columns = nifty.columns.get_level_values(0)
+    dt = _parse_normalized_date(as_of_date, label="as_of_date")
+    as_of_str = dt.strftime("%Y-%m-%d")
+    start_date = (dt - pd.Timedelta(days=60)).strftime("%Y-%m-%d")
+    end_date = (dt + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+    date_range_label = f"[{start_date} .. {as_of_str}]"
 
-    vix = yf.download("^INDIAVIX", start="2026-08-01", end=end_date, progress=False)
-    if isinstance(vix.columns, pd.MultiIndex):
-        vix.columns = vix.columns.get_level_values(0)
+    nifty = _download_and_normalize_close("^NSEI", start_date, end_date, dt, date_range_label)
+    vix = _download_and_normalize_close("^INDIAVIX", start_date, end_date, dt, date_range_label)
 
-    sub1 = nifty.loc[:dt]
-    sub0 = nifty.loc[:(dt - pd.Timedelta(days=30))]
+    sub1 = nifty.loc[nifty.index <= dt]
+    if sub1.empty:
+        raise MarketDataUnavailable(
+            f"Missing ^NSEI close bar on or before {as_of_str} in {date_range_label}"
+        )
+
+    lookback_dt = dt - pd.Timedelta(days=30)
+    sub0 = nifty.loc[nifty.index <= lookback_dt]
+    if sub0.empty:
+        raise MarketDataUnavailable(
+            f"Missing ^NSEI 30-day lookback bar (<= {lookback_dt.strftime('%Y-%m-%d')}) in {date_range_label}"
+        )
+
     p1 = float(sub1.iloc[-1]["Close"])
     p0 = float(sub0.iloc[-1]["Close"])
+    if not (np.isfinite(p1) and np.isfinite(p0) and p0 > 0):
+        raise MarketDataUnavailable(
+            f"Invalid ^NSEI close prices (p1={p1}, p0={p0}) in {date_range_label}"
+        )
     nifty_30d_return = round((p1 - p0) / p0 * 100, 2)
 
-    sub_v = vix.loc[:dt]
-    india_vix = round(float(sub_v.iloc[-1]["Close"]), 2)
+    sub_v = vix.loc[vix.index <= dt]
+    if sub_v.empty:
+        raise MarketDataUnavailable(
+            f"Missing ^INDIAVIX close bar on or before {as_of_str} in {date_range_label}"
+        )
+    vix_close = float(sub_v.iloc[-1]["Close"])
+    if not np.isfinite(vix_close):
+        raise MarketDataUnavailable(
+            f"Invalid ^INDIAVIX close price ({vix_close}) in {date_range_label}"
+        )
+    india_vix = round(vix_close, 2)
 
-    master = pd.read_csv(ROOT_DIR / "data" / "ipo_master.csv", parse_dates=["listing_date"])
-    recent_5 = master.sort_values("listing_date").iloc[-5:]
-    recent_ipo_avg_gain = round(float(recent_5["listing_gain_pct"].mean()), 2)
+    recent_ipo_avg_gain = compute_recent_ipo_avg_gain(as_of_date=as_of_date)
 
     # Save raw market data with hash
     raw_payload = json.dumps({
         "as_of_date": as_of_date,
+        "window_start": start_date,
+        "window_end": end_date,
         "nifty_close": p1,
         "nifty_30d_ago_close": p0,
         "nifty_30d_return": nifty_30d_return,
@@ -108,9 +252,10 @@ def score_and_log_ipo(
             append_run_log(run_id, "SCORE", company, "SKIPPED_UNKNOWN_LISTING_DATE", msg, run_log_path=run_log_path)
         raise ValueError(f"SKIPPED_UNKNOWN_LISTING_DATE: {msg}")
 
+    today_dt = datetime.strptime(get_today_ist(), "%Y-%m-%d").date()
+
     try:
         l_dt = datetime.strptime(str(listing_date)[:10], "%Y-%m-%d").date()
-        today_dt = datetime.strptime(get_today_ist(), "%Y-%m-%d").date()
         if l_dt <= today_dt:
             msg = f"Refusing to score {company}: listing date {listing_date} is on or before today ({today_dt})"
             print(f"  [SKIPPED_ALREADY_LISTED] {msg}")
@@ -125,6 +270,22 @@ def score_and_log_ipo(
         if not dry_run:
             append_run_log(run_id, "SCORE", company, "SKIPPED_UNKNOWN_LISTING_DATE", msg, run_log_path=run_log_path)
         raise ValueError(f"SKIPPED_UNKNOWN_LISTING_DATE: {msg}")
+
+    try:
+        close_dt = _parse_normalized_date(close_date, label="close_date")
+    except ValueError as ve:
+        msg = f"Refusing to score {company}: invalid close date '{close_date}' ({ve})"
+        print(f"  [REJECTED_FORWARD_VALIDATION] {msg}")
+        if not dry_run:
+            append_run_log(run_id, "VALIDATE", company, "REJECTED_FORWARD_VALIDATION", msg, run_log_path=run_log_path)
+        raise ValueError(f"REJECTED_FORWARD_VALIDATION: {msg}") from ve
+
+    if close_dt.date() > today_dt:
+        msg = f"Refusing to score {company}: close_date {close_date} is after today ({today_dt})"
+        print(f"  [REJECTED_FUTURE_CLOSE_DATE] {msg}")
+        if not dry_run:
+            append_run_log(run_id, "VALIDATE", company, "REJECTED_FORWARD_VALIDATION", msg, run_log_path=run_log_path)
+        raise ValueError(f"REJECTED_FUTURE_CLOSE_DATE: {msg}")
 
     # 1. Deterministic Ingestion & Grounding
     if not gmp_url:
@@ -145,7 +306,20 @@ def score_and_log_ipo(
     )
 
     # 2. Market Macro
-    nifty_30d, vix_val, recent_avg = get_market_data(close_date)
+    try:
+        nifty_30d, vix_val, recent_avg = get_market_data(as_of_date=close_date)
+    except MarketDataUnavailable as mdu_err:
+        print(f"  [SKIPPED_MARKET_DATA_UNAVAILABLE] {mdu_err}")
+        if not dry_run:
+            append_run_log(
+                run_id,
+                "SCORE",
+                company,
+                "SKIPPED_MARKET_DATA_UNAVAILABLE",
+                str(mdu_err),
+                run_log_path=run_log_path,
+            )
+        raise
 
     # 3. Assemble Feature Vector
     resolved_sector = sector or parsed.get("sector")
@@ -186,14 +360,24 @@ def score_and_log_ipo(
             if has_key or is_test:
                 print(f"  Invoking research agent for missing fields: {missing_fields}...")
                 agent_sources = {}
-                if overview_url:
-                    overview_target = ROOT_DIR / "data" / "evidence" / "research" / f"{listing_date}_{slugify(company)}.html"
-                    if overview_target.exists():
-                        agent_sources[overview_url] = overview_target.read_text(encoding="utf-8", errors="replace")
-                if sub_url:
-                    sub_target = ROOT_DIR / "data" / "evidence" / "subscription" / f"{listing_date}_{slugify(company)}.html"
-                    if sub_target.exists():
-                        agent_sources[sub_url] = sub_target.read_text(encoding="utf-8", errors="replace")
+                for cat_name, src_url in (("research", overview_url), ("subscription", sub_url)):
+                    if not src_url:
+                        continue
+                    cat_dir = ROOT_DIR / "data" / "evidence" / cat_name
+                    slug = slugify(company)
+                    stem = f"{listing_date}_{slug}_{url_cache_hash(src_url)}"
+                    manifest, verified = resolve_verified_cached_snapshot(
+                        cat_dir,
+                        stem,
+                        src_url,
+                        snapshot_pattern=f"{stem}.*.html",
+                    )
+                    if verified is not None:
+                        agent_sources[src_url] = verified[2]
+                    elif manifest is None:
+                        legacy_target = cat_dir / f"{listing_date}_{slug}.html"
+                        if legacy_target.exists():
+                            agent_sources[src_url] = legacy_target.read_text(encoding="utf-8", errors="replace")
 
                 prov_name = "mock" if (is_test and not has_key) else os.getenv("OPI_LLM_PROVIDER", "openrouter")
                 schema = execute_research_run(
@@ -254,6 +438,8 @@ def score_and_log_ipo(
         features["source_urls"] = f"{overview_url};{sub_url};{gmp_url}"
     else:
         features["source_urls"] = f"{overview_url};{sub_url}"
+    if isinstance(parsed, dict) and isinstance(parsed.get("evidence_manifests"), dict):
+        features["evidence_manifests"] = parsed["evidence_manifests"]
     notes = f"Closed {close_date}; final subscription and GMP grounded via opi.ingest | Scheduled listing {listing_date}"
     features["notes"] = notes
 
@@ -311,18 +497,23 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="Perform ingest and scoring without writing log")
 
     args = parser.parse_args()
-    score_and_log_ipo(
-        company=args.company,
-        listing_date=args.listing_date,
-        close_date=args.close_date,
-        overview_url=args.overview_url,
-        sub_url=args.sub_url,
-        gmp_url=args.gmp_url,
-        open_date=args.open_date,
-        sector=args.sector,
-        exchange=args.exchange,
-        dry_run=args.dry_run,
-    )
+    try:
+        score_and_log_ipo(
+            company=args.company,
+            listing_date=args.listing_date,
+            close_date=args.close_date,
+            overview_url=args.overview_url,
+            sub_url=args.sub_url,
+            gmp_url=args.gmp_url,
+            open_date=args.open_date,
+            sector=args.sector,
+            exchange=args.exchange,
+            dry_run=args.dry_run,
+        )
+    except (MarketDataUnavailable, ValueError) as exc:
+        label = "Market data unavailable" if isinstance(exc, MarketDataUnavailable) else "Scoring rejected or invalid input"
+        print(f"ERROR: {label}: {exc}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

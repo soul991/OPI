@@ -7,9 +7,10 @@ Usage:
 Description:
     Inspects predictions/prediction_log.csv for completed FORWARD rows with
     verified actual listing outcomes. Validates eligibility (mainboard,
-    no duplicates, snapshot evidence present). By default, runs in dry-run mode
-    reporting candidate rows. Appends to data/ipo_master.csv and logs to
-    data/promotions.csv only when --apply is explicitly specified.
+    no duplicates, verified manifest and snapshot integrity on disk). By default,
+    runs in dry-run mode reporting candidate rows and exact rejection reasons.
+    Appends to data/ipo_master.csv and logs to data/promotions.csv only when
+    --apply is explicitly specified.
 
     Strict Invariants (D-092):
     - Appends ONLY newly eligible rows; all existing rows in ipo_master.csv remain
@@ -21,24 +22,35 @@ Description:
 
 import argparse
 import csv
-import json
-import os
-import re
 from datetime import datetime, timezone
+import hashlib
+import json
+import math
+import os
 from pathlib import Path
+import re
 import sys
 from typing import Any, Dict, List, Optional, Tuple
+
 import pandas as pd
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from opi.actuals import latest_manifest
 from opi.outcomes import effective_outcome
 
 LOG_PATH = ROOT_DIR / "predictions" / "prediction_log.csv"
 MASTER_PATH = ROOT_DIR / "data" / "ipo_master.csv"
 PROMOTIONS_PATH = ROOT_DIR / "data" / "promotions.csv"
+
+ALLOWED_VERIFICATION_STATUSES = frozenset({
+    "VERIFIED_IN_SNAPSHOT",
+    "VERIFIED_TIER2_CROSS_CHECKED",
+    "VERIFIED_TIER2B_DUAL_SOURCE",
+    "VERIFIED_TIER2_ARBITRATED",
+})
 
 MASTER_COLUMNS = [
     "company", "sector", "exchange", "open_date", "close_date", "listing_date",
@@ -46,7 +58,7 @@ MASTER_COLUMNS = [
     "sub_qib", "sub_nii", "sub_retail", "sub_total", "pe_ratio", "peer_median_pe",
     "roe", "roce", "debt_equity", "revenue_growth_pct", "pat_margin_pct", "gmp_pct",
     "nifty_30d_return", "india_vix", "recent_ipo_avg_gain", "listing_price",
-    "listing_gain_pct", "label_good", "source_urls", "notes", "year", "gmp_status"
+    "listing_gain_pct", "label_good", "source_urls", "notes", "year", "gmp_status",
 ]
 
 
@@ -60,39 +72,196 @@ def _clean_val(v: Any) -> str:
     return s
 
 
-def find_verified_evidence(company: str, listing_date: str, root_dir: Optional[Path] = None) -> Optional[dict]:
-    """Locate and validate verified actuals evidence manifest on disk (D-092, Phase 25 Part 3)."""
-    import re
-    base_dir = root_dir or ROOT_DIR
+def _slugify(value: Any) -> str:
+    """Normalize company name into lowercase hyphenated slug matching opi/actuals.py."""
+    return re.sub(r"[^a-z0-9]+", "-", str(value or "").lower()).strip("-")
+
+
+def _row_get(row: Any, key: str) -> Any:
+    if isinstance(row, dict):
+        return row.get(key)
+    try:
+        return row.get(key)
+    except AttributeError:
+        return row[key] if key in row else None
+
+
+def _effective_outcome_for_root(row: Any, root_dir: Optional[Path]) -> Dict[str, Any]:
+    """Resolve effective_outcome using root_dir's outcome_corrections.csv when root_dir is given."""
+    if root_dir is not None:
+        corr_path = Path(root_dir) / "predictions" / "outcome_corrections.csv"
+        return effective_outcome(row, corrections_path=corr_path)
+    return effective_outcome(row)
+
+
+def _resolve_snapshot_path(
+    manifest: Dict[str, Any],
+    base_dir: Path,
+    actuals_dir: Path,
+) -> Tuple[bool, str, Optional[Path]]:
+    """Verify manifest snapshot_path / snapshot_file stays within base_dir/actuals_dir and exists non-empty."""
+    raw_snap_path = manifest.get("snapshot_path")
+    raw_snap_file = manifest.get("snapshot_file")
+    snap_path_str = "" if isinstance(raw_snap_path, bool) else _clean_val(raw_snap_path)
+    snap_file_str = "" if isinstance(raw_snap_file, bool) else _clean_val(raw_snap_file)
+
+    if not snap_path_str and not snap_file_str:
+        return False, "Missing snapshot_file/snapshot_path in evidence manifest", None
+
+    base_resolved = base_dir.resolve()
+    actuals_resolved = actuals_dir.resolve()
+    manifest_dir = (
+        Path(manifest["_manifest_path"]).resolve().parent
+        if manifest.get("_manifest_path")
+        else actuals_resolved
+    )
+
+    resolved_candidates: List[Path] = []
+    if snap_path_str:
+        p = Path(snap_path_str)
+        cand = p.resolve() if p.is_absolute() else (base_resolved / p).resolve()
+        if not cand.is_relative_to(base_resolved) or not cand.is_relative_to(actuals_resolved):
+            return False, f"Snapshot path escapes evidence directory: {snap_path_str!r}", None
+        resolved_candidates.append(cand)
+
+    if snap_file_str:
+        pf = Path(snap_file_str)
+        if pf.is_absolute():
+            cand_f = pf.resolve()
+        elif "/" in snap_file_str or "\\" in snap_file_str:
+            cand_f = (base_resolved / pf).resolve()
+        else:
+            cand_f = (manifest_dir / pf).resolve()
+        if not cand_f.is_relative_to(base_resolved) or not cand_f.is_relative_to(actuals_resolved):
+            return False, f"Snapshot file escapes evidence directory: {snap_file_str!r}", None
+        resolved_candidates.append(cand_f)
+
+    if len(resolved_candidates) == 2 and resolved_candidates[0] != resolved_candidates[1]:
+        return (
+            False,
+            f"Inconsistent snapshot_path ({snap_path_str!r}) and snapshot_file ({snap_file_str!r}) in evidence manifest",
+            None,
+        )
+
+    snap_resolved = resolved_candidates[0]
+    if not snap_resolved.is_file():
+        return (
+            False,
+            f"Missing verified evidence snapshot and manifest on disk: snapshot file not found ({snap_resolved.name})",
+            None,
+        )
+    if snap_resolved.stat().st_size == 0:
+        return False, f"Evidence snapshot file is empty: {snap_resolved.name}", None
+
+    return True, "", snap_resolved
+
+
+def _resolve_and_validate_manifest(
+    row: Any,
+    root_dir: Optional[Path] = None,
+) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+    """Resolve latest manifest (respecting outcome_corrections) and enforce all integrity checks."""
+    base_dir = Path(root_dir) if root_dir is not None else ROOT_DIR
     actuals_dir = base_dir / "data" / "evidence" / "actuals"
-    if not actuals_dir.exists():
-        return None
-    slug = re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-")
-    patterns = [
-        f"{listing_date}_{slug}_*.json",
-        f"{listing_date}_{slug}*.json",
-    ]
-    candidates = []
-    for pat in patterns:
-        for p in actuals_dir.glob(pat):
-            if p.name.endswith(".manifest.json"):
-                continue
-            try:
-                data = json.loads(p.read_text(encoding="utf-8"))
-                snap_path = p.with_suffix(".html")
-                if not snap_path.exists():
-                    snap_path = p.with_suffix(".txt")
-                if not snap_path.exists() and "snapshot_path" in data:
-                    snap_path = base_dir / data["snapshot_path"]
-                if snap_path.exists() and snap_path.stat().st_size > 0:
-                    candidates.append(data)
-            except Exception:
-                continue
-    # Prefer complete verified manifest
-    for c in candidates:
-        if c.get("verification_status") and c.get("official_opening_price") is not None:
-            return c
-    return candidates[0] if candidates else None
+    actuals_resolved = actuals_dir.resolve()
+
+    company = _clean_val(_row_get(row, "company"))
+    listing_date = _clean_val(_row_get(row, "listing_date"))[:10]
+    if not company or len(listing_date) != 10:
+        return (
+            False,
+            "Missing verified evidence snapshot and manifest on disk (missing company or listing_date)",
+            None,
+        )
+
+    eff_res = _effective_outcome_for_root(row, root_dir)
+    ev_path_raw = _clean_val(eff_res.get("evidence_path"))
+    if eff_res.get("is_corrected") and ev_path_raw:
+        ev_p = Path(ev_path_raw)
+        ev_p = ev_p.resolve() if ev_p.is_absolute() else (base_dir.resolve() / ev_p).resolve()
+        if not ev_p.is_relative_to(base_dir.resolve()) or not ev_p.is_relative_to(actuals_resolved):
+            return False, f"Corrected evidence path escapes actuals directory: {ev_path_raw!r}", None
+        ev_name = ev_p.name
+        if ".manifest." in ev_name and ev_name.endswith(".json"):
+            stem = ev_name.split(".manifest.", 1)[0]
+        elif ev_name.endswith(".manifest.json"):
+            stem = ev_name[: -len(".manifest.json")]
+        else:
+            stem = re.sub(r"\.[0-9a-f]{16}$", "", ev_p.stem)
+        manifest = latest_manifest(ev_p.parent, stem)
+    else:
+        slug = _slugify(company)
+        manifest = latest_manifest(actuals_dir, f"{listing_date}_{slug}")
+
+    if manifest is None:
+        return False, "Missing verified evidence snapshot and manifest on disk", None
+
+    ver_status = manifest.get("verification_status")
+    if not isinstance(ver_status, str) or ver_status.strip() not in ALLOWED_VERIFICATION_STATUSES:
+        return False, f"Invalid or missing verification_status in manifest: {ver_status!r}", None
+
+    row_slug = _slugify(company)
+    manifest_company = _clean_val(manifest.get("company"))
+    manifest_slug = _slugify(manifest_company)
+    if not row_slug or not manifest_slug or manifest_slug != row_slug:
+        return (
+            False,
+            f"Company slug mismatch: manifest={manifest_company!r} ({manifest_slug!r}) vs row={company!r} ({row_slug!r})",
+            None,
+        )
+
+    manifest_ld = _clean_val(manifest.get("listing_date"))[:10]
+    if not manifest_ld or manifest_ld != listing_date:
+        return (
+            False,
+            f"Listing date mismatch: manifest={manifest_ld!r} vs row={listing_date!r}",
+            None,
+        )
+
+    stored_sha = manifest.get("snapshot_sha256")
+    if not isinstance(stored_sha, str) or not stored_sha.strip():
+        return False, "Missing or empty snapshot_sha256 in evidence manifest", None
+    stored_sha = stored_sha.strip().lower()
+
+    snap_ok, snap_err, snap_resolved = _resolve_snapshot_path(manifest, base_dir, actuals_dir)
+    if not snap_ok or snap_resolved is None:
+        return False, snap_err, None
+
+    actual_sha = hashlib.sha256(snap_resolved.read_bytes()).hexdigest().lower()
+    if actual_sha != stored_sha:
+        return False, f"Snapshot SHA-256 mismatch: expected {stored_sha}, got {actual_sha}", None
+
+    raw_open = manifest.get("official_opening_price")
+    if raw_open is None or isinstance(raw_open, bool) or str(raw_open).strip() == "":
+        return False, "Missing official_opening_price in evidence manifest", None
+    try:
+        open_val = float(raw_open)
+    except (TypeError, ValueError):
+        return False, f"Invalid official_opening_price in evidence manifest: {raw_open!r}", None
+    if not math.isfinite(open_val) or open_val <= 0:
+        return False, f"Non-positive or non-finite official_opening_price in evidence manifest: {open_val}", None
+
+    manifest_name = Path(manifest.get("_manifest_path", "manifest")).name
+    return True, f"Verified manifest {manifest_name} ({ver_status.strip()})", manifest
+
+
+def validate_evidence(row: Any, root_dir: Optional[Path] = None) -> Tuple[bool, str]:
+    """Validate that row has verified, hash-checked, schema-compliant actuals evidence on disk."""
+    ok, reason, _ = _resolve_and_validate_manifest(row, root_dir=root_dir)
+    return ok, reason
+
+
+def find_verified_evidence(
+    company: str,
+    listing_date: str,
+    root_dir: Optional[Path] = None,
+) -> Optional[dict]:
+    """Locate and strictly validate verified actuals evidence manifest on disk."""
+    ok, _, manifest = _resolve_and_validate_manifest(
+        {"company": company, "listing_date": listing_date},
+        root_dir=root_dir,
+    )
+    return manifest if ok else None
 
 
 def check_forward_row_eligibility(
@@ -101,15 +270,16 @@ def check_forward_row_eligibility(
     root_dir: Optional[Path] = None,
 ) -> Tuple[bool, str, Dict[str, Any]]:
     """Verify whether a listed forward row qualifies for promotion to training data."""
-    company = str(row["company"]).strip()
-    listing_date = str(row["listing_date"]).strip()
+    company = _clean_val(_row_get(row, "company"))
+    listing_date = _clean_val(_row_get(row, "listing_date"))[:10]
 
     # 1. Status must be FORWARD
-    if str(row["status"]).strip() != "FORWARD":
-        return False, f"Status is '{row['status']}', not 'FORWARD'", {}
+    status_val = _clean_val(_row_get(row, "status"))
+    if status_val != "FORWARD":
+        return False, f"Status is '{status_val}', not 'FORWARD'", {}
 
     # 2. Actual outcome must be recorded and non-null (accounting for corrections)
-    eff_res = effective_outcome(row)
+    eff_res = _effective_outcome_for_root(row, root_dir)
     eff_gain = eff_res["actual_gain_pct"]
     if eff_gain is None:
         return False, "Actual listing gain is not yet recorded (pending listing)", {}
@@ -117,21 +287,23 @@ def check_forward_row_eligibility(
     # 3. Not already in master dataset
     if not master_df.empty and "company" in master_df.columns and "listing_date" in master_df.columns:
         existing = master_df[
-            (master_df["company"].astype(str).str.strip().str.lower() == company.lower()) &
-            (master_df["listing_date"].astype(str).str.strip() == listing_date)
+            (master_df["company"].astype(str).str.strip().str.lower() == company.lower())
+            & (master_df["listing_date"].astype(str).str.strip().str[:10] == listing_date)
         ]
         if len(existing) > 0:
             return False, f"Already present in data/ipo_master.csv (index {existing.index[0]})", {}
 
     # 4. Feature snapshot parseable
-    snap_str = row.get("features_snapshot_json")
-    if pd.isna(snap_str) or not str(snap_str).strip():
+    snap_str = _row_get(row, "features_snapshot_json")
+    if snap_str is None or pd.isna(snap_str) or not str(snap_str).strip():
         return False, "Missing features_snapshot_json", {}
 
     try:
         features = json.loads(str(snap_str))
     except Exception as e:
         return False, f"Failed to parse features_snapshot_json: {e}", {}
+    if not isinstance(features, dict):
+        return False, "features_snapshot_json must decode to a JSON object", {}
 
     # 5. Mainboard verification
     issue_size = features.get("issue_size_cr")
@@ -139,22 +311,25 @@ def check_forward_row_eligibility(
         try:
             if float(issue_size) < 25.0:
                 return False, f"Issue size ({issue_size} Cr) below Mainboard threshold", features
-        except ValueError:
+        except (TypeError, ValueError):
             pass
 
-    # 6. Verified disk evidence validation (manifest and snapshot must exist on disk)
-    root_base = root_dir or ROOT_DIR
-    ev_data = find_verified_evidence(company, listing_date, root_dir=root_base)
-    notes_str = str(row.get("notes", "")).strip().lower()
-    has_verified_note = (
-        ("outcome_source=" in notes_str and "snapshot=" in notes_str)
-        or (notes_str == "verified")
-        or (bool(re.search(r"\bverified\b", notes_str)) and "unverified" not in notes_str)
-    )
-    if not (ev_data or has_verified_note or row.get("official_opening_price")):
-        return False, "Missing verified evidence snapshot and manifest on disk", features
+    # 6. Strict verified disk evidence validation (no note or column bypasses)
+    ev_ok, ev_reason = validate_evidence(row, root_dir=root_dir)
+    if not ev_ok:
+        return False, ev_reason, features
 
     return True, "Eligible for promotion", features
+
+
+def _resolve_effective_root(target_log: Path, root_dir: Optional[Path]) -> Path:
+    if root_dir is not None:
+        return Path(root_dir)
+    if target_log.parent.name == "predictions":
+        return target_log.resolve().parents[1]
+    if (target_log.parent / "data" / "evidence").exists():
+        return target_log.parent
+    return ROOT_DIR
 
 
 def promote_forward_rows(
@@ -162,6 +337,7 @@ def promote_forward_rows(
     log_path: Optional[Path] = None,
     master_path: Optional[Path] = None,
     promotions_path: Optional[Path] = None,
+    root_dir: Optional[Path] = None,
 ) -> List[Dict[str, Any]]:
     """Scan prediction log and evaluate/promote eligible completed forward rows.
 
@@ -170,6 +346,7 @@ def promote_forward_rows(
     target_log = log_path or LOG_PATH
     target_master = master_path or MASTER_PATH
     target_promotions = promotions_path or PROMOTIONS_PATH
+    effective_root = _resolve_effective_root(target_log, root_dir)
 
     if not target_log.exists():
         print(f"Prediction log not found at {target_log}")
@@ -180,24 +357,36 @@ def promote_forward_rows(
     log_df = pd.read_csv(target_log, dtype=str, keep_default_na=False)
 
     forward_candidates = log_df[log_df["status"].str.strip().str.upper() == "FORWARD"].copy()
-    print(f"\n=================================================================")
+    print("\n=================================================================")
     print(f"  OPI GOVERNED ROW PROMOTION RUN [{'APPLY' if apply else 'DRY RUN'}]")
-    print(f"=================================================================")
+    print("=================================================================")
     print(f"Total FORWARD rows in log: {len(forward_candidates)}")
 
     eligible_rows = []
-    for idx, row in forward_candidates.iterrows():
-        is_eligible, reason, feats = check_forward_row_eligibility(row, master_df)
-        company = row["company"]
-        print(f"\nCandidate: {company} (Listing Date: {row['listing_date']})")
-        print(f"  Status        : {row['status']}")
-        print(f"  Actual Gain   : {row['actual_gain_pct'] or 'None'}")
+    for _, row in forward_candidates.iterrows():
+        is_eligible, reason, feats = check_forward_row_eligibility(
+            row, master_df, root_dir=effective_root
+        )
+        ev_manifest: Optional[Dict[str, Any]] = None
+        if is_eligible:
+            ev_ok, ev_reason, ev_manifest = _resolve_and_validate_manifest(row, root_dir=effective_root)
+            if not ev_ok or ev_manifest is None:
+                is_eligible = False
+                reason = ev_reason
+
+        company = _clean_val(_row_get(row, "company"))
+        listing_date = _clean_val(_row_get(row, "listing_date"))
+        actual_gain_disp = _clean_val(_row_get(row, "actual_gain_pct")) or "None"
+        print(f"\nCandidate: {company} (Listing Date: {listing_date})")
+        print(f"  Status        : {_clean_val(_row_get(row, 'status'))}")
+        print(f"  Actual Gain   : {actual_gain_disp}")
         print(f"  Audit Verdict : {'ELIGIBLE' if is_eligible else 'INELIGIBLE'} ({reason})")
 
-        if is_eligible:
+        if is_eligible and ev_manifest is not None:
             eligible_rows.append({
                 "log_row": row,
-                "features": feats
+                "features": feats,
+                "manifest": ev_manifest,
             })
 
     print(f"\nSummary: {len(eligible_rows)} eligible candidate(s) found.")
@@ -211,44 +400,34 @@ def promote_forward_rows(
             r = item["log_row"]
             f = item["features"]
 
-            eff_res = effective_outcome(r)
+            eff_res = _effective_outcome_for_root(r, effective_root)
             eff_gain = eff_res["actual_gain_pct"]
 
-            # Fetch verified listing_price from evidence manifest or row (no back-calculation drift)
-            lp_str = ""
-            ev_data = find_verified_evidence(r["company"], r["listing_date"], root_dir=target_log.resolve().parents[1])
-            if ev_data and ev_data.get("official_opening_price") is not None:
-                lp_str = str(float(ev_data["official_opening_price"]))
-            elif r.get("official_opening_price") is not None and str(r.get("official_opening_price")).strip():
-                lp_str = str(float(r["official_opening_price"]))
-            elif f.get("listing_price") is not None:
-                lp_str = str(f.get("listing_price"))
-            elif f.get("issue_price") is not None and eff_gain is not None:
-                try:
-                    ip_val = float(f.get("issue_price"))
-                    lp_val = round(ip_val * (1.0 + float(eff_gain) / 100.0), 2)
-                    lp_str = str(lp_val)
-                except Exception:
-                    lp_str = ""
+            # Strictly require verified manifest official_opening_price (never back-calculate)
+            ev_ok, ev_reason, rechecked = _resolve_and_validate_manifest(r, root_dir=effective_root)
+            if not ev_ok or rechecked is None or rechecked.get("official_opening_price") is None:
+                print(f"  Skipped on apply for {_clean_val(_row_get(r, 'company'))}: {ev_reason}")
+                continue
+            lp_str = str(float(rechecked["official_opening_price"]))
 
             # Check GMP status
             gmp_raw = f.get("gmp_pct")
-            has_gmp = (gmp_raw is not None and str(gmp_raw).strip() not in ("", "nan", "None"))
+            has_gmp = gmp_raw is not None and str(gmp_raw).strip() not in ("", "nan", "None")
             gmp_status = "OBSERVED" if has_gmp else "NOT_RECORDED"
 
             # Integer year as string
-            l_date_str = str(r.get("listing_date", "")).strip()
+            l_date_str = _clean_val(_row_get(r, "listing_date"))
             year_str = l_date_str[:4] if len(l_date_str) >= 4 else ""
 
             # Label good
             label_good = "1" if (eff_gain is not None and float(eff_gain) > 10.0) else "0"
 
             master_rec = {
-                "company": str(r["company"]).strip(),
+                "company": _clean_val(_row_get(r, "company")),
                 "sector": _clean_val(f.get("sector")),
                 "exchange": _clean_val(f.get("exchange")),
-                "open_date": _clean_val(r.get("open_date")),
-                "close_date": _clean_val(r.get("close_date")),
+                "open_date": _clean_val(_row_get(r, "open_date")),
+                "close_date": _clean_val(_row_get(r, "close_date")),
                 "listing_date": l_date_str,
                 "issue_price": _clean_val(f.get("issue_price")),
                 "issue_size_cr": _clean_val(f.get("issue_size_cr")),
@@ -280,43 +459,62 @@ def promote_forward_rows(
             }
             new_master_rows.append(master_rec)
 
+            manifest_path_str = _clean_val(rechecked.get("_manifest_path"))
+            if manifest_path_str:
+                try:
+                    evidence_ref = (
+                        Path(manifest_path_str)
+                        .resolve()
+                        .relative_to(effective_root.resolve())
+                        .as_posix()
+                    )
+                except ValueError:
+                    evidence_ref = Path(manifest_path_str).name
+            else:
+                evidence_ref = str(f.get("source_urls", "N/A"))
+
             promotions.append({
                 "promoted_at": now_iso,
-                "company": str(r["company"]).strip(),
+                "company": _clean_val(_row_get(r, "company")),
                 "listing_date": l_date_str,
                 "actual_gain_pct": str(eff_gain),
                 "model_version": str(f.get("_model_version", "v4.0.0-champion")),
-                "evidence_paths": str(f.get("source_urls", "N/A")),
+                "evidence_paths": evidence_ref,
                 "promoted_by": "scripts/promote_forward_rows.py",
             })
 
-        # Append strictly without modifying existing lines (D-092)
-        if target_master.exists():
-            existing_content = target_master.read_text(encoding="utf-8")
-            if not existing_content.endswith("\n"):
-                with open(target_master, "a", encoding="utf-8") as f_out:
-                    f_out.write("\n")
+        if new_master_rows:
+            target_master.parent.mkdir(parents=True, exist_ok=True)
+            # Append strictly without modifying existing lines (D-092)
+            if target_master.exists():
+                existing_content = target_master.read_text(encoding="utf-8")
+                if existing_content and not existing_content.endswith("\n"):
+                    with open(target_master, "a", encoding="utf-8") as f_out:
+                        f_out.write("\n")
 
-        with open(target_master, "a", newline="", encoding="utf-8") as f_out:
-            writer = csv.DictWriter(f_out, fieldnames=MASTER_COLUMNS, lineterminator="\n")
-            if not target_master.exists() or os.path.getsize(target_master) == 0:
-                writer.writeheader()
-            for row_dict in new_master_rows:
-                writer.writerow(row_dict)
+            with open(target_master, "a", newline="", encoding="utf-8") as f_out:
+                writer = csv.DictWriter(f_out, fieldnames=MASTER_COLUMNS, lineterminator="\n")
+                if not target_master.exists() or os.path.getsize(target_master) == 0:
+                    writer.writeheader()
+                for row_dict in new_master_rows:
+                    writer.writerow(row_dict)
 
-        print(f"Appended {len(new_master_rows)} row(s) to {target_master}")
+            print(f"Appended {len(new_master_rows)} row(s) to {target_master}")
 
-        # Append to promotions ledger
-        prom_header = ["promoted_at", "company", "listing_date", "actual_gain_pct", "model_version", "evidence_paths", "promoted_by"]
-        prom_exists = target_promotions.exists() and os.path.getsize(target_promotions) > 0
-        with open(target_promotions, "a", newline="", encoding="utf-8") as pf:
-            p_writer = csv.DictWriter(pf, fieldnames=prom_header, lineterminator="\n")
-            if not prom_exists:
-                p_writer.writeheader()
-            for p_dict in promotions:
-                p_writer.writerow(p_dict)
+            target_promotions.parent.mkdir(parents=True, exist_ok=True)
+            prom_header = [
+                "promoted_at", "company", "listing_date", "actual_gain_pct",
+                "model_version", "evidence_paths", "promoted_by",
+            ]
+            prom_exists = target_promotions.exists() and os.path.getsize(target_promotions) > 0
+            with open(target_promotions, "a", newline="", encoding="utf-8") as pf:
+                p_writer = csv.DictWriter(pf, fieldnames=prom_header, lineterminator="\n")
+                if not prom_exists:
+                    p_writer.writeheader()
+                for p_dict in promotions:
+                    p_writer.writerow(p_dict)
 
-        print(f"Logged {len(promotions)} promotion event(s) to {target_promotions}")
+            print(f"Logged {len(promotions)} promotion event(s) to {target_promotions}")
 
     elif not apply and eligible_rows:
         print("Dry run completed. Run with --apply to execute row promotion.")

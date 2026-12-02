@@ -71,13 +71,35 @@ def test_promote_forward_rows_rejects_pending_actuals():
 
 def test_promote_forward_rows_preserves_zero_fresh_issue_pct(tmp_path):
     """Phase 22 / Part 4: promote_forward_rows must preserve 0.0 and not erase it to NaN."""
+    import hashlib
+    from opi.actuals import write_immutable, write_manifest_revision
     from scripts.promote_forward_rows import MASTER_COLUMNS
 
-    test_master = tmp_path / "ipo_master.csv"
+    test_master = tmp_path / "data" / "ipo_master.csv"
+    test_master.parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(columns=MASTER_COLUMNS).to_csv(test_master, index=False)
 
-    test_prom = tmp_path / "promotions.csv"
-    test_log = tmp_path / "prediction_log.csv"
+    test_prom = tmp_path / "data" / "promotions.csv"
+    test_log = tmp_path / "predictions" / "prediction_log.csv"
+    test_log.parent.mkdir(parents=True, exist_ok=True)
+
+    actuals_dir = tmp_path / "data" / "evidence" / "actuals"
+    snap_bytes = b"<html><body>Zero Fresh Issue Corp 2026-10-25 Open 334.40</body></html>"
+    stem = "2026-10-25_zero-fresh-issue-corp"
+    snap_path = write_immutable(actuals_dir, stem, ".html", snap_bytes)
+    write_manifest_revision(
+        actuals_dir,
+        stem,
+        {
+            "company": "Zero Fresh Issue Corp",
+            "listing_date": "2026-10-25",
+            "verification_status": "VERIFIED_IN_SNAPSHOT",
+            "official_opening_price": 334.4,
+            "snapshot_file": snap_path.name,
+            "snapshot_path": f"data/evidence/actuals/{snap_path.name}",
+            "snapshot_sha256": hashlib.sha256(snap_bytes).hexdigest(),
+        },
+    )
 
     features_json = json.dumps({
         "sector": "Industrial",
@@ -100,7 +122,7 @@ def test_promote_forward_rows_preserves_zero_fresh_issue_pct(tmp_path):
         "status": "FORWARD",
         "actual_gain_pct": 23.39,
         "features_snapshot_json": features_json,
-        "notes": "Verified"
+        "notes": "Closed 2026-10-17; actuals recorded"
     }])
     log_df.to_csv(test_log, index=False)
 
@@ -116,9 +138,37 @@ def test_promote_forward_rows_preserves_zero_fresh_issue_pct(tmp_path):
     assert len(promoted_df) == 1
     row = promoted_df.iloc[0]
     assert row["company"] == "Zero Fresh Issue Corp"
+    assert row["listing_price"] == "334.4"
     assert row["fresh_issue_pct"] == "0.0", f"fresh_issue_pct was erased to {row['fresh_issue_pct']!r}"
     assert row["ofs_pct"] == "100.0", f"ofs_pct was erased to {row['ofs_pct']!r}"
     # Verify as numeric as well
     num_df = pd.read_csv(test_master)
     assert float(num_df.iloc[0]["fresh_issue_pct"]) == 0.0
     assert float(num_df.iloc[0]["ofs_pct"]) == 100.0
+
+
+def test_d156_governance_decision_and_policy_alignment():
+    """D-156 / A08: Governance record, retraining policy, AUTOPILOT, and README align with Option 2."""
+    decision_doc = ROOT / "docs" / "audits" / "governance_decision_D-156.md"
+    assert decision_doc.exists(), "docs/audits/governance_decision_D-156.md must exist"
+    dec_text = decision_doc.read_text(encoding="utf-8")
+    for token in ("D-156", "Option 2", "model-promotion", "OPI_PROMOTION_APPROVED", "workflow_dispatch"):
+        assert token in dec_text, f"governance_decision_D-156.md missing '{token}'"
+
+    policy_text = (ROOT / "docs" / "retraining_policy.md").read_text(encoding="utf-8")
+    assert "commits and pushes directly to `main` without opening pull requests" not in policy_text
+    assert "model-promotion" in policy_text
+    assert "OPI_PROMOTION_APPROVED=1" in policy_text
+    assert "workflow_dispatch" in policy_text
+    assert "gh pr create" in policy_text or "Pull Request" in policy_text
+
+    autopilot_text = (ROOT / "docs" / "AUTOPILOT.md").read_text(encoding="utf-8")
+    assert "Direct-pushes updates to `main`" not in autopilot_text
+    assert "00:17 UTC" in autopilot_text
+    assert "model-promotion" in autopilot_text
+    assert "Pull Request" in autopilot_text
+
+    readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "promote_forward_rows.py --audit" not in readme_text
+    assert "model-promotion" in readme_text
+

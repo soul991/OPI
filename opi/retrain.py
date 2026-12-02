@@ -9,16 +9,19 @@ Authoritative module for Workstreams E and F:
 """
 
 import argparse
+import contextlib
 import csv
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone, timedelta, date
 from pathlib import Path
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Mapping, Optional, Set, Tuple
 
 import joblib
 import numpy as np
@@ -35,6 +38,7 @@ if model_dir not in sys.path:
 
 from model.train import prep, PlattCalibrator, FEATURES, CAT, NUM
 from opi.outcomes import effective_outcome
+from opi.score import ModelIntegrityError, verified_joblib_load, verify_model_artifact
 
 IST = timezone(timedelta(hours=5, minutes=30))
 REGISTRY_PATH = ROOT_DIR / "model" / "registry.json"
@@ -143,11 +147,14 @@ def train_monthly_shadow_model(
     registry_path: Optional[Path] = None,
     challengers_dir: Optional[Path] = None,
     as_of_date: Optional[date] = None,
+    dry_run: bool = False,
 ) -> Dict[str, Any]:
     """Train new candidate model on all verified master rows excluding holdout (D-107).
 
     Registers the newly trained model strictly as 'shadow' in model/registry.json.
-    Never alters active_champion during retraining.
+    Never alters active_champion during retraining. When dry_run=True, trains and
+    verifies the artifact in a temporary directory without writing model/challengers/
+    or model/registry.json.
     """
     m_path = Path(master_path) if master_path else MASTER_PATH
     h_path = Path(holdout_path) if holdout_path else HOLDOUT_PATH
@@ -250,9 +257,7 @@ def train_monthly_shadow_model(
     ym = as_of_date.strftime("%Y%m") if as_of_date else now_ist.strftime("%Y%m")
     version_name = get_next_minor_version(registry, year_month=ym)
 
-    c_dir.mkdir(parents=True, exist_ok=True)
     artifact_filename = f"{version_name}.joblib"
-    artifact_full_path = c_dir / artifact_filename
     artifact_rel_path = f"model/challengers/{artifact_filename}"
 
     date_min = train_df["listing_date"].min().strftime("%Y-%m-%d")
@@ -277,90 +282,98 @@ def train_monthly_shadow_model(
         "model_version": version_name,
     }
 
-    # Save artifact
-    joblib.dump(artifact_dict, artifact_full_path)
+    with (tempfile.TemporaryDirectory() if dry_run else contextlib.nullcontext(c_dir)) as target_dir_raw:
+        target_dir = Path(target_dir_raw)
+        if not dry_run:
+            target_dir.mkdir(parents=True, exist_ok=True)
+        artifact_full_path = target_dir / artifact_filename
 
-    # Verify artifact exists on disk before proceeding
-    if not artifact_full_path.exists() or not artifact_full_path.is_file():
-        raise RuntimeError(
-            f"Cannot register shadow model {version_name}: artifact file {artifact_full_path} is missing"
-        )
+        # Save artifact
+        joblib.dump(artifact_dict, artifact_full_path)
 
-    # Calculate SHA256
-    with open(artifact_full_path, "rb") as f:
-        sha256_hash = hashlib.sha256(f.read()).hexdigest()
+        # Verify artifact exists on disk before proceeding
+        if not artifact_full_path.exists() or not artifact_full_path.is_file():
+            raise RuntimeError(
+                f"Cannot register shadow model {version_name}: artifact file {artifact_full_path} is missing"
+            )
 
-    # Verify artifact loads cleanly
-    try:
-        loaded = joblib.load(artifact_full_path)
-        assert "reg" in loaded and "clf" in loaded and "cal_clf" in loaded, "Corrupt model artifact dictionary"
-    except Exception as e:
-        if artifact_full_path.exists():
-            artifact_full_path.unlink()
-        raise RuntimeError(f"Artifact loading verification failed for {version_name}: {e}")
+        # Calculate SHA256
+        with open(artifact_full_path, "rb") as f:
+            sha256_hash = hashlib.sha256(f.read()).hexdigest()
 
-    # Verify artifact exists on disk before registration
-    if not artifact_full_path.exists() or not artifact_full_path.is_file():
-        raise RuntimeError(
-            f"Cannot register shadow model {version_name}: artifact file {artifact_full_path} is missing"
-        )
+        # Verify artifact loads cleanly
+        try:
+            loaded = verified_joblib_load(artifact_full_path, sha256_hash, label=version_name)
+            assert "reg" in loaded and "clf" in loaded and "cal_clf" in loaded, "Corrupt model artifact dictionary"
+        except Exception as e:
+            if artifact_full_path.exists():
+                artifact_full_path.unlink()
+            raise RuntimeError(f"Artifact loading verification failed for {version_name}: {e}")
 
-    # Verify artifact is not git-ignored
-    git_root = ROOT_DIR
-    try:
-        curr = artifact_full_path.resolve()
-        for parent in [curr.parent] + list(curr.parents):
-            if (parent / ".git").exists():
-                git_root = parent
-                break
-    except Exception:
-        pass
+        # Verify artifact exists on disk before registration
+        if not artifact_full_path.exists() or not artifact_full_path.is_file():
+            raise RuntimeError(
+                f"Cannot register shadow model {version_name}: artifact file {artifact_full_path} is missing"
+            )
 
-    paths_to_check = [artifact_rel_path]
-    try:
-        if artifact_full_path.is_relative_to(git_root):
-            paths_to_check.append(str(artifact_full_path.relative_to(git_root)))
-    except (ValueError, AttributeError):
-        pass
+        # Verify artifact is not git-ignored
+        git_root = ROOT_DIR
+        try:
+            curr = (c_dir / artifact_filename).resolve() if dry_run else artifact_full_path.resolve()
+            for parent in [curr.parent] + list(curr.parents):
+                if (parent / ".git").exists():
+                    git_root = parent
+                    break
+        except Exception:
+            pass
 
-    for p in paths_to_check:
-        if check_artifact_git_ignored(p, repo_root=git_root):
+        paths_to_check = [artifact_rel_path]
+        if not dry_run:
+            try:
+                if artifact_full_path.is_relative_to(git_root):
+                    paths_to_check.append(str(artifact_full_path.relative_to(git_root)))
+            except (ValueError, AttributeError):
+                pass
+
+        for p in paths_to_check:
+            if check_artifact_git_ignored(p, repo_root=git_root):
+                if artifact_full_path.exists():
+                    artifact_full_path.unlink()
+                raise RuntimeError(
+                    f"Cannot register shadow model {version_name}: artifact {p} is git-ignored"
+                )
+
+        if git_root != ROOT_DIR and check_artifact_git_ignored(artifact_rel_path, repo_root=ROOT_DIR):
             if artifact_full_path.exists():
                 artifact_full_path.unlink()
             raise RuntimeError(
-                f"Cannot register shadow model {version_name}: artifact {p} is git-ignored"
+                f"Cannot register shadow model {version_name}: artifact {artifact_rel_path} is git-ignored"
             )
-
-    if git_root != ROOT_DIR and check_artifact_git_ignored(artifact_rel_path, repo_root=ROOT_DIR):
-        if artifact_full_path.exists():
-            artifact_full_path.unlink()
-        raise RuntimeError(
-            f"Cannot register shadow model {version_name}: artifact {artifact_rel_path} is git-ignored"
-        )
-
-    # Register as SHADOW in registry (never change active_champion here)
-    if "models" not in registry:
-        registry["models"] = {}
 
     current_champion = registry.get("active_champion", "v4.0.0-champion")
 
-    registry["models"][version_name] = {
-        "model_version": version_name,
-        "artifact_path": artifact_rel_path,
-        "training_window": training_window,
-        "train_rows": len(train_df),
-        "created_at": now_ist.isoformat(),
-        "champion": False,
-        "role": "shadow",
-        "sha256": sha256_hash,
-        "conformal_half_width_80": half_width_80,
-        "description": f"Retrained HistGradientBoosting shadow model on {len(train_df)} master rows ({training_window})",
-    }
-    # Ensure active champion remains untouched
-    registry["active_champion"] = current_champion
+    if not dry_run:
+        # Register as SHADOW in registry (never change active_champion here)
+        if "models" not in registry:
+            registry["models"] = {}
 
-    with open(r_path, "w", encoding="utf-8") as f:
-        json.dump(registry, f, indent=2)
+        registry["models"][version_name] = {
+            "model_version": version_name,
+            "artifact_path": artifact_rel_path,
+            "training_window": training_window,
+            "train_rows": len(train_df),
+            "created_at": now_ist.isoformat(),
+            "champion": False,
+            "role": "shadow",
+            "sha256": sha256_hash,
+            "conformal_half_width_80": half_width_80,
+            "description": f"Retrained HistGradientBoosting shadow model on {len(train_df)} master rows ({training_window})",
+        }
+        # Ensure active champion remains untouched
+        registry["active_champion"] = current_champion
+
+        with open(r_path, "w", encoding="utf-8") as f:
+            json.dump(registry, f, indent=2)
 
     return {
         "model_version": version_name,
@@ -371,7 +384,109 @@ def train_monthly_shadow_model(
         "conformal_half_width_80": half_width_80,
         "conformal_cal_coverage": round(cal_coverage, 4),
         "active_champion": current_champion,
+        "dry_run": dry_run,
     }
+
+
+_TRAINING_WINDOW_RE = re.compile(r"^\s*(\d{4}-\d{2}-\d{2})\s+to\s+(\d{4}-\d{2}-\d{2})\s*$")
+
+
+def _parse_iso_date(val: Any, *, convert_tz_to_ist: bool = False) -> Optional[date]:
+    """Parse a date or timestamp value into a calendar date, returning None if missing or invalid."""
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, datetime):
+        dt = val.astimezone(IST) if (convert_tz_to_ist and val.tzinfo is not None) else val
+        return dt.date()
+    if isinstance(val, date):
+        return val
+    if isinstance(val, (int, float)):
+        return None
+    try:
+        if pd.isna(val):
+            return None
+    except (TypeError, ValueError):
+        pass
+    s = str(val).strip()
+    if not s or s.lower() in {"nan", "nat", "none", "null"}:
+        return None
+    if re.fullmatch(r"\d+(?:[-/]\d+)?", s):
+        return None
+    try:
+        dt = datetime.fromisoformat(s)
+        if convert_tz_to_ist and dt.tzinfo is not None:
+            dt = dt.astimezone(IST)
+        return dt.date()
+    except ValueError:
+        pass
+    ts = pd.to_datetime(s, errors="coerce")
+    if pd.isna(ts):
+        return None
+    if isinstance(ts, pd.Timestamp):
+        if convert_tz_to_ist and ts.tzinfo is not None:
+            ts = ts.tz_convert(IST)
+        return ts.date()
+    return None
+
+
+def _parse_training_window_end(window_str: Any) -> Optional[date]:
+    """Parse and validate a registry training_window 'YYYY-MM-DD to YYYY-MM-DD' end date."""
+    if not isinstance(window_str, str):
+        return None
+    match = _TRAINING_WINDOW_RE.match(window_str)
+    if not match:
+        return None
+    try:
+        start_d = date.fromisoformat(match.group(1))
+        end_d = date.fromisoformat(match.group(2))
+    except ValueError:
+        return None
+    if end_d < start_d:
+        return None
+    return end_d
+
+
+def _parse_positive_float(val: Any) -> Optional[float]:
+    """Parse a finite strictly positive float, returning None if missing or invalid."""
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, str):
+        s = val.strip()
+        if not s or s.lower() in {"nan", "inf", "-inf", "+inf", "none", "null", "not computed"}:
+            return None
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(num) or num <= 0.0:
+        return None
+    return num
+
+
+def _clean_company_name(val: Any) -> Optional[str]:
+    """Return stripped company name or None when missing/null-like."""
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        if pd.isna(val):
+            return None
+    except (TypeError, ValueError):
+        pass
+    s = str(val).strip()
+    if not s or s.lower() in {"nan", "none", "null"}:
+        return None
+    return s
+
+
+def _resolve_artifact_path(meta: Any) -> Optional[Path]:
+    """Resolve a registry artifact_path relative to ROOT_DIR."""
+    if not isinstance(meta, dict):
+        return None
+    rel = meta.get("artifact_path")
+    if not isinstance(rel, str) or not rel.strip():
+        return None
+    cand = Path(rel)
+    return cand if cand.is_absolute() else (ROOT_DIR / cand)
 
 
 def evaluate_shadow_promotions(
@@ -400,6 +515,9 @@ def evaluate_shadow_promotions(
     promo_path = Path(promotions_log_path) if promotions_log_path else PROMOTIONS_LOG_PATH
     h_path = Path(holdout_path) if holdout_path else HOLDOUT_PATH
 
+    if not h_path.exists() or not h_path.is_file():
+        raise FileNotFoundError(f"Holdout dataset not found: {h_path}")
+
     now_ist = datetime.now(IST)
     decided_at = now_ist.isoformat()
     today = current_date or now_ist.date()
@@ -415,44 +533,59 @@ def evaluate_shadow_promotions(
 
     mv_df = pd.read_csv(mv_path)
     pl_df = pd.read_csv(pl_path)
-    
+
     # Filter prediction log for listed forward rows with actual outcome
     actuals_df = pl_df[
         (pl_df["status"] == "FORWARD") &
         (pl_df["actual_gain_pct"].notna()) &
         (pl_df["actual_gain_pct"].astype(str).str.strip() != "")
     ].copy()
-    
+
     # H-20: Apply outcome corrections (e.g. Paras Healthcare 3.90% actual)
-    actual_map = {}
+    actual_map: Dict[Tuple[str, date], float] = {}
     for _, a_row in actuals_df.iterrows():
-        co_k = str(a_row["company"]).strip()
-        ld_k = str(a_row["listing_date"]).strip()
-        eff = effective_outcome(a_row)
+        co_k = _clean_company_name(a_row.get("company"))
+        ld_k = _parse_iso_date(a_row.get("listing_date"))
+        if co_k is None or ld_k is None:
+            continue
+        a_row_norm = a_row.copy()
+        a_row_norm["listing_date"] = ld_k.isoformat()
+        eff = effective_outcome(a_row_norm)
         eff_gain = eff.get("actual_gain_pct")
         if eff_gain is not None and pd.notna(eff_gain):
             try:
-                actual_map[(co_k, ld_k)] = float(eff_gain)
+                gain_val = float(eff_gain)
+                if math.isfinite(gain_val):
+                    actual_map[(co_k, ld_k)] = gain_val
             except (ValueError, TypeError):
                 pass
 
-    # Holdout keys to exclude
-    h_keys = set()
-    if h_path.exists():
-        h_df = pd.read_csv(h_path)
-        h_keys = set(zip(h_df["company"].astype(str).apply(normalize_company_name), h_df["listing_date"].astype(str).str.strip()))
+    # Holdout keys to exclude (fail closed above if missing; normalized dates)
+    h_df = pd.read_csv(h_path)
+    h_keys: Set[Tuple[str, date]] = set()
+    for _, h_row in h_df.iterrows():
+        co_h = _clean_company_name(h_row.get("company"))
+        ld_h = _parse_iso_date(h_row.get("listing_date"))
+        if co_h is not None and ld_h is not None:
+            norm_co_h = normalize_company_name(co_h)
+            if norm_co_h:
+                h_keys.add((norm_co_h, ld_h))
 
     # Check 60-day cooldown from promotions log
-    promo_records: List[Dict[str, Any]] = []
     last_promo_date: Optional[date] = None
-    promo_path.parent.mkdir(parents=True, exist_ok=True)
     if promo_path.exists():
         try:
             p_df = pd.read_csv(promo_path)
             promoted_rows = p_df[p_df["decision"] == "PROMOTE"]
-            if not promoted_rows.empty:
-                last_dt_str = promoted_rows["decided_at"].iloc[-1][:10]
-                last_promo_date = datetime.strptime(last_dt_str, "%Y-%m-%d").date()
+            promo_dates = [
+                d for d in (
+                    _parse_iso_date(v, convert_tz_to_ist=True)
+                    for v in promoted_rows["decided_at"]
+                )
+                if d is not None
+            ]
+            if promo_dates:
+                last_promo_date = max(promo_dates)
         except Exception:
             pass
 
@@ -461,96 +594,160 @@ def evaluate_shadow_promotions(
     for mod_name, mod_meta in list(models.items()):
         if mod_name == champ_version:
             continue
+        if (
+            str(mod_meta.get("role", "")).strip().lower() == "retired"
+            or str(mod_meta.get("status", "")).strip().lower() == "retired"
+        ):
+            continue
         role = mod_meta.get("role") or ("champion" if mod_meta.get("champion") else "shadow")
         if role != "shadow":
             continue
 
         champ_at_eval_start = champ_version
 
-        # H-20: Artifact existence and SHA checks
-        cand_rel_path = mod_meta.get("artifact_path")
-        if cand_rel_path:
-            cand_full_path = ROOT_DIR / cand_rel_path
-            if not cand_full_path.exists():
-                dec = {
-                    "decided_at": decided_at,
-                    "candidate": mod_name,
-                    "champion": champ_at_eval_start,
-                    "n_pairs": 0,
-                    "mae_candidate": "",
-                    "mae_champion": "",
-                    "delta": "",
-                    "ci_low": "",
-                    "ci_high": "",
-                    "decision": "KEEP",
-                    "reason": f"Artifact missing at {cand_rel_path}",
-                }
-                decisions.append(dec)
+        # Fail-closed SHA-256 verification of BOTH champion and candidate before evaluation/load
+        integrity_failure_reason: Optional[str] = None
+        champ_meta = models.get(champ_at_eval_start)
+        if not isinstance(champ_meta, dict):
+            integrity_failure_reason = (
+                f"Model integrity / SHA256 verification failed for champion '{champ_at_eval_start}': "
+                "missing registry entry"
+            )
+        else:
+            try:
+                verify_model_artifact(
+                    _resolve_artifact_path(champ_meta),  # type: ignore[arg-type]
+                    champ_meta.get("sha256"),
+                    label=champ_at_eval_start,
+                )
+            except ModelIntegrityError as exc:
+                integrity_failure_reason = (
+                    f"Model integrity / SHA256 verification failed for champion '{champ_at_eval_start}': {exc}"
+                )
+
+        if integrity_failure_reason is None:
+            try:
+                verify_model_artifact(
+                    _resolve_artifact_path(mod_meta),  # type: ignore[arg-type]
+                    mod_meta.get("sha256"),
+                    label=mod_name,
+                )
+            except ModelIntegrityError as exc:
+                integrity_failure_reason = (
+                    f"Model integrity / SHA256 verification failed for candidate '{mod_name}': {exc}"
+                )
+
+        if integrity_failure_reason is not None:
+            dec = {
+                "decided_at": decided_at,
+                "candidate": mod_name,
+                "champion": champ_at_eval_start,
+                "n_pairs": 0,
+                "mae_candidate": "",
+                "mae_champion": "",
+                "delta": "",
+                "ci_low": "",
+                "ci_high": "",
+                "decision": "KEEP",
+                "reason": integrity_failure_reason,
+            }
+            decisions.append(dec)
+            continue
+
+        # D-140 fail-closed training window parsing for BOTH champion and candidate
+        champ_t_end = _parse_training_window_end(champ_meta.get("training_window"))
+        cand_t_end = _parse_training_window_end(mod_meta.get("training_window"))
+        if champ_t_end is None or cand_t_end is None:
+            dec = {
+                "decided_at": decided_at,
+                "candidate": mod_name,
+                "champion": champ_at_eval_start,
+                "n_pairs": 0,
+                "mae_candidate": "",
+                "mae_champion": "",
+                "delta": "",
+                "ci_low": "",
+                "ci_high": "",
+                "decision": "NOT_ENOUGH_PAIRS",
+                "reason": (
+                    "Missing or unparseable training_window on champion or candidate "
+                    "(0 prospective paired predictions available, threshold >= 20)"
+                ),
+            }
+            decisions.append(dec)
+            continue
+
+        cutoff_end = max(champ_t_end, cand_t_end)
+
+        cand_df = mv_df[mv_df["model_version"] == mod_name]
+        champ_df = mv_df[mv_df["model_version"] == champ_at_eval_start]
+
+        # Pre-index valid pre-listing, post-cutoff champion predictions
+        champ_by_key: Dict[Tuple[str, date], Tuple[float, float]] = {}
+        for _, ch_row in champ_df.iterrows():
+            ch_co = _clean_company_name(ch_row.get("company"))
+            ch_ld = _parse_iso_date(ch_row.get("listing_date"))
+            ch_sa = _parse_iso_date(ch_row.get("scored_at"), convert_tz_to_ist=True)
+            if ch_co is None or ch_ld is None or ch_sa is None:
                 continue
-            if mod_meta.get("sha256"):
-                with open(cand_full_path, "rb") as f:
-                    cand_sha = hashlib.sha256(f.read()).hexdigest()
-                if cand_sha != mod_meta["sha256"]:
-                    dec = {
-                        "decided_at": decided_at,
-                        "candidate": mod_name,
-                        "champion": champ_at_eval_start,
-                        "n_pairs": 0,
-                        "mae_candidate": "",
-                        "mae_champion": "",
-                        "delta": "",
-                        "ci_low": "",
-                        "ci_high": "",
-                        "decision": "KEEP",
-                        "reason": f"Artifact SHA256 {cand_sha} does not match registry {mod_meta['sha256']}",
-                    }
-                    decisions.append(dec)
-                    continue
+            if ch_ld <= ch_sa or ch_ld <= cutoff_end:
+                continue
+            try:
+                p_ch = float(ch_row["pred_gain_pct"])
+                prob_ch = float(ch_row["pred_prob_gt10"])
+            except (TypeError, ValueError):
+                continue
+            if not (math.isfinite(p_ch) and math.isfinite(prob_ch)):
+                continue
+            champ_by_key.setdefault((ch_co, ch_ld), (p_ch, prob_ch))
 
-        cand_df = mv_df[mv_df["model_version"] == mod_name].copy()
-        champ_df = mv_df[mv_df["model_version"] == champ_at_eval_start].copy()
-
-        # Find paired predictions scored before listing date
+        # Find paired predictions scored strictly before listing date and strictly past max cutoff
         paired_records = []
+        seen_pairs: Set[Tuple[str, date]] = set()
         for _, c_row in cand_df.iterrows():
-            co = str(c_row["company"]).strip()
-            ld = str(c_row["listing_date"]).strip()
-            sa = str(c_row["scored_at"])[:10]
+            co = _clean_company_name(c_row.get("company"))
+            ld_date = _parse_iso_date(c_row.get("listing_date"))
+            sa_date = _parse_iso_date(c_row.get("scored_at"), convert_tz_to_ist=True)
+            if co is None or ld_date is None or sa_date is None:
+                continue
 
-            # Prospective requirement: scored before listing date
-            if ld <= sa:
+            # Prospective requirement: scored strictly before listing date
+            if ld_date <= sa_date:
+                continue
+            # Invariant: neither champion nor candidate trained on this row
+            if ld_date <= cutoff_end:
                 continue
             # Must have actual outcome
-            if (co, ld) not in actual_map:
+            if (co, ld_date) not in actual_map:
                 continue
             # Exclude holdout
-            if (normalize_company_name(co), ld) in h_keys:
+            norm_co = normalize_company_name(co)
+            if (norm_co, ld_date) in h_keys:
+                continue
+            # Deduplicate candidate rows per company + listing_date
+            pair_key = (norm_co, ld_date)
+            if pair_key in seen_pairs:
                 continue
 
-            # Must also have champ prediction scored before listing
-            champ_match = champ_df[(champ_df["company"].astype(str).str.strip() == co) & (champ_df["listing_date"].astype(str).str.strip() == ld)]
-            if champ_match.empty:
+            # Must also have valid pre-listing champion prediction
+            champ_preds = champ_by_key.get((co, ld_date))
+            if champ_preds is None:
                 continue
-            champ_sa = str(champ_match["scored_at"].iloc[0])[:10]
-            if ld <= champ_sa:
+            p_champ, prob_champ = champ_preds
+
+            try:
+                p_cand = float(c_row["pred_gain_pct"])
+                prob_cand = float(c_row["pred_prob_gt10"])
+            except (TypeError, ValueError):
+                continue
+            if not (math.isfinite(p_cand) and math.isfinite(prob_cand)):
                 continue
 
-            # Invariant: model must not have been trained on this row
-            t_window = mod_meta.get("training_window", "")
-            if " to " in t_window:
-                _, t_end = t_window.split(" to ")
-                if ld <= t_end.strip():
-                    continue
-
-            y_val = actual_map[(co, ld)]
-            p_cand = float(c_row["pred_gain_pct"])
-            p_champ = float(champ_match["pred_gain_pct"].iloc[0])
-            prob_cand = float(c_row["pred_prob_gt10"])
-            prob_champ = float(champ_match["pred_prob_gt10"].iloc[0])
-
+            y_val = actual_map[(co, ld_date)]
+            seen_pairs.add(pair_key)
             paired_records.append({
                 "company": co,
-                "listing_date": ld,
+                "listing_date": ld_date.isoformat(),
                 "actual": y_val,
                 "pred_cand": p_cand,
                 "pred_champ": p_champ,
@@ -599,10 +796,15 @@ def evaluate_shadow_promotions(
         ece_champ = ece_eqfreq(prob_champ, y_binary, k=10)
         ece_delta = ece_cand - ece_champ
 
-        # H-20: Conformal coverage check on paired cohort
-        half_w = float(mod_meta.get("conformal_half_width_80", 23.13))
-        cov_cand = float(np.mean(np.abs(y_true - pred_cand) <= half_w))
-        coverage_ok = cov_cand >= POLICY_CONFORMAL_COVERAGE_FLOOR
+        # D-140 / H-20: Conformal coverage check on paired cohort using candidate's own half-width (fail closed)
+        raw_half_w = mod_meta.get("conformal_half_width_80")
+        half_w = _parse_positive_float(raw_half_w)
+        cov_cand: Optional[float] = None
+        if half_w is None:
+            coverage_ok = False
+        else:
+            cov_cand = float(np.mean(np.abs(y_true - pred_cand) <= half_w))
+            coverage_ok = cov_cand >= POLICY_CONFORMAL_COVERAGE_FLOOR
 
         cooldown_ok = True
         cooldown_reason = ""
@@ -639,7 +841,7 @@ def evaluate_shadow_promotions(
 
                 with open(r_path, "w", encoding="utf-8") as f:
                     json.dump(registry, f, indent=2)
-                
+
                 # H-20: Update last_promo_date and champ_version inside loop for subsequent candidates
                 last_promo_date = today
                 champ_version = mod_name
@@ -655,7 +857,12 @@ def evaluate_shadow_promotions(
             if ece_delta > 0.01:
                 reasons.append(f"ECE delta {ece_delta:+.4f} > +0.01")
             if not coverage_ok:
-                reasons.append(f"Conformal coverage {cov_cand:.1%} < {POLICY_CONFORMAL_COVERAGE_FLOOR:.0%} policy floor")
+                if cov_cand is None:
+                    reasons.append(
+                        f"Missing or invalid candidate conformal_half_width_80 ({raw_half_w!r}); conformal coverage check failed closed"
+                    )
+                else:
+                    reasons.append(f"Conformal coverage {cov_cand:.1%} < {POLICY_CONFORMAL_COVERAGE_FLOOR:.0%} policy floor")
             if not cooldown_ok:
                 reasons.append(cooldown_reason)
             reason = "; ".join(reasons)
@@ -677,8 +884,12 @@ def evaluate_shadow_promotions(
 
     # Log decisions to promotions_log.csv only when execute=True and no integrity failure occurred
     if execute and decisions:
-        has_sha_mismatch = any("SHA256" in d.get("reason", "") for d in decisions)
+        has_sha_mismatch = any(
+            "SHA256" in d.get("reason", "") or "integrity" in d.get("reason", "").lower()
+            for d in decisions
+        )
         if not has_sha_mismatch:
+            promo_path.parent.mkdir(parents=True, exist_ok=True)
             file_exists = promo_path.exists() and promo_path.stat().st_size > 0
             with open(promo_path, "a", newline="", encoding="utf-8") as f:
                 writer = csv.writer(f)
@@ -690,18 +901,52 @@ def evaluate_shadow_promotions(
     return decisions
 
 
-def run_monthly_retrain_cli():
+def validate_execute_environment(env: Optional[Mapping[str, str]] = None) -> None:
+    """Enforce D-156 execution gate: block schedule runs and require OPI_PROMOTION_APPROVED=1."""
+    environ = os.environ if env is None else env
+    event_name = str(environ.get("GITHUB_EVENT_NAME") or "").strip().lower()
+    if event_name == "schedule":
+        raise RuntimeError(
+            "Refusing --execute under GITHUB_EVENT_NAME=schedule: "
+            "scheduled workflows are strictly read-only."
+        )
+    if str(environ.get("OPI_PROMOTION_APPROVED") or "") != "1":
+        raise RuntimeError(
+            "Refusing --execute without OPI_PROMOTION_APPROVED=1: "
+            "model retraining/promotion requires manual workflow_dispatch approval under environment 'model-promotion'."
+        )
+
+
+def run_monthly_retrain_cli(argv: Optional[List[str]] = None) -> int:
     """CLI entrypoint for .github/workflows/monthly_retrain.yml."""
     parser = argparse.ArgumentParser(description="Monthly Retraining and Promotion Runner")
     parser.add_argument("--execute", action="store_true", help="Execute retraining and promotion evaluation")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if not args.execute:
         print("=" * 78)
         print("  OPI AUTOMATED MONTHLY RETRAINING & PROMOTION RUNNER (DRY RUN)")
         print("=" * 78)
-        print("Dry run: --execute flag not provided. No models retrained, no files modified.")
+        print("Dry run: --execute flag not provided. Running read-only shadow training & promotion audit...")
+
+        res = train_monthly_shadow_model(dry_run=True)
+        print(f"  Candidate Version (preview): {res['model_version']}")
+        print(f"  SHA-256 Digest (ephemeral) : {res['sha256']}")
+        print(f"  Training Window            : {res['training_window']} ({res['train_rows']} rows)")
+        print(f"  Conformal 80% Half-Width   : {res['conformal_half_width_80']} (cal coverage {res['conformal_cal_coverage']:.1%})")
+        print(f"  Active Champion            : {res['active_champion']} (UNMODIFIED)")
+
+        decisions = evaluate_shadow_promotions(execute=False)
+        if not decisions:
+            print("  No shadow models eligible for prospective evaluation.")
+        for d in decisions:
+            print(f"  Candidate: {d['candidate']} vs Champion: {d['champion']}")
+            print(f"    Pairs: {d['n_pairs']} | Decision: {d['decision']} | Reason: {d['reason']}")
+
+        print("Dry run complete: model/registry.json, model/challengers/, and model/promotions_log.csv were NOT modified.")
         return 0
+
+    validate_execute_environment()
 
     print("=" * 78)
     print("  OPI AUTOMATED MONTHLY RETRAINING & PROMOTION RUNNER")
@@ -739,4 +984,8 @@ def run_monthly_retrain_cli():
 
 
 if __name__ == "__main__":
-    sys.exit(run_monthly_retrain_cli())
+    try:
+        sys.exit(run_monthly_retrain_cli())
+    except RuntimeError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        sys.exit(1)

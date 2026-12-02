@@ -4,45 +4,162 @@ Usage:
     streamlit run app/main.py
 """
 
-import os
-import sys
 import json
-from datetime import datetime
+import logging
+import sys
 from pathlib import Path
+from typing import Optional
 import pandas as pd
 import numpy as np
 import streamlit as st
 
 # Setup repository root on sys.path
 ROOT_DIR = Path(__file__).resolve().parents[1]
+logger = logging.getLogger(__name__)
+
+
+def _load_registry_data() -> dict:
+    """Load model/registry.json safely, logging errors server-side on failure."""
+    reg_path = ROOT_DIR / "model" / "registry.json"
+    if not reg_path.exists():
+        return {}
+    try:
+        data = json.loads(reg_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        logger.exception("Failed to read model registry metadata")
+        return {}
 
 
 def get_calibrated_probability_range():
-    reg_path = ROOT_DIR / "model" / "registry.json"
-    if reg_path.exists():
+    """Return (min, max) calibrated probability bounds from registry with safe fallback."""
+    data = _load_registry_data()
+    champ = data.get("active_champion", "v4.0.0-champion")
+    models = data.get("models", {})
+    model_entry = models.get(champ, {}) if isinstance(models, dict) else {}
+    r = data.get("calibrated_probability_range") or (
+        model_entry.get("calibrated_probability_range") if isinstance(model_entry, dict) else None
+    )
+    if isinstance(r, dict):
         try:
-            import json
-            data = json.loads(reg_path.read_text(encoding="utf-8"))
-            champ = data.get("active_champion", "v4.0.0-champion")
-            models = data.get("models", {})
-            r = data.get("calibrated_probability_range") or models.get(champ, {}).get("calibrated_probability_range")
-            if r:
-                return float(r.get("min", 0.091)), float(r.get("max", 0.882))
-        except Exception:
-            pass
+            return float(r.get("min", 0.091)), float(r.get("max", 0.882))
+        except (TypeError, ValueError):
+            logger.exception("Invalid calibrated_probability_range in model registry")
     return 0.091, 0.882
+
+
+def get_active_champion_display() -> str:
+    """Read active_champion from model/registry.json with safe fallback when unavailable."""
+    data = _load_registry_data()
+    champ = data.get("active_champion")
+    if not isinstance(champ, str) or not champ.strip():
+        return "unavailable"
+    champ = champ.strip()
+    models = data.get("models", {})
+    model_entry = models.get(champ, {}) if isinstance(models, dict) else {}
+    calibration = model_entry.get("calibration") if isinstance(model_entry, dict) else None
+    if calibration == "platt_logistic":
+        return f"{champ} (Platt-calibrated)"
+    if isinstance(calibration, str) and calibration.strip():
+        return f"{champ} ({calibration.strip()})"
+    return champ
+
+
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from opi.discover import get_today_ist
+from opi.net_guard import NetworkGuardError, SAFE_UI_NET_ERROR
 from opi.schema import IPOCandidateSchema, FieldProposal
 from opi.research_agent import execute_research_run
-from opi.score import score_ipo
+import opi.score as opi_score
+from opi.stage_preview import (
+    PREVIEW_DEFAULTS,
+    PREVIEW_MACRO_FIELDS,
+    PREVIEW_NON_DEFAULTABLE_FIELDS,
+    PREVIEW_REQUIRED_FIELDS,
+    _is_missing,
+    prepare_preview_scoring_inputs,
+)
 from opi.validate import (
     determine_prediction_mode,
     validate_mainboard_eligibility,
     validate_candidate_for_forward_logging
 )
 from opi.log import append_prediction_log
+
+
+def _resolve_app_market_as_of_date(close_date_val) -> str:
+    """Resolve an A01-safe as_of_date (clamped <= today IST) for macro market lookup."""
+    today_str = get_today_ist()
+    today_dt = pd.to_datetime(today_str).normalize().date()
+    if not _is_missing(close_date_val):
+        parsed_close = pd.to_datetime(str(close_date_val).strip()[:10], errors="coerce")
+        if pd.notna(parsed_close):
+            close_dt = parsed_close.normalize().date()
+            return min(close_dt, today_dt).isoformat()
+    return today_str
+
+
+def prepare_app_preview_inputs(
+    candidate,
+    *,
+    allow_defaults: bool = False,
+    enrich_macro: bool = True,
+) -> dict:
+    """Extract grounded candidate inputs & source states, enrich missing macro via A01-safe
+    get_market_data, and validate through shared opi.stage_preview.prepare_preview_scoring_inputs.
+    """
+    source_states: dict[str, str] = {}
+    if isinstance(candidate, IPOCandidateSchema):
+        features = candidate.to_model_features()
+        for fname in PREVIEW_REQUIRED_FIELDS:
+            prop = getattr(candidate, fname, None)
+            val = features.get(fname)
+            if not _is_missing(val):
+                if prop is not None and (prop.grounding_status == "VERIFIED_IN_SNAPSHOT" or prop.edited_by_user):
+                    source_states[fname] = "snapshot"
+                else:
+                    source_states[fname] = "live"
+    elif isinstance(candidate, dict):
+        features = dict(candidate)
+        for fname in PREVIEW_REQUIRED_FIELDS:
+            if not _is_missing(features.get(fname)):
+                source_states[fname] = "live"
+    else:
+        raise TypeError(f"Unsupported candidate type for preview validation: {type(candidate).__name__}")
+
+    market_error: Optional[str] = None
+    if enrich_macro and any(_is_missing(features.get(f)) for f in PREVIEW_MACRO_FIELDS):
+        safe_as_of = _resolve_app_market_as_of_date(features.get("close_date"))
+        try:
+            from scripts.score_ipo import MarketDataUnavailable, get_market_data
+            fetched_nifty, fetched_vix, fetched_recent = get_market_data(as_of_date=safe_as_of)
+            fetched_map = {
+                "nifty_30d_return": fetched_nifty,
+                "india_vix": fetched_vix,
+                "recent_ipo_avg_gain": fetched_recent,
+            }
+            for macro_field, macro_val in fetched_map.items():
+                if _is_missing(features.get(macro_field)) and not _is_missing(macro_val):
+                    features[macro_field] = macro_val
+                    source_states[macro_field] = "live"
+        except MarketDataUnavailable as mdu_err:
+            market_error = f"MarketDataUnavailable: {mdu_err}"
+            logger.warning("Market data unavailable in app Tab 1 (as_of=%s): %s", safe_as_of, mdu_err)
+        except ValueError as val_err:
+            market_error = f"ValueError: {val_err}"
+            logger.warning("Recent IPO / market data ValueError in app Tab 1 (as_of=%s): %s", safe_as_of, val_err)
+        except Exception:
+            market_error = "Market data lookup error"
+            logger.exception("Unexpected macro market enrichment error in app Tab 1 (as_of=%s)", safe_as_of)
+
+    return prepare_preview_scoring_inputs(
+        features,
+        source_states=source_states,
+        allow_defaults=allow_defaults,
+        market_error=market_error,
+    )
 
 # Streamlit Page Setup
 st.set_page_config(
@@ -60,9 +177,24 @@ def load_historical_master() -> pd.DataFrame:
     """Load historical master IPO dataset for nearest neighbors and distribution analysis."""
     master_path = ROOT_DIR / "data" / "ipo_master.csv"
     if master_path.exists():
-        df = pd.read_csv(master_path, parse_dates=["listing_date"])
-        return df.dropna(subset=["listing_gain_pct"]).copy()
+        try:
+            df = pd.read_csv(master_path, parse_dates=["listing_date"])
+            return df.dropna(subset=["listing_gain_pct"]).copy()
+        except Exception:
+            logger.exception("Failed to load historical master dataset")
     return pd.DataFrame()
+
+
+def _is_network_guard_error(exc: BaseException) -> bool:
+    """Return True if exc or its cause chain indicates a NetworkGuardError / blocked source."""
+    seen: set[int] = set()
+    cur: Optional[BaseException] = exc
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        if isinstance(cur, NetworkGuardError) or SAFE_UI_NET_ERROR in str(cur).lower():
+            return True
+        cur = cur.__cause__ or cur.__context__
+    return False
 
 
 def find_nearest_5_neighbors(master_df: pd.DataFrame, target_feat: dict) -> pd.DataFrame:
@@ -109,33 +241,43 @@ with col_input:
 with col_btn:
     st.write("")
     st.write("")
-    analyze_btn = st.button("🚀 Analyze IPO", use_container_width=True)
+    analyze_btn = st.button("🚀 Analyze IPO", key="analyze_ipo_btn", use_container_width=True)
 
-# State initialization
-if "candidate_schema" not in st.session_state or analyze_btn:
-    with st.spinner(f"Initiating grounded research agent for '{query}'..."):
+# Only execute research run when the user explicitly clicks "Analyze IPO" (D-159)
+if analyze_btn:
+    cleaned_query = (query or "").strip()
+    if not cleaned_query:
+        st.warning("Please enter an IPO company name before clicking Analyze IPO.")
+        st.stop()
+    with st.spinner("Initiating grounded research agent..."):
         # Progress steps
         pbar = st.progress(20, text="Searching verified prospectus filings and aggregator tables...")
         try:
-            schema = execute_research_run(query)
-            pbar.progress(60, text="Fetching HTML pages and saving evidence snapshots under data/evidence/research/...")
+            schema = execute_research_run(cleaned_query)
+            pbar.progress(60, text="Fetching permitted sources and saving evidence snapshots...")
             pbar.progress(90, text="Running code-based numeric and quote grounding verification...")
             st.session_state["candidate_schema"] = schema
-            st.session_state["current_query"] = query
+            st.session_state["current_query"] = cleaned_query
+            st.session_state["analysis_seq"] = st.session_state.get("analysis_seq", 0) + 1
             pbar.progress(100, text="Research run complete.")
             pbar.empty()
-        except (PermissionError, ValueError, RuntimeError) as exc:
+        except Exception as exc:
             pbar.empty()
-            st.error(
-                f"Research Agent configuration/runtime error: {exc}. "
-                "Set OPENROUTER_API_KEY (or OPI_ENV=test for offline mock mode) and click Analyze IPO."
-            )
+            st.session_state.pop("candidate_schema", None)
+            logger.exception("Research run failed for query=%r", cleaned_query)
+            if _is_network_guard_error(exc):
+                st.error(f"Research request blocked: {SAFE_UI_NET_ERROR}.")
+            else:
+                st.error(
+                    "Unable to complete IPO research due to a configuration or runtime error. "
+                    "Check server logs and try again."
+                )
             st.stop()
 
 schema = st.session_state.get("candidate_schema")
 if schema is None:
     st.info(
-        "No IPO candidate loaded. Set OPENROUTER_API_KEY (or OPI_ENV=test for offline mock mode) and click Analyze IPO."
+        "No IPO candidate loaded. Enter a company name above and click 'Analyze IPO' to start grounded research."
     )
     st.stop()
 else:
@@ -154,15 +296,16 @@ else:
     # ══════════════════════════════════════════════════════════════════════════════
     with tab_analysis:
         st.subheader(f"Analysis: {schema.company}")
-        features = schema.to_model_features()
-        
+        top_result_banner = st.container()
+        raw_features = schema.to_model_features()
+
         # Timing and Prediction Mode Check
         mode, mode_reasons = determine_prediction_mode(
-            close_date_str=str(features.get("close_date", "")),
-            listing_date_str=str(features.get("listing_date", "")),
-            notes=str(features.get("notes", ""))
+            close_date_str=str(raw_features.get("close_date", "")),
+            listing_date_str=str(raw_features.get("listing_date", "")),
+            notes=str(raw_features.get("notes", ""))
         )
-        
+
         if mode == "PREVIEW":
             st.warning(f"⚠️ **INTERACTIVE PREVIEW ONLY**: {mode_reasons[0]}")
         elif mode == "INVALID":
@@ -170,12 +313,70 @@ else:
         else:
             st.success(f"✅ **FORWARD ELIGIBLE**: Bidding closed. Prediction is eligible for forward audit logging.")
 
-        # Run Authoritative Scoring
-        try:
-            scored = score_ipo(features)
-        except Exception as score_err:
-            st.error(f"Scoring Error: {score_err}")
-            scored = None
+        # Explicit opt-in checkbox (always starts unchecked per analysis run)
+        analysis_seq = st.session_state.get("analysis_seq", 0)
+        score_with_defaults = st.checkbox(
+            "Score with defaults anyway",
+            value=False,
+            key=f"score_with_defaults_{analysis_seq}",
+            help=(
+                "Opt in to substitute legacy PREVIEW_DEFAULTS for missing defaultable inputs "
+                "(produces a NON-ACTIONABLE ESTIMATE only; issue_price, lot_size, and sub_total "
+                "have no safe default and still cannot be defaulted)."
+            ),
+        )
+
+        prep = prepare_app_preview_inputs(schema, allow_defaults=score_with_defaults)
+
+        scored = None
+        if not prep["can_score"]:
+            missing_bullets = "\n".join(
+                f"- `{field}`: {prep['missing_reasons'].get(field, 'missing/empty/TBD')}"
+                for field in prep["missing_fields"]
+            )
+            non_def_missing = [f for f in prep["missing_fields"] if f in PREVIEW_NON_DEFAULTABLE_FIELDS]
+            non_def_note = ""
+            if score_with_defaults and non_def_missing:
+                non_def_note = (
+                    f"\n\nNon-defaultable required fields (`{', '.join(non_def_missing)}`) have no safe default "
+                    "in `PREVIEW_DEFAULTS` and cannot be scored even with defaults enabled."
+                )
+            with top_result_banner:
+                st.error(
+                    f"❌ **INCOMPLETE_INPUTS**: Model scoring disabled because required model inputs are missing:\n\n"
+                    f"{missing_bullets}{non_def_note}"
+                )
+        else:
+            features = prep["features"]
+            if prep["used_defaults"]:
+                fb_bullets = "\n".join(
+                    f"- **{field}**: `{val}` (source: `{prep['input_source_states'].get(field, 'default')}`)"
+                    for field, val in prep["fallback_fields"].items()
+                )
+                with top_result_banner:
+                    st.warning(
+                        "⚠️ **NON-ACTIONABLE ESTIMATE**: One or more missing inputs were filled from legacy "
+                        "`PREVIEW_DEFAULTS` after explicit opt-in. Results are ungrounded and non-actionable."
+                    )
+                    st.markdown(f"**Substituted Fallback Inputs:**\n{fb_bullets}")
+                    src_rows = [
+                        {
+                            "Required Field": fname,
+                            "Resolved Value": str(features.get(fname)),
+                            "Source State": prep["input_source_states"].get(fname, "missing"),
+                            "Substituted": "Yes (default)" if fname in prep["fallback_fields"] else "No",
+                        }
+                        for fname in PREVIEW_REQUIRED_FIELDS
+                    ]
+                    st.dataframe(pd.DataFrame(src_rows), use_container_width=True)
+
+            # Run Authoritative Scoring strictly on validated features (no silent NaNs)
+            try:
+                scored = opi_score.score_ipo(features)
+            except Exception:
+                logger.exception("Scoring failed for candidate %r", schema.company)
+                st.error("Unable to score candidate due to an internal scoring error. Check server logs.")
+                scored = None
 
         if scored:
             pt_est = scored["predicted_gain_pct"]
@@ -237,6 +438,9 @@ else:
             st.write("#### Action: Record to Append-Only Prediction Log")
             
             can_log, log_issues = validate_candidate_for_forward_logging(features)
+            if prep["used_defaults"]:
+                can_log = False
+                log_issues = ["NON-ACTIONABLE ESTIMATE uses default inputs and cannot be logged as FORWARD"] + list(log_issues)
             
             col_log_btn, col_log_info = st.columns([1, 3])
             with col_log_btn:
@@ -264,8 +468,9 @@ else:
                         model_version=scored["model_version"]
                     )
                     st.success(f"Successfully logged FORWARD row for {schema.company} at {rec['scored_at']}!")
-                except Exception as append_err:
-                    st.error(f"Failed to append to log: {append_err}")
+                except Exception:
+                    logger.exception("Failed to append prediction log for %r", schema.company)
+                    st.error("Unable to record prediction to the forward log. Check server logs.")
 
 
     # ══════════════════════════════════════════════════════════════════════════════
@@ -331,36 +536,44 @@ else:
         st.subheader("Live Forward Track Record & Retraining Governance")
         log_path = ROOT_DIR / "predictions" / "prediction_log.csv"
         if log_path.exists():
-            log_df = pd.read_csv(log_path)
-            forward_df = log_df[log_df["status"] == "FORWARD"]
-            listed_forward = forward_df.dropna(subset=["actual_gain_pct"])
-            
-            # Provisional Banner
-            if len(listed_forward) < 30:
-                st.warning(
-                    f"⚠️ **PROVISIONAL EVALUATION BANNER**: Currently {len(listed_forward)} listed issues with recorded outcomes. "
-                    "Conformal and empirical calibration guarantees require n >= 30 completed forward issues. "
-                    "All performance numbers are provisional."
+            try:
+                log_df = pd.read_csv(log_path)
+            except Exception:
+                logger.exception("Failed to load forward prediction log")
+                st.error("Unable to load forward prediction log. Check server logs.")
+                log_df = None
+            if log_df is not None:
+                forward_df = log_df[log_df["status"] == "FORWARD"]
+                listed_forward = forward_df.dropna(subset=["actual_gain_pct"])
+                
+                # Provisional Banner
+                if len(listed_forward) < 30:
+                    st.warning(
+                        f"⚠️ **PROVISIONAL EVALUATION BANNER**: Currently {len(listed_forward)} listed issues with recorded outcomes. "
+                        "Conformal and empirical calibration guarantees require n >= 30 completed forward issues. "
+                        "All performance numbers are provisional."
+                    )
+
+                col_t1, col_t2, col_t3 = st.columns(3)
+                with col_t1:
+                    st.metric("Total Forward Predictions Logged", len(forward_df))
+                with col_t2:
+                    st.metric("Completed Listings (with Actuals)", len(listed_forward))
+                with col_t3:
+                    st.metric("Active Champion Model", get_active_champion_display())
+
+                st.write("#### Full Prediction Audit Ledger")
+                st.dataframe(
+                    log_df[["scored_at", "company", "listing_date", "pred_gain_pct", "pred_prob_gt10", "gmp_pct_at_scoring", "actual_gain_pct", "status"]],
+                    use_container_width=True
                 )
-
-            col_t1, col_t2, col_t3 = st.columns(3)
-            with col_t1:
-                st.metric("Total Forward Predictions Logged", len(forward_df))
-            with col_t2:
-                st.metric("Completed Listings (with Actuals)", len(listed_forward))
-            with col_t3:
-                st.metric("Active Champion Model", "v4.0.0-champion (Platt-calibrated)")
-
-            st.write("#### Full Prediction Audit Ledger")
-            st.dataframe(
-                log_df[["scored_at", "company", "listing_date", "pred_gain_pct", "pred_prob_gt10", "gmp_pct_at_scoring", "actual_gain_pct", "status"]],
-                use_container_width=True
-            )
         else:
             st.info("No forward prediction log found.")
 
         st.write("---")
         st.caption(
-            "Governance Policy: Automatic model promotion is strictly disabled in CI. "
-            "Candidate models require paired bootstrap 95% non-inferiority intervals and manual authorization."
+            "Governance Policy: Automatic model promotion is strictly disabled. "
+            "Scheduled CI is read-only (audit and shadow evaluation only); model promotion runs only via manual "
+            "`workflow_dispatch` approval in the `model-promotion` Environment, opening a PR for review "
+            "with paired bootstrap 95% non-inferiority verification."
         )

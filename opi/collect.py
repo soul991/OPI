@@ -10,6 +10,8 @@ import pandas as pd
 import requests
 from bs4 import BeautifulSoup
 
+from opi.net_guard import NetworkGuardError, SAFE_UI_NET_ERROR, guarded_get
+
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36"
@@ -36,22 +38,25 @@ def fetch_and_save_research_snapshot(
         evidence_dir = ROOT_DIR / "data" / "evidence" / "research" / run_id
     evidence_dir.mkdir(parents=True, exist_ok=True)
     slug = slugify(field_name)
-    filename = f"{slug}.html"
-    target_path = evidence_dir / filename
 
     if html_override is not None:
         content = html_override
     else:
         try:
-            resp = requests.get(url, headers=DEFAULT_HEADERS, timeout=timeout)
+            resp = guarded_get(url, headers=DEFAULT_HEADERS, timeout=timeout, getter=requests.get)
             if resp.status_code != 200:
                 return None, None, None, f"HTTP {resp.status_code}"
             content = resp.text
+        except NetworkGuardError:
+            return None, None, None, SAFE_UI_NET_ERROR
         except Exception as e:
             return None, None, None, str(e)
 
-    target_path.write_text(content, encoding="utf-8", errors="replace")
-    content_hash = hashlib.sha256(content.encode("utf-8", errors="replace")).hexdigest()
+    from opi.actuals import write_immutable
+
+    content_bytes = content.encode("utf-8", errors="replace")
+    target_path = write_immutable(evidence_dir, slug, ".html", content_bytes)
+    content_hash = hashlib.sha256(content_bytes).hexdigest()
     try:
         rel_path = str(target_path.relative_to(ROOT_DIR)).replace("\\", "/")
     except ValueError:
@@ -164,14 +169,19 @@ def save_evidence_snapshot(
     company: str,
     ext: str = "html"
 ) -> Path:
-    """Save an evidence snapshot under data/evidence/<category>/<listing_date>_<slug>.<ext>."""
+    """Save an immutable evidence snapshot under data/evidence/<category>/<listing_date>_<slug>.<sha16>.<ext>."""
+    from opi.actuals import write_immutable
+
     evidence_dir = ROOT_DIR / "data" / "evidence" / category
     evidence_dir.mkdir(parents=True, exist_ok=True)
     slug = slugify(company)
-    filename = f"{listing_date}_{slug}.{ext}"
-    target_path = evidence_dir / filename
-    target_path.write_text(content, encoding="utf-8", errors="replace")
-    return target_path
+    suffix = ext if str(ext).startswith(".") else f".{ext}"
+    return write_immutable(
+        evidence_dir,
+        f"{listing_date}_{slug}",
+        suffix,
+        content.encode("utf-8", errors="replace"),
+    )
 
 
 def parse_chittorgarh_subscription(html_text: str) -> Dict[str, Optional[float]]:
@@ -255,13 +265,15 @@ def collect_ipo_data(
     elif subscription_url:
         result["source_urls"].append(subscription_url)
         try:
-            resp = requests.get(subscription_url, headers=DEFAULT_HEADERS, timeout=12)
+            resp = guarded_get(subscription_url, headers=DEFAULT_HEADERS, timeout=12, getter=requests.get)
             if resp.status_code == 200:
                 sub_path = save_evidence_snapshot(resp.text, "subscription", listing_date, company)
                 result["snapshots"]["subscription"] = str(sub_path.relative_to(ROOT_DIR)).replace("\\", "/")
                 result["subscription"] = parse_chittorgarh_subscription(resp.text)
             else:
                 result["subscription_error"] = f"HTTP {resp.status_code}"
+        except NetworkGuardError:
+            result["subscription_error"] = SAFE_UI_NET_ERROR
         except Exception as e:
             result["subscription_error"] = str(e)
 
@@ -274,13 +286,15 @@ def collect_ipo_data(
     elif gmp_url:
         result["source_urls"].append(gmp_url)
         try:
-            resp = requests.get(gmp_url, headers=DEFAULT_HEADERS, timeout=12)
+            resp = guarded_get(gmp_url, headers=DEFAULT_HEADERS, timeout=12, getter=requests.get)
             if resp.status_code == 200:
                 gmp_path = save_evidence_snapshot(resp.text, "gmp", listing_date, company)
                 result["snapshots"]["gmp"] = str(gmp_path.relative_to(ROOT_DIR)).replace("\\", "/")
                 result["gmp"] = parse_investorgain_gmp(resp.text)
             else:
                 result["gmp_error"] = f"HTTP {resp.status_code}"
+        except NetworkGuardError:
+            result["gmp_error"] = SAFE_UI_NET_ERROR
         except Exception as e:
             result["gmp_error"] = str(e)
 

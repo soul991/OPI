@@ -7,8 +7,11 @@ and dispatches Telegram preview alerts.
 """
 
 from datetime import datetime, date, timezone, timedelta
+import csv
+import io
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import re
@@ -49,7 +52,50 @@ PREVIEW_COLUMNS = [
     "suggestion_basis",
     "features_snapshot_json",
     "run_id",
+    "used_defaults",
+    "fallback_fields",
+    "input_source_states",
 ]
+
+# Legacy baseline defaults historically substituted in preview scoring.
+# Retained strictly for explicit allow_defaults=True NON-ACTIONABLE ESTIMATE runs only.
+PREVIEW_DEFAULTS: Dict[str, Any] = {
+    "nifty_30d_return": 2.0,
+    "india_vix": 14.0,
+    "recent_ipo_avg_gain": 10.0,
+    "issue_size_cr": 500.0,
+    "fresh_issue_pct": 50.0,
+    "ofs_pct": 50.0,
+    "sub_qib": 0.0,
+    "sub_nii": 0.0,
+    "sub_retail": 0.0,
+    "exchange": "BOTH",
+}
+
+PREVIEW_NON_DEFAULTABLE_FIELDS: Tuple[str, ...] = ("issue_price", "lot_size", "sub_total")
+PREVIEW_MACRO_FIELDS: Tuple[str, ...] = ("nifty_30d_return", "india_vix", "recent_ipo_avg_gain")
+PREVIEW_REQUIRED_FIELDS: Tuple[str, ...] = (
+    "issue_price",
+    "lot_size",
+    "issue_size_cr",
+    "fresh_issue_pct",
+    "ofs_pct",
+    "sub_qib",
+    "sub_nii",
+    "sub_retail",
+    "sub_total",
+    "nifty_30d_return",
+    "india_vix",
+    "recent_ipo_avg_gain",
+    "exchange",
+)
+PREVIEW_OPTIONAL_MODEL_FIELDS: Tuple[str, ...] = (
+    "gmp_pct",
+    "pe_ratio",
+    "peer_median_pe",
+    "debt_equity",
+    "sector",
+)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -102,17 +148,17 @@ def get_n_listed(log_path: Optional[Path] = None) -> int:
         return 0
 
 
-_MISSING_TEXT_VALUES = {"", "TBD", "₹TBD", "NONE", "NAN"}
+_MISSING_TEXT_VALUES = {"", "TBD", "₹TBD", "N/A", "NA", "NONE", "NAN", "NULL", "UNKNOWN", "-", "—"}
 
 
 def _is_missing(val: Any) -> bool:
-    """Return True if val is None, NaN, or a blank/placeholder string; never treat 0/0.0 as missing."""
+    """Return True if val is None, NaN/non-finite, or a blank/placeholder string; never treat 0/0.0 as missing."""
     if val is None:
         return True
     if isinstance(val, bool):
         return False
     if isinstance(val, (int, float)):
-        return bool(pd.isna(val))
+        return not math.isfinite(float(val))
     try:
         if not isinstance(val, (str, bytes, list, dict, tuple, set)) and pd.isna(val):
             return True
@@ -132,6 +178,32 @@ def _first_present(*values: Any, default: Any = None) -> Any:
         if not _is_missing(val):
             return val
     return default
+
+
+def _first_present_with_source(
+    candidates: List[Tuple[Any, str]],
+    default: Any = None,
+    default_source: str = "missing",
+) -> Tuple[Any, str]:
+    """Return (value, source_label) for the first non-missing candidate."""
+    for val, src in candidates:
+        if not _is_missing(val):
+            return val, src
+    return default, default_source
+
+
+def _parse_optional_gmp(raw_gmp: Any) -> Optional[float]:
+    """Safely parse optional GMP percentage, returning None when missing/TBD/unparseable."""
+    if _is_missing(raw_gmp):
+        return None
+    raw_gmp_clean = str(raw_gmp).strip().rstrip("%").replace("+", "").strip()
+    if not raw_gmp_clean or raw_gmp_clean.upper() in _MISSING_TEXT_VALUES:
+        return None
+    try:
+        parsed_gmp_val = float(raw_gmp_clean)
+        return parsed_gmp_val if math.isfinite(parsed_gmp_val) else None
+    except (ValueError, TypeError):
+        return None
 
 
 def format_preview_message(
@@ -155,6 +227,12 @@ def format_preview_message(
     suggestion: str,
     suggestion_basis: str,
     n_listed: Optional[int] = None,
+    input_status: str = "OK",
+    missing_fields: Optional[List[str]] = None,
+    missing_reasons: Optional[Dict[str, str]] = None,
+    used_defaults: bool = False,
+    fallback_fields: Optional[Dict[str, Any]] = None,
+    input_source_states: Optional[Dict[str, str]] = None,
 ) -> str:
     """Format standardized Telegram Preview alert matching preregistration."""
     if n_listed is None:
@@ -216,7 +294,42 @@ def format_preview_message(
     else:
         pi_line = "[N/A]"
 
+    banner_prefix = ""
+    if used_defaults:
+        banner_prefix = "⚠️ NON-ACTIONABLE ESTIMATE (Legacy defaults substituted — not grounded)\n\n"
+
+    disclosure_section = ""
+    if input_status == "INCOMPLETE_INPUTS":
+        m_fields = missing_fields or []
+        m_reasons = missing_reasons or {}
+        if m_fields:
+            bullets = "\n".join(
+                f"  • {f}: {m_reasons.get(f, 'missing/empty/TBD')}" for f in m_fields
+            )
+            disclosure_section = (
+                f"\n⚠️ INCOMPLETE_INPUTS — Model scoring skipped (missing required fields):\n"
+                f"{bullets}\n"
+            )
+        else:
+            disclosure_section = "\n⚠️ INCOMPLETE_INPUTS — Model scoring skipped.\n"
+    elif used_defaults:
+        fb = fallback_fields or {}
+        states = input_source_states or {}
+        fb_lines = "\n".join(
+            f"  • {f}: {val} (source: {states.get(f, 'default')})"
+            for f, val in fb.items()
+        )
+        non_fb_summary = ", ".join(
+            f"{f}={states[f]}" for f in PREVIEW_REQUIRED_FIELDS if f in states and f not in fb
+        )
+        disclosure_section = (
+            f"\n📋 Substituted Defaults (Non-Actionable):\n"
+            f"{fb_lines}\n"
+            + (f"  • Grounded/live inputs: {non_fb_summary}\n" if non_fb_summary else "")
+        )
+
     msg = (
+        f"{banner_prefix}"
         f"🎯 OPI PREVIEW ALERT: {company}\n"
         f"Status: Bidding Closes Today (11:45 AM IST Snapshot)\n\n"
         f"📅 Key Dates:\n"
@@ -232,7 +345,8 @@ def format_preview_message(
         f"  • Grey Market Premium (GMP): {gmp_line}\n"
         f"  • Model PREVIEW Estimate: {model_line}\n"
         f"  • Calibrated P(Gain > 10%): {prob_line}\n"
-        f"  • 80% Conformal Prediction Interval: {pi_line}\n\n"
+        f"  • 80% Conformal Prediction Interval: {pi_line}\n"
+        f"{disclosure_section}\n"
         f"💡 Decision Suggestion: {suggestion}\n"
         f"  • Basis: {suggestion_basis}\n\n"
         f"⚠️ Sample Size Notice: n listed = {n_listed} of 30 (Provisional)\n"
@@ -247,28 +361,227 @@ def ensure_preview_log_file(csv_path: Optional[Path] = None) -> Path:
         target_path.parent.mkdir(parents=True, exist_ok=True)
         with open(target_path, "w", encoding="utf-8") as f:
             f.write(",".join(PREVIEW_COLUMNS) + "\n")
+        return target_path
+
+    raw_text = target_path.read_text(encoding="utf-8")
+    if not raw_text.strip():
+        with open(target_path, "w", encoding="utf-8") as f:
+            f.write(",".join(PREVIEW_COLUMNS) + "\n")
+        return target_path
+
+    lines = raw_text.splitlines(keepends=True)
+    existing_header = next(csv.reader([lines[0].rstrip("\r\n")]))
+    missing_cols = [c for c in PREVIEW_COLUMNS if c not in existing_header]
+    if not missing_cols:
+        return target_path
+
+    # Additive header migration: append missing columns without altering any existing row data
+    new_header = existing_header + missing_cols
+    pad_str = "," * len(missing_cols)
+    parsed_rows = list(csv.reader(io.StringIO(raw_text)))
+    if len(parsed_rows) == len(lines):
+        migrated_lines = [",".join(new_header) + "\n"]
+        for row_line in lines[1:]:
+            if row_line.endswith("\r\n"):
+                migrated_lines.append(row_line[:-2] + pad_str + "\r\n")
+            elif row_line.endswith("\n"):
+                migrated_lines.append(row_line[:-1] + pad_str + "\n")
+            elif row_line:
+                migrated_lines.append(row_line + pad_str + "\n")
+        target_path.write_text("".join(migrated_lines), encoding="utf-8")
+    else:
+        buf = io.StringIO()
+        writer = csv.writer(buf, lineterminator="\n")
+        writer.writerow(new_header)
+        for row in parsed_rows[1:]:
+            if len(row) < len(new_header):
+                row = row + [""] * (len(new_header) - len(row))
+            writer.writerow(row)
+        target_path.write_text(buf.getvalue(), encoding="utf-8")
     return target_path
 
 
 def parse_numeric_or_cutoff(v: Any) -> Optional[float]:
-    """Parse numeric value or extract upper end of price band (cutoff price)."""
-    if _is_missing(v):
+    """Parse numeric value (preserving sign) or extract upper end of price band (cutoff price)."""
+    if _is_missing(v) or isinstance(v, bool):
         return None
+    if isinstance(v, (int, float)):
+        fval = float(v)
+        return fval if math.isfinite(fval) else None
     s = str(v).replace("₹", "").replace(",", "").strip()
     try:
         val = float(s)
-        return None if pd.isna(val) else val
+        return val if math.isfinite(val) else None
     except (ValueError, TypeError):
+        # Single signed numeric token with optional unit suffix (e.g. '-3.03%', '131.73x', '55 Shares')
+        m_single = re.fullmatch(
+            r"(?:Rs\.?\s*)?([-+]?\d+(?:\.\d+)?)\s*(?:%|x|Cr(?:ores?)?|Shares?)?",
+            s,
+            flags=re.IGNORECASE,
+        )
+        if m_single:
+            val = float(m_single.group(1))
+            return val if math.isfinite(val) else None
+        # Price band / range fallback (e.g. 'Rs. 250 - 275 per share' -> upper end 275.0)
         nums = re.findall(r"\d+(?:\.\d+)?", s)
         if nums:
-            return float(nums[-1])  # Upper end of band (cut-off)
+            val = float(nums[-1])
+            return val if math.isfinite(val) else None
         return None
 
 
-def _float_or_default(val: Any, default: float) -> float:
-    """Parse float/cutoff from val, returning default only when val is missing/unparseable."""
-    parsed_val = parse_numeric_or_cutoff(val)
-    return default if parsed_val is None else parsed_val
+def _missing_reason_for(field: str, raw_val: Any, market_error: Optional[str]) -> str:
+    """Return an explicit, human-readable missing reason for a required field."""
+    if field in PREVIEW_MACRO_FIELDS and market_error:
+        return str(market_error)
+    if _is_missing(raw_val):
+        if raw_val is None:
+            return "missing/empty/TBD"
+        if isinstance(raw_val, float) and not math.isfinite(raw_val):
+            return "missing/NaN"
+        s = str(raw_val).strip()
+        return "missing/empty/TBD" if s == "" else f"missing/empty/TBD ({s!r})"
+    return f"invalid/unparseable value ({raw_val!r})"
+
+
+def prepare_preview_scoring_inputs(
+    inputs: Dict[str, Any],
+    source_states: Optional[Dict[str, str]] = None,
+    allow_defaults: bool = False,
+    market_error: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Validate preview scoring inputs against model-derived required features.
+
+    Enforces A07: never substitutes silent defaults unless allow_defaults=True,
+    and refuses scoring if any non-defaultable field (issue_price, lot_size, sub_total)
+    is missing.
+    """
+    src_map = source_states or {}
+    resolved: Dict[str, Any] = {}
+    raw_source_states: Dict[str, str] = {}
+    raw_missing_reasons: Dict[str, str] = {}
+
+    for field in PREVIEW_REQUIRED_FIELDS:
+        if field == "issue_price":
+            raw_val, src_key = _first_present_with_source(
+                [(inputs.get("issue_price"), "issue_price"), (inputs.get("price_band"), "price_band")],
+                default=inputs.get("issue_price"),
+                default_source="issue_price",
+            )
+        elif field == "fresh_issue_pct":
+            raw_val, src_key = _first_present_with_source(
+                [(inputs.get("fresh_issue_pct"), "fresh_issue_pct"), (inputs.get("fresh_pct"), "fresh_pct")],
+                default=inputs.get("fresh_issue_pct"),
+                default_source="fresh_issue_pct",
+            )
+        else:
+            raw_val = inputs.get(field)
+            src_key = field
+
+        if field == "exchange":
+            if _is_missing(raw_val):
+                raw_missing_reasons[field] = _missing_reason_for(field, raw_val, market_error)
+            else:
+                resolved[field] = str(raw_val).strip()
+                st_val = src_map.get(field) or src_map.get(src_key)
+                raw_source_states[field] = st_val if st_val in ("live", "snapshot") else "live"
+        else:
+            if _is_missing(raw_val):
+                raw_missing_reasons[field] = _missing_reason_for(field, raw_val, market_error)
+            else:
+                parsed_num = parse_numeric_or_cutoff(raw_val)
+                if parsed_num is None:
+                    raw_missing_reasons[field] = _missing_reason_for(field, raw_val, market_error)
+                else:
+                    if field == "lot_size" and float(parsed_num).is_integer():
+                        resolved[field] = int(parsed_num)
+                    else:
+                        resolved[field] = float(parsed_num)
+                    st_val = src_map.get(field) or src_map.get(src_key)
+                    raw_source_states[field] = st_val if st_val in ("live", "snapshot") else "live"
+
+    missing_non_defaultable = [f for f in PREVIEW_NON_DEFAULTABLE_FIELDS if f in raw_missing_reasons]
+
+    if not raw_missing_reasons:
+        status = "OK"
+        can_score = True
+        missing_fields: List[str] = []
+        missing_reasons: Dict[str, str] = {}
+        used_defaults = False
+        fallback_fields: Dict[str, Any] = {}
+        input_source_states = dict(raw_source_states)
+        label = ""
+    elif allow_defaults and not missing_non_defaultable:
+        fallback_fields = {}
+        input_source_states = {}
+        for field in PREVIEW_REQUIRED_FIELDS:
+            if field in raw_missing_reasons:
+                default_val = PREVIEW_DEFAULTS[field]
+                resolved[field] = default_val
+                fallback_fields[field] = default_val
+                input_source_states[field] = "default"
+            else:
+                input_source_states[field] = raw_source_states[field]
+        status = "OK"
+        can_score = True
+        missing_fields = []
+        missing_reasons = {}
+        used_defaults = len(fallback_fields) > 0
+        label = "NON-ACTIONABLE ESTIMATE" if used_defaults else ""
+    else:
+        status = "INCOMPLETE_INPUTS"
+        can_score = False
+        missing_fields = [f for f in PREVIEW_REQUIRED_FIELDS if f in raw_missing_reasons]
+        missing_reasons = {f: raw_missing_reasons[f] for f in missing_fields}
+        used_defaults = False
+        fallback_fields = {}
+        input_source_states = {
+            f: ("missing" if f in raw_missing_reasons else raw_source_states[f])
+            for f in PREVIEW_REQUIRED_FIELDS
+        }
+        label = ""
+
+    features: Optional[Dict[str, Any]] = None
+    if can_score:
+        raw_sector = inputs.get("sector")
+        features = {
+            "company": str(inputs.get("company") or "").strip(),
+            "open_date": inputs.get("open_date") if not _is_missing(inputs.get("open_date")) else "",
+            "close_date": inputs.get("close_date") if not _is_missing(inputs.get("close_date")) else "",
+            "listing_date": inputs.get("listing_date") if not _is_missing(inputs.get("listing_date")) else "",
+            "issue_price": resolved["issue_price"],
+            "issue_size_cr": resolved["issue_size_cr"],
+            "fresh_issue_pct": resolved["fresh_issue_pct"],
+            "ofs_pct": resolved["ofs_pct"],
+            "lot_size": resolved["lot_size"],
+            "sub_qib": resolved["sub_qib"],
+            "sub_nii": resolved["sub_nii"],
+            "sub_retail": resolved["sub_retail"],
+            "sub_total": resolved["sub_total"],
+            "pe_ratio": parse_numeric_or_cutoff(inputs.get("pe_ratio")),
+            "peer_median_pe": parse_numeric_or_cutoff(inputs.get("peer_median_pe")),
+            "debt_equity": parse_numeric_or_cutoff(inputs.get("debt_equity")),
+            "sector": None if _is_missing(raw_sector) else str(raw_sector).strip(),
+            "exchange": resolved["exchange"],
+            "gmp_pct": _parse_optional_gmp(inputs.get("gmp_pct")),
+            "gmp_as_of_date": inputs.get("gmp_as_of_date") or inputs.get("gmp_as_of"),
+            "nifty_30d_return": resolved["nifty_30d_return"],
+            "india_vix": resolved["india_vix"],
+            "recent_ipo_avg_gain": resolved["recent_ipo_avg_gain"],
+            "notes": inputs.get("notes") or "",
+        }
+
+    return {
+        "status": status,
+        "can_score": can_score,
+        "missing_fields": missing_fields,
+        "missing_reasons": missing_reasons,
+        "features": features,
+        "used_defaults": used_defaults,
+        "fallback_fields": fallback_fields,
+        "input_source_states": input_source_states,
+        "label": label,
+    }
 
 
 def run_preview_stage(
@@ -278,6 +591,7 @@ def run_preview_stage(
     alerts_csv: Optional[Any] = None,
     preview_csv: Optional[Any] = None,
     as_of_date: Optional[str] = None,
+    allow_defaults: bool = False,
 ) -> List[Dict[str, Any]]:
     """
     Run preview stage:
@@ -287,7 +601,19 @@ def run_preview_stage(
     4. Log exclusively to preview_log.csv (never prediction_log.csv).
     5. Deliver alert and record in alerts_sent.csv.
     """
-    today_str = as_of_date or get_today_ist()
+    today_ist_str = get_today_ist()
+    raw_as_of = as_of_date.strip() if isinstance(as_of_date, str) else as_of_date
+    today_str = raw_as_of or today_ist_str
+    parsed_as_of_ts = pd.to_datetime(today_str, errors="coerce")
+    if pd.isna(parsed_as_of_ts):
+        raise ValueError(f"Invalid as_of_date: {today_str!r}")
+    if parsed_as_of_ts.tzinfo is not None:
+        parsed_as_of_ts = parsed_as_of_ts.tz_convert(IST).tz_localize(None)
+    parsed_as_of = parsed_as_of_ts.normalize().date()
+    today_ist_dt = pd.to_datetime(today_ist_str).normalize().date()
+    if parsed_as_of > today_ist_dt:
+        raise ValueError(f"Refusing preview with future as_of_date {today_str} after today ({today_ist_str})")
+    today_str = parsed_as_of.isoformat()
     target_preview_csv = Path(preview_csv) if preview_csv else DEFAULT_PREVIEW_CSV
 
     if candidates is None:
@@ -362,18 +688,50 @@ def run_preview_stage(
             except Exception as ing_err:
                 logger.warning(f"Live ingestion failed for {company}: {ing_err}")
 
-        # Extract features without clobbering 0 / 0.0 and treating blank/TBD as missing
-        issue_price = _first_present(
-            cand.get("issue_price"),
-            parsed.get("issue_price"),
-            parsed.get("price_band"),
-            default="TBD",
+        # Extract features with genuine source-state tracking (cand="live", ingest="snapshot")
+        issue_price, issue_price_src = _first_present_with_source(
+            [
+                (cand.get("issue_price"), "live"),
+                (cand.get("price_band"), "live"),
+                (parsed.get("issue_price"), "snapshot"),
+                (parsed.get("price_band"), "snapshot"),
+            ],
+            default=_first_present(cand.get("issue_price"), cand.get("price_band"), default="TBD"),
+            default_source="missing",
         )
-        lot_size = _first_present(cand.get("lot_size"), parsed.get("lot_size"), default="TBD")
-        sub_qib = _first_present(cand.get("sub_qib"), parsed.get("sub_qib"))
-        sub_nii = _first_present(cand.get("sub_nii"), parsed.get("sub_nii"))
-        sub_retail = _first_present(cand.get("sub_retail"), parsed.get("sub_retail"))
-        sub_total = _first_present(cand.get("sub_total"), parsed.get("sub_total"))
+        lot_size, lot_size_src = _first_present_with_source(
+            [(cand.get("lot_size"), "live"), (parsed.get("lot_size"), "snapshot")],
+            default=_first_present(cand.get("lot_size"), default="TBD"),
+            default_source="missing",
+        )
+        issue_size_cr, issue_size_src = _first_present_with_source(
+            [(cand.get("issue_size_cr"), "live"), (parsed.get("issue_size_cr"), "snapshot")],
+        )
+        fresh_issue_pct, fresh_src = _first_present_with_source(
+            [
+                (cand.get("fresh_issue_pct"), "live"),
+                (cand.get("fresh_pct"), "live"),
+                (parsed.get("fresh_issue_pct"), "snapshot"),
+            ],
+        )
+        ofs_pct, ofs_src = _first_present_with_source(
+            [(cand.get("ofs_pct"), "live"), (parsed.get("ofs_pct"), "snapshot")],
+        )
+        sub_qib, sub_qib_src = _first_present_with_source(
+            [(cand.get("sub_qib"), "live"), (parsed.get("sub_qib"), "snapshot")],
+        )
+        sub_nii, sub_nii_src = _first_present_with_source(
+            [(cand.get("sub_nii"), "live"), (parsed.get("sub_nii"), "snapshot")],
+        )
+        sub_retail, sub_retail_src = _first_present_with_source(
+            [(cand.get("sub_retail"), "live"), (parsed.get("sub_retail"), "snapshot")],
+        )
+        sub_total, sub_total_src = _first_present_with_source(
+            [(cand.get("sub_total"), "live"), (parsed.get("sub_total"), "snapshot")],
+        )
+        exchange_val, exchange_src = _first_present_with_source(
+            [(cand.get("exchange"), "live"), (parsed.get("exchange"), "snapshot")],
+        )
         sub_as_of = _first_present(
             cand.get("sub_as_of"),
             parsed.get("sub_as_of"),
@@ -394,97 +752,114 @@ def run_preview_stage(
             default=datetime.now(IST).strftime("%Y-%m-%d %H:%M IST"),
         )
 
-        # Safely parse gmp_pct (empty or 'TBD' must not raise ValueError)
-        gmp_pct = None
-        if not _is_missing(raw_gmp):
-            raw_gmp_clean = str(raw_gmp).strip().rstrip("%").replace("+", "")
-            if raw_gmp_clean and raw_gmp_clean.upper() not in ("TBD", "NONE", "UNKNOWN", "N/A", "—", "-"):
-                try:
-                    parsed_gmp_val = float(raw_gmp_clean)
-                    if not pd.isna(parsed_gmp_val):
-                        gmp_pct = parsed_gmp_val
-                except (ValueError, TypeError):
-                    gmp_pct = None
+        # Safely parse optional gmp_pct (empty or 'TBD' must not raise ValueError)
+        gmp_pct = _parse_optional_gmp(raw_gmp)
 
-        # Execute model scoring strictly if required inputs are present
+        nifty_30d, nifty_src = _first_present_with_source(
+            [(cand.get("nifty_30d_return"), "live"), (parsed.get("nifty_30d_return"), "snapshot")],
+        )
+        vix_val, vix_src = _first_present_with_source(
+            [(cand.get("india_vix"), "live"), (parsed.get("india_vix"), "snapshot")],
+        )
+        recent_avg, recent_src = _first_present_with_source(
+            [(cand.get("recent_ipo_avg_gain"), "live"), (parsed.get("recent_ipo_avg_gain"), "snapshot")],
+        )
+
+        market_error: Optional[str] = None
+        if any(_is_missing(v) for v in (nifty_30d, vix_val, recent_avg)):
+            try:
+                from scripts.score_ipo import MarketDataUnavailable, get_market_data
+                fetched_nifty, fetched_vix, fetched_recent = get_market_data(as_of_date=close_date)
+                if _is_missing(nifty_30d) and not _is_missing(fetched_nifty):
+                    nifty_30d, nifty_src = fetched_nifty, "live"
+                if _is_missing(vix_val) and not _is_missing(fetched_vix):
+                    vix_val, vix_src = fetched_vix, "live"
+                if _is_missing(recent_avg) and not _is_missing(fetched_recent):
+                    recent_avg, recent_src = fetched_recent, "live"
+            except MarketDataUnavailable as mdu_err:
+                market_error = f"MarketDataUnavailable: {mdu_err}"
+                logger.warning(f"Market data unavailable for preview ({company}, {close_date}): {mdu_err}")
+            except ValueError as val_err:
+                market_error = f"ValueError: {val_err}"
+                logger.warning(f"Recent IPO / market data ValueError for preview ({company}, {close_date}): {val_err}")
+            except Exception as me_err:
+                market_error = f"{type(me_err).__name__}: {me_err}"
+                logger.warning(f"Market macro fetch failed for preview ({company}, {close_date}): {me_err}")
+
+        open_date_val = str(_first_present(cand.get("open_date"), default=close_date)).strip()
+        gmp_as_of_feature = str(_first_present(parsed.get("gmp_as_of_date"), cand.get("gmp_as_of"), default=close_date)).strip()
+
+        raw_inputs: Dict[str, Any] = {
+            "company": company,
+            "open_date": open_date_val,
+            "close_date": close_date,
+            "listing_date": listing_date or "2099-01-01",
+            "issue_price": None if issue_price_src == "missing" else issue_price,
+            "lot_size": None if lot_size_src == "missing" else lot_size,
+            "issue_size_cr": issue_size_cr,
+            "fresh_issue_pct": fresh_issue_pct,
+            "ofs_pct": ofs_pct,
+            "sub_qib": sub_qib,
+            "sub_nii": sub_nii,
+            "sub_retail": sub_retail,
+            "sub_total": sub_total,
+            "exchange": exchange_val,
+            "nifty_30d_return": nifty_30d,
+            "india_vix": vix_val,
+            "recent_ipo_avg_gain": recent_avg,
+            "gmp_pct": gmp_pct,
+            "gmp_as_of_date": gmp_as_of_feature,
+            "pe_ratio": _first_present(cand.get("pe_ratio"), parsed.get("pe_ratio")),
+            "peer_median_pe": _first_present(cand.get("peer_median_pe"), parsed.get("peer_median_pe")),
+            "debt_equity": _first_present(cand.get("debt_equity"), parsed.get("debt_equity")),
+            "sector": _first_present(cand.get("sector"), parsed.get("sector")),
+            "notes": cand.get("notes") or "live bidding 11:45 AM preview",
+        }
+        source_states: Dict[str, str] = {
+            "issue_price": issue_price_src,
+            "lot_size": lot_size_src,
+            "issue_size_cr": issue_size_src,
+            "fresh_issue_pct": fresh_src,
+            "ofs_pct": ofs_src,
+            "sub_qib": sub_qib_src,
+            "sub_nii": sub_nii_src,
+            "sub_retail": sub_retail_src,
+            "sub_total": sub_total_src,
+            "exchange": exchange_src,
+            "nifty_30d_return": nifty_src,
+            "india_vix": vix_src,
+            "recent_ipo_avg_gain": recent_src,
+        }
+
+        prep = prepare_preview_scoring_inputs(
+            raw_inputs,
+            source_states=source_states,
+            allow_defaults=allow_defaults,
+            market_error=market_error,
+        )
+
+        # Execute model scoring strictly when validation passes
         pred_gain = None
         prob_gt10 = None
         pi_lower = None
         pi_upper = None
-        features_json = "{}"
-
-        ip_num = parse_numeric_or_cutoff(issue_price)
-        lot_num = parse_numeric_or_cutoff(lot_size)
-        sub_tot_num = parse_numeric_or_cutoff(sub_total)
-
-        if ip_num is not None and lot_num is not None and sub_tot_num is not None:
-            # Fetch macro market features
-            nifty_30d = 2.0
-            vix_val = 14.0
-            recent_avg = 10.0
+        if prep["can_score"] and prep["features"] is not None:
+            features_json = "{}"
             try:
-                from scripts.score_ipo import get_market_data
-                nifty_30d, vix_val, recent_avg = get_market_data(close_date)
-            except Exception as me_err:
-                logger.debug(f"Market macro fetch fallback for preview: {me_err}")
-
-            size_num = _float_or_default(
-                _first_present(cand.get("issue_size_cr"), parsed.get("issue_size_cr")),
-                500.0,
-            )
-            fresh_pct = _float_or_default(
-                _first_present(
-                    cand.get("fresh_issue_pct"),
-                    cand.get("fresh_pct"),
-                    parsed.get("fresh_issue_pct"),
-                ),
-                50.0,
-            )
-            ofs_pct = _float_or_default(
-                _first_present(cand.get("ofs_pct"), parsed.get("ofs_pct")),
-                50.0,
-            )
-
-            exchange = str(
-                _first_present(cand.get("exchange"), parsed.get("exchange"), default="BOTH")
-            ).strip()
-            open_date_val = str(_first_present(cand.get("open_date"), default=close_date)).strip()
-            gmp_as_of_feature = str(_first_present(parsed.get("gmp_as_of_date"), default=close_date)).strip()
-
-            score_features = {
-                "company": company,
-                "exchange": exchange,
-                "open_date": open_date_val,
-                "close_date": close_date,
-                "listing_date": listing_date or "2099-01-01",
-                "issue_price": ip_num,
-                "issue_size_cr": size_num,
-                "fresh_issue_pct": fresh_pct,
-                "ofs_pct": ofs_pct,
-                "lot_size": lot_num,
-                "sub_qib": _float_or_default(sub_qib, 0.0),
-                "sub_nii": _float_or_default(sub_nii, 0.0),
-                "sub_retail": _float_or_default(sub_retail, 0.0),
-                "sub_total": sub_tot_num,
-                "pe_ratio": None,
-                "peer_median_pe": None,
-                "debt_equity": None,
-                "gmp_pct": gmp_pct,
-                "gmp_as_of_date": gmp_as_of_feature,
-                "nifty_30d_return": nifty_30d,
-                "india_vix": vix_val,
-                "recent_ipo_avg_gain": recent_avg,
-            }
-
-            try:
-                score_res = score_ipo(score_features)
+                score_res = score_ipo(prep["features"])
                 pred_gain = score_res.get("predicted_gain_pct")
                 prob_gt10 = score_res.get("prob_gt10")
                 ci = score_res.get("conformal_interval_80", [None, None])
                 pi_lower, pi_upper = ci[0], ci[1]
-                features_json = json.dumps(score_features)
+                features_json = json.dumps(prep["features"])
             except Exception as e:
                 logger.warning(f"Could not compute model score for {company}: {e}")
+        else:
+            features_json = json.dumps({
+                "status": prep["status"],
+                "missing_fields": prep["missing_fields"],
+                "missing_reasons": prep["missing_reasons"],
+            })
 
         # Compute recommendation rule
         suggestion, suggestion_basis = compute_suggestion(
@@ -492,6 +867,10 @@ def run_preview_stage(
             pred_gain=pred_gain,
             prob_gt10=prob_gt10,
         )
+        if prep["status"] == "INCOMPLETE_INPUTS" and suggestion == "NO SUGGESTION":
+            suggestion_basis = (
+                f"{suggestion_basis} (INCOMPLETE_INPUTS: missing {', '.join(prep['missing_fields'])})"
+            )
 
         dynamic_n_listed = get_n_listed(preview_csv.parent / "prediction_log.csv" if preview_csv else None)
 
@@ -517,11 +896,19 @@ def run_preview_stage(
             suggestion=suggestion,
             suggestion_basis=suggestion_basis,
             n_listed=dynamic_n_listed,
+            input_status=prep["status"],
+            missing_fields=prep["missing_fields"],
+            missing_reasons=prep["missing_reasons"],
+            used_defaults=prep["used_defaults"],
+            fallback_fields=prep["fallback_fields"],
+            input_source_states=prep["input_source_states"],
         )
 
         # Deliver message
         success = send_telegram(message_text, dry_run=dry_run)
         if success:
+            delivery_state = "DRY_RUN" if dry_run else "SENT"
+            result_status = "INCOMPLETE_INPUTS" if prep["status"] == "INCOMPLETE_INPUTS" else delivery_state
             if not dry_run:
                 # Append strictly to preview_log.csv
                 target_preview_csv = ensure_preview_log_file(target_preview_csv)
@@ -549,9 +936,14 @@ def run_preview_stage(
                     "suggestion_basis": suggestion_basis,
                     "features_snapshot_json": features_json,
                     "run_id": str(run_id or os.environ.get("GITHUB_RUN_ID", "local")),
+                    "used_defaults": str(bool(prep["used_defaults"])),
+                    "fallback_fields": json.dumps(prep["fallback_fields"]),
+                    "input_source_states": json.dumps(prep["input_source_states"]),
                 }
-                pd.DataFrame([row_data]).to_csv(
-                    target_preview_csv, mode="a", header=not target_preview_csv.exists(), index=False
+                with open(target_preview_csv, "r", encoding="utf-8") as hf:
+                    header_cols = next(csv.reader([hf.readline().rstrip("\r\n")]), PREVIEW_COLUMNS)
+                pd.DataFrame([row_data], columns=header_cols).to_csv(
+                    target_preview_csv, mode="a", header=False, index=False
                 )
 
                 # Record alert in alerts_sent.csv
@@ -566,11 +958,26 @@ def run_preview_stage(
                     csv_path=alerts_csv,
                 )
 
-                sent_previews.append({"company": company, "close_date": close_date, "suggestion": suggestion, "status": "SENT"})
-                logger.info(f"Preview alert delivered for {company}.")
+                logger.info(f"Preview alert delivered for {company} ({result_status}).")
             else:
-                sent_previews.append({"company": company, "close_date": close_date, "suggestion": suggestion, "status": "DRY_RUN"})
-                logger.info(f"[DRY RUN] Preview alert simulated for {company}.")
+                logger.info(f"[DRY RUN] Preview alert simulated for {company} ({result_status}).")
+
+            sent_previews.append(
+                {
+                    "company": company,
+                    "close_date": close_date,
+                    "suggestion": suggestion,
+                    "status": result_status,
+                    "delivery_status": delivery_state,
+                    "input_status": prep["status"],
+                    "missing_fields": prep["missing_fields"],
+                    "missing_reasons": prep["missing_reasons"],
+                    "used_defaults": prep["used_defaults"],
+                    "fallback_fields": prep["fallback_fields"],
+                    "input_source_states": prep["input_source_states"],
+                    "label": prep["label"],
+                }
+            )
         else:
             logger.error(f"Failed to deliver preview alert for {company}.")
 

@@ -39,7 +39,7 @@ from opi.outcomes import load_corrections, record_outcome_correction
 from opi.stage_announce import format_announce_message
 from opi.stage_preview import format_preview_message, parse_numeric_or_cutoff
 from opi.validate import determine_prediction_mode
-from scripts.preview_vs_forward import fmt_pct
+from scripts.preview_vs_forward import fmt_err, fmt_pct, main as preview_vs_forward_main
 from catalyst.opi_trigger.main import determine_stage, send_telegram_fallback
 
 
@@ -421,6 +421,126 @@ def test_preview_vs_forward_fmt_pct_nan_prevention():
     """Verify fmt_pct never outputs +nan%."""
     assert fmt_pct(float("nan")) == "N/A"
     assert fmt_pct("nan") == "N/A"
+    assert fmt_pct("none") == "N/A"
     assert fmt_pct(None) == "N/A"
     assert fmt_pct(12.345) == "+12.35%"
     assert fmt_pct(-4.56) == "-4.56%"
+
+
+def test_preview_vs_forward_parse_date():
+    """Verify _parse_date is importable at module scope and handles ISO dates, datetimes, and missing/invalid inputs."""
+    from scripts.preview_vs_forward import _parse_date
+
+    assert _parse_date("2026-11-20") == date(2026, 11, 20)
+    assert _parse_date("2026-11-20T11:45:00+05:30") == date(2026, 11, 20)
+    assert _parse_date("2026-11-20 19:30:00") == date(2026, 11, 20)
+    assert _parse_date("  2026-11-20  ") == date(2026, 11, 20)
+
+    for missing in ("", "   ", "nan", " nan ", "none", " None ", None, float("nan"), "invalid-date", "2026-13-45", "TBD"):
+        assert _parse_date(missing) is None, f"Expected None for {missing!r}"
+
+
+def test_preview_vs_forward_fmt_err():
+    """Verify fmt_err handles finite values, missing/NaN/'none' strings, and non-finite floats."""
+    assert fmt_err(0.0) == "0.00 pp"
+    assert fmt_err(1.234) == "1.23 pp"
+    assert fmt_err("3.456") == "3.46 pp"
+
+    for missing in (None, float("nan"), float("inf"), "nan", " nan ", "none", "None", "", "N/A"):
+        assert fmt_err(missing) == "N/A", f"Expected N/A for {missing!r}"
+
+
+def test_preview_vs_forward_main_date_normalization_and_resolved_mask(tmp_path, monkeypatch, capsys):
+    """Verify main() normalizes 'none'/' nan ' close_dates and excludes rows missing forward pred from resolved metrics."""
+    prev_csv = tmp_path / "preview_log.csv"
+    pred_csv = tmp_path / "prediction_log.csv"
+
+    pd.DataFrame(
+        [
+            {"company": "Resolved Alpha Ltd", "close_date": "2026-11-20", "pred_gain_pct": "12.0"},
+            {"company": "Missing Fwd Beta Ltd", "close_date": "none", "pred_gain_pct": "20.0"},
+            {"company": "Pending Gamma Ltd", "close_date": " nan ", "pred_gain_pct": "8.0"},
+            {"company": "Mismatch Date Delta Ltd", "close_date": "2026-11-20", "pred_gain_pct": "15.0"},
+        ]
+    ).to_csv(prev_csv, index=False)
+
+    pd.DataFrame(
+        [
+            {
+                "company": "Resolved Alpha Ltd",
+                "close_date": "2026-11-20",
+                "pred_gain_pct": "14.0",
+                "actual_gain_pct": "10.0",
+                "status": "FORWARD",
+            },
+            {
+                "company": "Missing Fwd Beta Ltd",
+                "close_date": "none",
+                "pred_gain_pct": "",
+                "actual_gain_pct": "5.0",
+                "status": "FORWARD",
+            },
+            {
+                "company": "Pending Gamma Ltd",
+                "close_date": " nan ",
+                "pred_gain_pct": "9.0",
+                "actual_gain_pct": "",
+                "status": "FORWARD",
+            },
+            {
+                "company": "Mismatch Date Delta Ltd",
+                "close_date": "2026-11-21",
+                "pred_gain_pct": "16.0",
+                "actual_gain_pct": "18.0",
+                "status": "FORWARD",
+            },
+        ]
+    ).to_csv(pred_csv, index=False)
+
+    monkeypatch.setattr("scripts.preview_vs_forward.PREVIEW_LOG", prev_csv)
+    monkeypatch.setattr("scripts.preview_vs_forward.PREDICTION_LOG", pred_csv)
+
+    preview_vs_forward_main()
+    out = capsys.readouterr().out
+
+    assert "Paired IPOs evaluated: 3" in out
+    assert "Mismatch Date Delta Ltd" not in out
+    assert "| Missing Fwd Beta Ltd | N/A | +20.00% | N/A | +5.00% | N/A | N/A |" in out
+    assert "| Pending Gamma Ltd | N/A | +8.00% | +9.00% | Pending | N/A | N/A |" in out
+    assert "Resolved paired count: n = 1" in out
+    assert "Preview MAE: 2.0000 pp" in out
+    assert "Forward MAE: 4.0000 pp" in out
+    assert "Difference: -2.0000 pp" in out
+    assert "nan pp" not in out.lower()
+    assert "+nan%" not in out.lower()
+
+
+def test_preview_vs_forward_main_all_unresolved_forward_skips_summary(tmp_path, monkeypatch, capsys):
+    """Verify summary stats are omitted when all rows have valid actual+preview but missing forward prediction."""
+    prev_csv = tmp_path / "preview_log.csv"
+    pred_csv = tmp_path / "prediction_log.csv"
+
+    pd.DataFrame(
+        [{"company": "Only Preview Ltd", "close_date": "none", "pred_gain_pct": "15.0"}]
+    ).to_csv(prev_csv, index=False)
+    pd.DataFrame(
+        [
+            {
+                "company": "Only Preview Ltd",
+                "close_date": "none",
+                "pred_gain_pct": "nan",
+                "actual_gain_pct": "10.0",
+                "status": "FORWARD",
+            }
+        ]
+    ).to_csv(pred_csv, index=False)
+
+    monkeypatch.setattr("scripts.preview_vs_forward.PREVIEW_LOG", prev_csv)
+    monkeypatch.setattr("scripts.preview_vs_forward.PREDICTION_LOG", pred_csv)
+
+    preview_vs_forward_main()
+    out = capsys.readouterr().out
+
+    assert "| Only Preview Ltd | N/A | +15.00% | N/A | +10.00% | N/A | N/A |" in out
+    assert "Summary Statistics" not in out
+    assert "nan pp" not in out.lower()

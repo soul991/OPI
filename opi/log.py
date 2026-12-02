@@ -268,29 +268,33 @@ def _score_and_record_shadow_models(
     active_champ = registry.get("active_champion")
     models = registry.get("models", {})
 
-    from opi.score import score_ipo
-    import joblib
+    from opi.score import ModelIntegrityError, score_ipo, verified_joblib_load
 
     for mod_name, mod_meta in models.items():
         if mod_name == active_champ:
+            continue
+        if not isinstance(mod_meta, dict):
+            continue
+        if (
+            str(mod_meta.get("role", "")).strip().lower() == "retired"
+            or str(mod_meta.get("status", "")).strip().lower() == "retired"
+        ):
             continue
         role = mod_meta.get("role") or ("champion" if mod_meta.get("champion") else "shadow")
         if role != "shadow":
             continue
         art_rel = mod_meta.get("artifact_path")
-        if not art_rel:
+        if not art_rel or not isinstance(art_rel, str):
+            logger.error(
+                f"SHA-256 verification failed for shadow artifact {mod_name} "
+                f"[ModelIntegrityError / integrity]: missing artifact_path"
+            )
             continue
-        art_path = ROOT_DIR / art_rel
-        if not art_path.exists():
-            continue
+        cand_path = Path(art_rel)
+        art_path = cand_path if cand_path.is_absolute() else (ROOT_DIR / cand_path)
         exp_sha = mod_meta.get("sha256")
-        if exp_sha:
-            actual_sha = hashlib.sha256(art_path.read_bytes()).hexdigest()
-            if actual_sha.lower() != exp_sha.lower():
-                logger.error(f"SHA-256 verification failed for shadow artifact {art_path}: expected {exp_sha}, got {actual_sha}")
-                continue
         try:
-            art = joblib.load(art_path)
+            art = verified_joblib_load(art_path, exp_sha, label=mod_name)
             res = score_ipo(features, custom_artifact=art, custom_model_version=mod_name)
             append_model_version_log(
                 scored_at=scored_at,
@@ -302,6 +306,11 @@ def _score_and_record_shadow_models(
                 pred_prob_gt10=res["prob_gt10"],
                 backfilled=False,
                 versions_path=versions_path,
+            )
+        except ModelIntegrityError as e:
+            logger.error(
+                f"SHA-256 verification failed for shadow artifact {art_path} ({mod_name}) "
+                f"[ModelIntegrityError / integrity]: {e}"
             )
         except Exception as e:
             logger.error(f"Shadow scoring failed for model {mod_name} on {company}: {e}")
@@ -352,12 +361,27 @@ def update_actual_outcome(
     if not snapshot_resolved.is_file() or snapshot_resolved.stat().st_size == 0:
         return False, "A non-empty saved exchange snapshot is required."
     manifest_path = snapshot_resolved.with_suffix(".json")
+    manifest: Optional[Dict[str, Any]] = None
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest_path.exists() and manifest_path != snapshot_resolved:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        else:
+            import re as _re
+            from opi.actuals import latest_manifest
+
+            base_stem = _re.sub(r"\.[0-9a-f]{16}$", "", snapshot_resolved.stem)
+            manifest = latest_manifest(snapshot_resolved.parent, base_stem)
+        if not isinstance(manifest, dict):
+            return False, "A readable evidence manifest for the exchange snapshot is required."
         snapshot_hash = hashlib.sha256(snapshot_resolved.read_bytes()).hexdigest()
     except (OSError, json.JSONDecodeError):
         return False, "A readable evidence manifest for the exchange snapshot is required."
     rel_snapshot = snapshot_resolved.relative_to(ROOT_DIR).as_posix()
+    snapshot_matches = (
+        manifest.get("snapshot_path") == rel_snapshot
+        or manifest.get("snapshot_file") == rel_snapshot
+        or (manifest.get("snapshot_path") is None and manifest.get("snapshot_file") == snapshot_resolved.name)
+    )
     if (
         manifest.get("verification_status") not in (
             "VERIFIED_IN_SNAPSHOT",
@@ -366,7 +390,7 @@ def update_actual_outcome(
             "VERIFIED_TIER2B_CROSS_CHECKED",
             "VERIFIED_TIER2_ARBITRATED",
         )
-        or manifest.get("snapshot_path") != rel_snapshot
+        or not snapshot_matches
         or manifest.get("snapshot_sha256") != snapshot_hash
         or manifest.get("final_url") != source_url
     ):

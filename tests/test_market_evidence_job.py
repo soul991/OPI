@@ -7,9 +7,11 @@ from unittest.mock import MagicMock, patch
 import pandas as pd
 import pytest
 
+from opi.actuals import latest_manifest
 from opi.market import (
     ensure_market_evidence_for_listed_dates,
     fetch_market_history,
+    get_nifty_market_move,
 )
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -77,17 +79,24 @@ def test_job_records_missing_listing_date_nifty_evidence(tmp_path):
     assert res["status"] == "OK"
     assert "2026-11-02" in res["recorded"]
 
-    raw_file = market_dir / "2026-11-02_nifty.raw"
-    json_file = market_dir / "2026-11-02_nifty.json"
+    assert not (market_dir / "2026-11-02_nifty.raw").exists(), "Must not write fixed unhashed .raw path"
+    assert not (market_dir / "2026-11-02_nifty.json").exists(), "Must not write fixed unrevisioned .json path"
 
-    assert raw_file.exists(), "Raw evidence file must be created"
-    assert json_file.exists(), "Parsed JSON evidence file must be created"
+    parsed = latest_manifest(market_dir, "2026-11-02_nifty")
+    assert parsed is not None, "Revisioned market manifest must be resolved via latest_manifest"
+    assert parsed["legacy"] is False
+    assert Path(parsed["_manifest_path"]).name.startswith("2026-11-02_nifty.manifest.")
 
-    parsed = json.loads(json_file.read_text(encoding="utf-8"))
+    raw_file = market_dir / parsed["raw_file"]
+    assert raw_file.exists(), "Hashed raw evidence file must be created"
+    assert raw_file.name.startswith("2026-11-02_nifty.") and raw_file.suffix == ".raw"
     assert parsed["as_of_date"] == "2026-11-02"
     assert parsed["nifty_close"] == 24250.0
     assert parsed["nifty_prev_close"] == 24150.0
     assert parsed["india_vix"] == 15.2
+    assert parsed["snapshot_file"] == raw_file.name
+    assert parsed["snapshot_sha256"] == parsed["sha256"]
+    assert get_nifty_market_move("2026-11-02", market_dir=market_dir) == round((24250.0 - 24150.0) / 24150.0 * 100.0, 2)
 
 
 def test_job_skips_when_market_data_unavailable(tmp_path):
@@ -120,6 +129,7 @@ def test_job_skips_when_market_data_unavailable(tmp_path):
     assert res["status"] == "OK"
     assert "2026-11-02" in res["skipped"]
     assert not (market_dir / "2026-11-02_nifty.json").exists()
+    assert latest_manifest(market_dir, "2026-11-02_nifty") is None
 
 
 def test_job_never_overwrites_existing_file(tmp_path):
@@ -232,9 +242,43 @@ def test_job_records_nifty_evidence_for_unrecorded_past_listing(tmp_path):
     assert "2026-11-03" in res["recorded"]
     assert future_date not in res["needed_dates"]
 
-    raw_file = market_dir / "2026-11-03_nifty.raw"
-    json_file = market_dir / "2026-11-03_nifty.json"
-
+    manifest = latest_manifest(market_dir, "2026-11-03_nifty")
+    assert manifest is not None
+    assert manifest["legacy"] is False
+    raw_file = market_dir / manifest["raw_file"]
     assert raw_file.exists()
-    assert json_file.exists()
-    assert not (market_dir / f"{future_date}_nifty.json").exists()
+    assert Path(manifest["_manifest_path"]).exists()
+    assert latest_manifest(market_dir, f"{future_date}_nifty") is None
+
+
+def test_fetch_market_history_overwrite_writes_superseding_revision_preserving_prior(tmp_path):
+    """overwrite=True must never mutate prior .raw or manifest; it creates a new hashed .raw + superseding revision."""
+    market_dir = tmp_path / "evidence" / "market"
+    market_dir.mkdir(parents=True, exist_ok=True)
+    legacy_raw = market_dir / "2026-11-02_nifty.raw"
+    legacy_json = market_dir / "2026-11-02_nifty.json"
+    orig_raw_bytes = b'{"close": 24000.0}'
+    orig_json_bytes = b'{"as_of_date": "2026-11-02", "nifty_day_return_pct": 0.50}'
+    legacy_raw.write_bytes(orig_raw_bytes)
+    legacy_json.write_bytes(orig_json_bytes)
+
+    # Read-only legacy compatibility
+    assert get_nifty_market_move("2026-11-02", market_dir=market_dir) == 0.50
+
+    mock_nifty_df = pd.DataFrame(
+        {"Open": [24000.0, 24100.0], "High": [24150.0, 24300.0], "Low": [23950.0, 24050.0], "Close": [24000.0, 24240.0]},
+        index=[pd.Timestamp("2026-11-01"), pd.Timestamp("2026-11-02")],
+    )
+    mock_ticker = MagicMock()
+    mock_ticker.history.return_value = mock_nifty_df
+
+    with patch("yfinance.Ticker", return_value=mock_ticker):
+        fetch_market_history("2026-11-02", "2026-11-02", save=True, overwrite=True, market_dir=market_dir)
+
+    assert legacy_raw.read_bytes() == orig_raw_bytes
+    assert legacy_json.read_bytes() == orig_json_bytes
+    latest = latest_manifest(market_dir, "2026-11-02_nifty")
+    assert latest is not None
+    assert latest["legacy"] is False
+    assert latest["supersedes"] == "2026-11-02_nifty.json"
+    assert get_nifty_market_move("2026-11-02", market_dir=market_dir) == 1.00

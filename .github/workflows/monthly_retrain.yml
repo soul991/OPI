@@ -2,22 +2,23 @@ name: Monthly Retraining & Autopilot Model Evaluation
 
 on:
   schedule:
-    # Run at 00:17 UTC on the 1st day of every month (off-peak minute)
+    # Run at 00:17 UTC on the 1st day of every month (off-peak minute, strictly read-only audit)
     - cron: '17 0 1 * *'
   workflow_dispatch:
 
 permissions:
-  contents: write
-  issues: write
-  pages: write
+  contents: read
 
 concurrency:
   group: opi-predictions-writer
   cancel-in-progress: false
 
 jobs:
-  monthly-retrain:
+  monthly-shadow-audit:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
 
     steps:
       - name: Check out repository
@@ -34,15 +35,105 @@ jobs:
       - name: Install dependencies from lockfile
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.lock
+          pip install --require-hashes -r requirements.lock
 
-      - name: Run Governed Row Promotion Audit & Apply
+      - name: Run Governed Row Promotion Dry-Run Audit
+        run: |
+          set -o pipefail
+          python scripts/promote_forward_rows.py | tee /tmp/forward_row_audit.txt
+
+      - name: Run Monthly Retraining & Promotion Dry-Run
+        run: |
+          set -o pipefail
+          python -m opi.retrain | tee /tmp/retrain_dry_run.txt
+
+      - name: Execute Walk-Forward Comparison Report (Read-Only Artifact)
+        run: |
+          python scripts/retrain_challenger.py --no-rolling --report /tmp/monthly_challenger_comparison.md
+
+      - name: Verify Read-Only Workspace Guarantee
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "ERROR: Read-only audit step modified repository files!"
+            git status --short
+            exit 1
+          fi
+
+      - name: Run Test Suite and Independent Verification (D-093, D-107)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -o pipefail
+          python -m pytest -q
+          python scripts/verify_all.py
+
+      - name: Auto-close open failure alerts on success
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python scripts/manage_alerts.py --on-success --run-id "${{ github.run_id }}" --workflow-name "monthly_retrain.yml" || true
+
+      - name: Alert on Failure (D-091, D-107, M-1)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python scripts/manage_alerts.py --on-failure \
+            --run-id "${{ github.run_id }}" \
+            --workflow-name "monthly_retrain.yml" \
+            --failed-step "Monthly Shadow Audit (Read-Only)" \
+            --reason "The monthly read-only shadow audit run ${{ github.run_id }} failed. Check workflow logs: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true
+
+      - name: Archive Audit and Challenger Evaluation Artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: monthly-shadow-audit-artifacts
+          path: |
+            /tmp/forward_row_audit.txt
+            /tmp/retrain_dry_run.txt
+            /tmp/monthly_challenger_comparison.md
+
+  model-promotion:
+    needs: monthly-shadow-audit
+    if: github.event_name == 'workflow_dispatch'
+    environment: model-promotion
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies from lockfile
+        run: |
+          python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements.lock
+
+      - name: Capture Forward Row Audit Dry-Run Rejection Summary
+        run: |
+          set -o pipefail
+          python scripts/promote_forward_rows.py | tee /tmp/promote_dry_run_summary.txt
+
+      - name: Run Governed Row Promotion Apply
         run: |
           python scripts/promote_forward_rows.py --apply
 
       - name: Execute Monthly Retraining, Shadow Registration & Promotion Engine
         run: |
-          python -m opi.retrain --execute
+          OPI_PROMOTION_APPROVED=1 python -m opi.retrain --execute
 
       - name: Execute Walk-Forward Comparison Report
         run: |
@@ -56,19 +147,20 @@ jobs:
           python -m pytest -q
           python scripts/verify_all.py
 
-      - name: Direct Push Retrained Shadow Model and Decisions to main (D-107, D-108)
+      - name: Open Pull Request with Promotion & Retraining Updates (D-083, D-156)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           git add data/ipo_master.csv
           if [ -f data/promotions.csv ]; then
             git add data/promotions.csv
           fi
           git add model/registry.json
-          if [ -d model/challengers ]; then
-            git add -f model/challengers/
+          if compgen -G "model/challengers/*.joblib" > /dev/null; then
+            git add model/challengers/*.joblib
           fi
           if [ -f model/promotions_log.csv ]; then
             git add model/promotions_log.csv
@@ -77,22 +169,41 @@ jobs:
           if [ -f dashboard/index.html ]; then
             git add dashboard/index.html
           fi
+          if [ -f predictions/pre_listing_predictions.md ]; then
+            git add predictions/pre_listing_predictions.md
+          fi
 
           if git diff --staged --quiet; then
-            echo "No changes staged. Working tree is clean; nothing to push."
+            echo "No changes staged. Working tree is clean; no Pull Request needed."
           else
-            git commit -m "retrain(auto): monthly shadow model retraining and promotion evaluation"
-            git pull --rebase origin main
-            git push origin main
-            echo "Successfully pushed retrained shadow model and promotion log directly to main."
-            if git diff-tree --no-commit-id --name-only -r HEAD | grep -q "^dashboard/"; then
-              if gh api "/repos/${{ github.repository }}/pages" >/dev/null 2>&1; then
-                echo "Dashboard modified in push; requesting GitHub Pages deployment..."
-                gh api --method POST /repos/${{ github.repository }}/pages/builds || echo "Pages build request returned non-zero, continuing."
-              else
-                echo "GitHub Pages not enabled on this repository; skipping Pages build trigger."
+            BRANCH="chore/monthly-retrain-${{ github.run_id }}"
+            git checkout -b "$BRANCH"
+            git commit -m "chore(retrain): monthly shadow retraining and promotion proposal"
+            git push origin "$BRANCH"
+
+            {
+              echo "## Monthly Shadow Retraining & Model Promotion Proposal"
+              echo ""
+              echo "- **Workflow Run**: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+              echo "- **Trigger**: \`workflow_dispatch\` (approved via GitHub Environment \`model-promotion\`)"
+              echo "- **Verification**: \`pytest -q\` and \`scripts/verify_all.py\` passed prior to PR creation."
+              echo ""
+              echo "### Forward Row Promotion Audit (Dry-Run Rejection Summary)"
+              echo '```text'
+              cat /tmp/promote_dry_run_summary.txt
+              echo '```'
+              if [ -f docs/monthly_challenger_comparison.md ]; then
+                echo ""
+                echo "### Challenger Evaluation Summary"
+                cat docs/monthly_challenger_comparison.md
               fi
-            fi
+            } > /tmp/pr_body.md
+
+            gh pr create \
+              --base main \
+              --head "$BRANCH" \
+              --title "chore(retrain): monthly shadow retraining & promotion review (run ${{ github.run_id }})" \
+              --body-file /tmp/pr_body.md
           fi
 
       - name: Auto-close open failure alerts on success
@@ -110,15 +221,16 @@ jobs:
           python scripts/manage_alerts.py --on-failure \
             --run-id "${{ github.run_id }}" \
             --workflow-name "monthly_retrain.yml" \
-            --failed-step "Monthly Retraining Execution" \
-            --reason "The scheduled monthly retraining run ${{ github.run_id }} failed. Check workflow logs: https://github.com/soul991/OPI/actions/runs/${{ github.run_id }}" || true
+            --failed-step "Manual Model Promotion" \
+            --reason "The manual model-promotion run ${{ github.run_id }} failed. Check workflow logs: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true
 
-      - name: Archive Challenger Evaluation Report
+      - name: Archive Challenger & Promotion Artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: challenger-evaluation-report
+          name: model-promotion-artifacts
           path: |
             docs/monthly_challenger_comparison.md
             model/promotions_log.csv
             model/registry.json
+            /tmp/promote_dry_run_summary.txt

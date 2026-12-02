@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """tests/test_dashboard.py - Regression tests for D-056 / D-071: Dashboard defect counter and cloud run time."""
 
+import json
 import re
+import sys
 from pathlib import Path
 import pytest
 from opi.report import parse_defects_summary, render_dashboard_html, generate_dashboard_data, count_valid_shadow_models
@@ -19,7 +21,7 @@ def isolated_dashboard(tmp_path, monkeypatch):
     pred_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr("opi.report.DASHBOARD_DIR", dash_dir)
     monkeypatch.setattr("opi.report.PRE_LISTING_MD_PATH", pred_dir / "pre_listing_predictions.md")
-    monkeypatch.setattr("tests.test_dashboard.DASHBOARD_PATH", dash_dir / "index.html")
+    monkeypatch.setattr(sys.modules[__name__], "DASHBOARD_PATH", dash_dir / "index.html")
 
 
 def test_dashboard_defect_counter_matches_register():
@@ -45,17 +47,59 @@ def test_dashboard_defect_counter_matches_register():
     assert sect_count == expected_unresolved, f"Dashboard section has {sect_count}, expected {expected_unresolved}"
 
 
-def test_dashboard_counts_not_fixed_defects():
-    """D-071: Verify that NOT FIXED defects (such as D-026) are included in unresolved count."""
-    render_dashboard_html()
+def _build_synthetic_defects_md() -> str:
+    return "\n".join([
+        "# Synthetic DEFECTS.md",
+        "",
+        "| ID | Phase introduced | Description | Severity | Status | Due | Test / evidence |",
+        "|---|---|---|---|---|---|---|",
+        "| D-901 | 33 | Synthetic open defect | High | OPEN | 33 | tests/test_dashboard.py::test_dashboard_counts_not_fixed_defects |",
+        "| D-902 | 33 | Synthetic partial defect | Medium | PARTIAL | 33 | tests/test_dashboard.py::test_dashboard_counts_not_fixed_defects |",
+        "| D-903 | 33 | Synthetic not fixed defect A | High | NOT FIXED | 33 | tests/test_dashboard.py::test_dashboard_counts_not_fixed_defects |",
+        "| D-904 | 33 | Synthetic not fixed defect B | Low | NOT FIXED | 33 | tests/test_dashboard.py::test_dashboard_counts_not_fixed_defects |",
+        "| D-905 | 33 | Synthetic fixed defect | Low | FIXED | 33 | tests/test_dashboard.py::test_dashboard_counts_not_fixed_defects |",
+        "| D-906 | 33 | Synthetic accepted defect | Low | ACCEPTED | - | README |",
+        "",
+    ])
+
+
+def test_dashboard_counts_not_fixed_defects(tmp_path, monkeypatch):
+    """D-071 / D-026: Verify NOT FIXED defects are counted via isolated DEFECTS.md without requiring live NOT FIXED rows."""
+    from opi.report import count_open_defects
+
+    # 1. Live DEFECTS.md parity check (must work whether live NOT FIXED count is 0 or > 0)
+    live_defects = parse_defects_summary()
+    assert live_defects.get("NOT FIXED", 0) >= 0
+    expected_live = count_open_defects(live_defects)
+    assert expected_live == live_defects["OPEN"] + live_defects["PARTIAL"] + live_defects.get("NOT FIXED", 0)
+
+    # 2. Isolated temporary DEFECTS.md containing explicit synthetic NOT FIXED rows
+    fake_defects_path = tmp_path / "DEFECTS.md"
+    fake_defects_path.write_text(_build_synthetic_defects_md(), encoding="utf-8")
+    monkeypatch.setattr("opi.report.DEFECTS_PATH", fake_defects_path)
+
     defects = parse_defects_summary()
-    assert defects.get("NOT FIXED", 0) > 0, "Expected at least 1 NOT FIXED defect in DEFECTS.md"
-    dash_path = DASHBOARD_PATH
-    content = dash_path.read_text(encoding="utf-8")
-    expected_unresolved = defects["OPEN"] + defects["PARTIAL"] + defects.get("NOT FIXED", 0)
+    assert defects["OPEN"] == 1
+    assert defects["PARTIAL"] == 1
+    assert defects["NOT FIXED"] == 2
+    assert defects["FIXED"] == 1
+    assert defects["ACCEPTED"] == 1
+    assert defects["TOTAL"] == 6
+
+    expected_unresolved = count_open_defects(defects)
+    assert expected_unresolved == 4
+
+    d = generate_dashboard_data()
+    assert d["autopilot"]["open_alerts_count"] == expected_unresolved
+
+    render_dashboard_html()
+    content = DASHBOARD_PATH.read_text(encoding="utf-8")
     m_card = re.search(r"Open / Partial (?:/ Not Fixed )?Defects.*?<div class=\"card-num\"[^>]*>\s*(\d+)\s*</div>", content, re.DOTALL)
     assert m_card is not None
     assert int(m_card.group(1)) == expected_unresolved
+    m_sect = re.search(r"Open/Partial/Not Fixed:\s*<strong>(\d+)</strong>", content)
+    assert m_sect is not None
+    assert int(m_sect.group(1)) == expected_unresolved
 
 
 def test_dashboard_shows_last_cloud_run():
@@ -88,24 +132,57 @@ def test_dashboard_shows_listed_outcome_pending_count_and_names():
 
 
 
-def test_verify_all_and_dashboard_count_not_fixed():
-    """D-089: Verify scripts/verify_all.py and dashboard code both count NOT FIXED along with OPEN and PARTIAL."""
+def test_verify_all_and_dashboard_count_not_fixed(tmp_path, monkeypatch):
+    """D-089 / D-026: Verify scripts/verify_all.py and dashboard code agree on OPEN/PARTIAL/NOT FIXED using isolated fixtures and live >=0 parity."""
+    import scripts.verify_all as va
+    from opi.report import count_open_defects
+
     verify_script = ROOT / "scripts" / "verify_all.py"
     assert verify_script.exists()
     v_text = verify_script.read_text(encoding="utf-8")
     assert '("OPEN", "PARTIAL", "NOT FIXED")' in v_text or "('OPEN', 'PARTIAL', 'NOT FIXED')" in v_text
 
-    defects = parse_defects_summary()
-    assert "NOT FIXED" in defects
-    assert defects["NOT FIXED"] > 0
-    expected_unresolved = defects["OPEN"] + defects["PARTIAL"] + defects["NOT FIXED"]
+    # 1. Live DEFECTS.md parity (>= 0 allowed for NOT FIXED)
+    live_defects = parse_defects_summary()
+    assert "NOT FIXED" in live_defects
+    assert live_defects["NOT FIXED"] >= 0
+    expected_live = count_open_defects(live_defects)
+
+    va_live_rows = va.parse_defects()
+    assert va_live_rows is not None
+    va_live_open = [r for r in va_live_rows if r["status"] in ("OPEN", "PARTIAL", "NOT FIXED")]
+    assert len(va_live_open) == expected_live
 
     render_dashboard_html()
-    dash_path = DASHBOARD_PATH
-    content = dash_path.read_text(encoding="utf-8")
-    m_card = re.search(r'Open / Partial (?:/ Not Fixed )?Defects.*?<div class="card-num"[^>]*>\s*(\d+)\s*</div>', content, re.DOTALL)
-    assert m_card is not None
-    assert int(m_card.group(1)) == expected_unresolved
+    live_content = DASHBOARD_PATH.read_text(encoding="utf-8")
+    m_live = re.search(r'Open / Partial (?:/ Not Fixed )?Defects.*?<div class="card-num"[^>]*>\s*(\d+)\s*</div>', live_content, re.DOTALL)
+    assert m_live is not None
+    assert int(m_live.group(1)) == expected_live
+
+    # 2. Isolated synthetic DEFECTS.md with explicit NOT FIXED rows
+    iso_root = tmp_path / "iso_repo"
+    iso_root.mkdir(parents=True, exist_ok=True)
+    fake_defects = iso_root / "DEFECTS.md"
+    fake_defects.write_text(_build_synthetic_defects_md(), encoding="utf-8")
+
+    monkeypatch.setattr("opi.report.DEFECTS_PATH", fake_defects)
+    monkeypatch.setattr(va, "ROOT", iso_root)
+
+    iso_defects = parse_defects_summary()
+    assert iso_defects["NOT FIXED"] == 2
+    expected_iso = count_open_defects(iso_defects)
+    assert expected_iso == 4
+
+    va_iso_rows = va.parse_defects()
+    assert va_iso_rows is not None
+    va_iso_open = [r for r in va_iso_rows if r["status"] in ("OPEN", "PARTIAL", "NOT FIXED")]
+    assert len(va_iso_open) == expected_iso
+
+    render_dashboard_html()
+    iso_content = DASHBOARD_PATH.read_text(encoding="utf-8")
+    m_iso = re.search(r'Open / Partial (?:/ Not Fixed )?Defects.*?<div class="card-num"[^>]*>\s*(\d+)\s*</div>', iso_content, re.DOTALL)
+    assert m_iso is not None
+    assert int(m_iso.group(1)) == expected_iso
 
 
 def test_dashboard_shows_pending_outcomes_table():
@@ -320,3 +397,150 @@ def test_dashboard_excludes_retired_models(tmp_path, monkeypatch):
     assert "v4.0.0-champion" in reg_table_content
     assert "v4.2.0-202611" in reg_table_content
     assert "v4.1.0-202611" not in reg_table_content
+
+
+def _extract_llm_provider_card(html_content: str) -> str:
+    m = re.search(r'<div class="card">\s*<div class="card-label">LLM Provider \(Research\)</div>.*?</div>\s*</div>', html_content, re.DOTALL)
+    assert m is not None, "LLM Provider (Research) card not found in rendered HTML"
+    return m.group(0)
+
+
+def test_dashboard_llm_provider_no_mistral_and_default_openrouter(tmp_path, monkeypatch):
+    """D-026: generate_dashboard_data and render_dashboard_html never emit hardcoded Mistral and reflect config/research_models.json."""
+    monkeypatch.delenv("OPI_LLM_PROVIDER", raising=False)
+    cfg = json.loads((ROOT / "config" / "research_models.json").read_text(encoding="utf-8"))
+    models = cfg["models"]
+    primary_model = models[0]
+    model_count = len(models)
+
+    d = generate_dashboard_data()
+    out = render_dashboard_html(output_dir=tmp_path)
+    content = out.read_text(encoding="utf-8")
+    card_html = _extract_llm_provider_card(content)
+
+    assert "mistral" not in d["autopilot"]["openrouter_status"].lower()
+    assert "mistral" not in content.lower()
+    assert "OpenRouter" in d["autopilot"]["openrouter_status"]
+    assert primary_model in card_html
+    assert str(model_count) in card_html
+    assert "llm_provider_subtitle" in d["autopilot"]
+    assert str(model_count) in d["autopilot"]["llm_provider_subtitle"]
+    assert primary_model in d["autopilot"]["openrouter_status"] or primary_model in d["autopilot"]["llm_provider_subtitle"]
+
+
+def test_dashboard_llm_provider_custom_models_config(tmp_path, monkeypatch):
+    """D-026: Custom research_models.json list (via monkeypatch or parameter) dynamically updates status and card subtitle."""
+    monkeypatch.delenv("OPI_LLM_PROVIDER", raising=False)
+
+    custom_cfg = tmp_path / "custom_research_models.json"
+    custom_cfg.write_text(
+        json.dumps({"models": ["acme/custom-alpha:free", "acme/custom-beta"]}),
+        encoding="utf-8",
+    )
+
+    # 1. Via monkeypatched RESEARCH_MODELS_PATH
+    monkeypatch.setattr("opi.report.RESEARCH_MODELS_PATH", custom_cfg, raising=False)
+    d_mp = generate_dashboard_data()
+    out_mp = render_dashboard_html(output_dir=tmp_path / "dash_mp")
+    card_mp = _extract_llm_provider_card(out_mp.read_text(encoding="utf-8"))
+
+    assert "acme/custom-alpha:free" in card_mp
+    assert "2 model" in card_mp
+    assert "1 fallback" in card_mp
+    assert "free tier" not in card_mp.lower()
+    assert "mistral" not in card_mp.lower()
+    assert d_mp["autopilot"]["llm_primary_model"] == "acme/custom-alpha:free"
+    assert d_mp["autopilot"]["llm_model_count"] == 2
+
+    # 2. Via explicit parameter with single :free model
+    single_cfg = tmp_path / "single_research_models.json"
+    single_cfg.write_text(json.dumps({"models": ["acme/solo-model:free"]}), encoding="utf-8")
+    d_param = generate_dashboard_data(research_models_path=single_cfg)
+    out_param = render_dashboard_html(output_dir=tmp_path / "dash_param", research_models_path=single_cfg)
+    card_param = _extract_llm_provider_card(out_param.read_text(encoding="utf-8"))
+
+    assert "acme/solo-model:free" in card_param
+    assert "1 model" in card_param
+    assert "no fallback" in card_param.lower()
+    assert "free tier" in card_param.lower()
+    assert d_param["autopilot"]["llm_primary_model"] == "acme/solo-model:free"
+    assert d_param["autopilot"]["llm_model_count"] == 1
+
+    # 3. Empty / missing models list must never fall back to static fake model names
+    empty_cfg = tmp_path / "empty_models.json"
+    empty_cfg.write_text(json.dumps({"models": []}), encoding="utf-8")
+    d_empty = generate_dashboard_data(research_models_path=empty_cfg)
+    assert d_empty["autopilot"]["llm_model_count"] == 0
+    assert "unconfigured" in d_empty["autopilot"]["openrouter_status"].lower()
+    assert "mistral" not in d_empty["autopilot"]["openrouter_status"].lower()
+    assert "nemotron" not in d_empty["autopilot"]["openrouter_status"].lower()
+
+
+def test_dashboard_llm_provider_gemini_mock_and_custom_env(tmp_path, monkeypatch):
+    """D-026: OPI_LLM_PROVIDER handles gemini, mock, whitespace/empty default, and custom providers."""
+    # Gemini (with whitespace and uppercase to verify normalization)
+    monkeypatch.setenv("OPI_LLM_PROVIDER", "  GEMINI  ")
+    d_gem = generate_dashboard_data()
+    out_gem = render_dashboard_html(output_dir=tmp_path / "gem")
+    card_gem = _extract_llm_provider_card(out_gem.read_text(encoding="utf-8"))
+    assert "Gemini" in d_gem["autopilot"]["openrouter_status"]
+    assert "gemini-2.5-flash" in card_gem
+    assert "openrouter" not in card_gem.lower()
+    assert "mistral" not in card_gem.lower()
+
+    # Mock
+    monkeypatch.setenv("OPI_LLM_PROVIDER", "mock")
+    d_mock = generate_dashboard_data()
+    out_mock = render_dashboard_html(output_dir=tmp_path / "mock")
+    card_mock = _extract_llm_provider_card(out_mock.read_text(encoding="utf-8"))
+    assert "Mock" in d_mock["autopilot"]["openrouter_status"]
+    assert "Mock" in card_mock
+    assert "openrouter" not in card_mock.lower()
+    assert "mistral" not in card_mock.lower()
+
+    # Unknown / custom provider
+    monkeypatch.setenv("OPI_LLM_PROVIDER", "local-vllm")
+    d_cust = generate_dashboard_data()
+    out_cust = render_dashboard_html(output_dir=tmp_path / "cust")
+    card_cust = _extract_llm_provider_card(out_cust.read_text(encoding="utf-8"))
+    assert "local-vllm" in d_cust["autopilot"]["openrouter_status"]
+    assert "local-vllm" in card_cust
+    assert "mistral" not in card_cust.lower()
+
+    # Empty whitespace string defaults to openrouter
+    monkeypatch.setenv("OPI_LLM_PROVIDER", "   ")
+    d_blank = generate_dashboard_data()
+    assert "OpenRouter" in d_blank["autopilot"]["openrouter_status"]
+
+
+def test_dashboard_html_escapes_dynamic_llm_provider_strings(tmp_path, monkeypatch):
+    """D-026: Rendered dashboard HTML safely escapes dynamic LLM provider status and subtitle strings."""
+    # 1. XSS via OPI_LLM_PROVIDER
+    xss_prov = '<script>alert("xss-prov")</script>'
+    monkeypatch.setenv("OPI_LLM_PROVIDER", xss_prov)
+    out1 = render_dashboard_html(output_dir=tmp_path / "xss1")
+    html1 = out1.read_text(encoding="utf-8")
+    assert xss_prov not in html1
+    assert "&lt;script&gt;alert(" in html1
+
+    # 2. XSS via custom config/research_models.json model name
+    monkeypatch.setenv("OPI_LLM_PROVIDER", "openrouter")
+    xss_model = '<img src=x onerror="alert(2)">:free'
+    bad_cfg = tmp_path / "xss_models.json"
+    bad_cfg.write_text(json.dumps({"models": [xss_model]}), encoding="utf-8")
+    out2 = render_dashboard_html(output_dir=tmp_path / "xss2", research_models_path=bad_cfg)
+    html2 = out2.read_text(encoding="utf-8")
+    assert '<img src=x' not in html2
+    assert "&lt;img src=x" in html2
+
+    # 3. XSS via mocked generate_dashboard_data autopilot status/subtitle
+    d = generate_dashboard_data()
+    d["autopilot"]["openrouter_status"] = '<b>bad</b><script>alert("s")</script>'
+    d["autopilot"]["llm_provider_subtitle"] = '<svg onload="alert(3)">'
+    monkeypatch.setattr("opi.report.generate_dashboard_data", lambda: d)
+    out3 = render_dashboard_html(output_dir=tmp_path / "xss3")
+    html3 = out3.read_text(encoding="utf-8")
+    assert '<script>alert("s")</script>' not in html3
+    assert '<svg onload=' not in html3
+    assert '&lt;script&gt;alert(' in html3
+    assert '&lt;svg onload=' in html3

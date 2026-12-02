@@ -18,6 +18,14 @@ from opi.collect import (
     verify_value_in_html,
     slugify
 )
+from opi.ingest import normalize_url
+from opi.net_guard import (
+    ALLOWED_LLM_HOSTS,
+    NetworkGuardError,
+    SAFE_UI_NET_ERROR,
+    guarded_get,
+    guarded_post,
+)
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 logger = logging.getLogger("opi.research_agent")
@@ -161,13 +169,20 @@ class OpenRouterResearchProvider:
     def refresh_free_models(self) -> List[str]:
         """Query public models endpoint and filter out any model no longer ending in :free."""
         try:
-            r = requests.get(self.models_url, timeout=10)
+            r = guarded_get(
+                self.models_url,
+                timeout=10,
+                allowed_hosts=ALLOWED_LLM_HOSTS,
+                getter=requests.get,
+            )
             if r.status_code == 200:
                 data = r.json().get("data", [])
                 active_free = {m["id"] for m in data if str(m.get("id", "")).endswith(":free")}
                 filtered = [m for m in self.models if m in active_free]
                 if filtered:
                     self.models = filtered
+        except NetworkGuardError:
+            logger.warning(f"Could not refresh models from OpenRouter: {SAFE_UI_NET_ERROR}")
         except Exception as e:
             logger.warning(f"Could not refresh models from OpenRouter: {e}")
         return self.models
@@ -208,7 +223,14 @@ Sources:
 
             for attempt in range(2):
                 try:
-                    resp = requests.post(self.chat_url, headers=headers, json=payload, timeout=30)
+                    resp = guarded_post(
+                        self.chat_url,
+                        headers=headers,
+                        json=payload,
+                        timeout=30,
+                        allowed_hosts=ALLOWED_LLM_HOSTS,
+                        poster=requests.post,
+                    )
                     if resp.status_code == 200:
                         data = resp.json()
                         choices = data.get("choices", [])
@@ -237,6 +259,8 @@ Sources:
                     else:
                         last_error = f"HTTP {resp.status_code}: {resp.text[:200]}"
                         break
+                except NetworkGuardError:
+                    raise
                 except Exception as ex:
                     last_error = str(ex)
                     break
@@ -277,7 +301,14 @@ Sources:
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"temperature": 0.0, "responseMimeType": "application/json"}
         }
-        resp = requests.post(url, headers=headers, json=payload, timeout=30)
+        resp = guarded_post(
+            url,
+            headers=headers,
+            json=payload,
+            timeout=30,
+            allowed_hosts=ALLOWED_LLM_HOSTS,
+            poster=requests.post,
+        )
         if resp.status_code != 200:
             raise RuntimeError(f"Gemini API returned error HTTP {resp.status_code}: {resp.text[:300]}")
             
@@ -382,38 +413,49 @@ def ground_field_proposal(
         except (ValueError, TypeError):
             pass
 
-    # Snapshot retrieval (using html_fixture if provided, or fetching)
+    # Snapshot retrieval: unconditionally enforce approved snapshot set via normalize_url
+    fixtures = html_fixtures or {}
+    normalized_fixtures = {
+        normalize_url(k): v
+        for k, v in fixtures.items()
+        if k != "default" and normalize_url(k)
+    }
+    norm_url = normalize_url(url)
+
     html_override = None
-    if html_fixtures:
-        if url in html_fixtures:
-            html_override = html_fixtures[url]
-        elif "default" in html_fixtures:
-            html_override = html_fixtures["default"]
-        else:
-            # H-11: Restrict requests.get(url) to URLs present in snapshot set
-            return FieldProposal(
-                value=None,
-                source_url=url,
-                page_date=pdate,
-                accessed_on=date.today().isoformat(),
-                snapshot_path=None,
-                snapshot_hash=None,
-                grounding_status="FETCH_FAILED",
-                verbatim_quote=quote,
-                confidence="low"
-            )
+    if norm_url and norm_url in normalized_fixtures:
+        html_override = normalized_fixtures[norm_url]
+    elif "default" in fixtures:
+        html_override = fixtures["default"]
+    else:
+        logger.warning(f"Rejected unapproved URL for {field_name}: {SAFE_UI_NET_ERROR}")
+        return FieldProposal(
+            value=None,
+            source_url=url,
+            page_date=pdate,
+            accessed_on=date.today().isoformat(),
+            snapshot_path=None,
+            snapshot_hash=None,
+            grounding_status="FETCH_FAILED",
+            verbatim_quote=quote,
+            confidence="low"
+        )
 
     if target_dir is None:
         if os.getenv("OPI_ENV") == "test" or "test" in run_id or "mock" in run_id:
             target_dir = ROOT_DIR / "tests" / "fixtures" / "mock_evidence" / run_id
 
-    rel_path, sha_hash, html_content, err = fetch_and_save_research_snapshot(
-        url=url,
-        run_id=run_id,
-        field_name=field_name,
-        html_override=html_override,
-        target_dir=target_dir,
-    )
+    try:
+        rel_path, sha_hash, html_content, err = fetch_and_save_research_snapshot(
+            url=url,
+            run_id=run_id,
+            field_name=field_name,
+            html_override=html_override,
+            target_dir=target_dir,
+        )
+    except NetworkGuardError:
+        logger.warning(f"Snapshot fetch blocked for {field_name}: {SAFE_UI_NET_ERROR}")
+        rel_path, sha_hash, html_content, err = None, None, None, SAFE_UI_NET_ERROR
 
     if err or html_content is None:
         # Fetch failed: do NOT populate value

@@ -33,6 +33,7 @@ The model was evaluated using a strict expanding walk-forward protocol across 20
 - **Live Dashboard (`dashboard/index.html`)**: [https://soul991.github.io/OPI/dashboard/](https://soul991.github.io/OPI/dashboard/) (GitHub Pages is inactive while the repository is private — `has_pages: false`, public URL returns HTTP 404; the live dashboard is committed at `dashboard/index.html` and checked via `scripts/verify_pages.py`'s private-repo local fallback).
 - **Autopilot Operations Guide**: [docs/AUTOPILOT.md](docs/AUTOPILOT.md) (autonomous cloud operations, scheduled pipelines, alert explanations, and human intervention points).
 - **Operational Runbook**: [docs/RUNBOOK.md](docs/RUNBOOK.md) (maintainer operational manual, alerting guide, key rotation, and monthly handover checklist).
+- **Data Provenance Policy**: [docs/data_provenance.md](docs/data_provenance.md) (legacy vs evidenced master tiers, `Paras Healthcare Limited` exception, `data/master_corrections.csv` audit trail, and frozen holdout rules).
 - The registered champion remains `v4.0.0-champion`, with a training window ending 2021-12-31; its artifact hash matches the registry. The master contains 333 IPOs through 2021 and 398 later rows. No training or model promotion was performed for this replay.
 - `predictions/champion_replay_v4.0.0-champion.csv` records inference-only comparisons across the 396 eligible Mainboard rows in `data/ipo_master.csv` dated 2022 onward. The two InvIT/REIT rows are excluded by the model's Mainboard eligibility rule. Replay MAE is 7.98 percentage points and positive/non-positive direction matched 84.3% of the time.
 - This is a retrospective replay using stored historical feature values; it is not a prospectively recorded prediction series, and not every historical feature has a verified pre-listing snapshot. The replay is shown separately from genuine FORWARD predictions and must not be presented as the live track record.
@@ -47,7 +48,7 @@ The model was evaluated using a strict expanding walk-forward protocol across 20
 - **D-010 (Historical GMP Availability)**: GMP quotes are unrecorded for 304 of 333 pre-2022 issues (2010–2021). The model is historically trained largely without GMP and evaluated with verified GMP quotes primarily from 2022 onward; line closed as `ACCEPTED`.
 - **D-011 (Sector Distribution)**: The broad classification "Industrial & Manufacturing" represents 137 of 731 issues (18.74%). While the largest category, it does not dominate the dataset; line closed as `ACCEPTED`.
 - **D-012 (Capital Markets Dry Spell 2012–2014)**: Years 2012–2014 contain very few mainboard IPOs (2012: 11, 2013: 3, 2014: 5). Verified against NSE/BSE official listing notices and Chittorgarh archives as reflecting historical market stagnation; line closed as `ACCEPTED`.
-- **D-013 (Upstream Audit Sample URLs & Snapshots)**: The 15-row duplicate verification and 40-row random audit from Phase 7 contained corrupted upstream URLs (wrong Chittorgarh SME IDs and generic 404s). In Phase 8, 20 audit snapshots were saved under `data/evidence/audit/` documenting this mismatch. Live bulk re-scraping remains blocked by site permissions; those 15 entities carry status `UNVERIFIED` in `phases/Phase 9/duplicate_verification.csv`; line maintained as `PARTIAL`.
+- **D-013 (Upstream Audit Sample URLs & Snapshots)**: `phases/Phase 7/duplicate_verification.csv` (15 rows) and `phases/Phase 7/random_audit.csv` (40 rows) contained stale/fabricated upstream URLs; Phase 8 20-sample verification (`phases/Phase 8/prior_phase_recheck.csv`, snapshots under `data/evidence/audit/`) documented **12** `MISMATCH_WRONG_ENTITY` and **8** `MISMATCH_404_SOURCE` outcomes. None of the 20 sampled URLs, 55 Phase 7 audit URLs, or 12 wrong Chittorgarh IDs appear in `data/ipo_master.csv`, `data/ipo_holdout_test.csv`, `data/gmp_sourced.csv`, `data/excluded_rows.csv`, `predictions/prediction_log.csv`, or active code (`opi/`, `scripts/`, `model/`, `app/`). Those 15 duplicate-check rows keep status `UNVERIFIED` in `phases/Phase 9/duplicate_verification.csv`, historical files remain immutable, and the line is closed as `ACCEPTED`.
 - **D-102 (Transient GitHub Pages Deployment Timeout)**: GitHub Pages deployment run #79 (42227803913) failed after 10m52s due to a one-off platform timeout during artifact file synchronization (`actions/deploy-pages@v5`); subsequent run #80 (42286881687) and later runs completed successfully (49s); closed as `ACCEPTED` platform limitation.
 
 *Disclaimer: This system is a quantitative decision aid and research benchmark only. It does not constitute financial, investment, or trading advice.*
@@ -59,6 +60,7 @@ The model was evaluated using a strict expanding walk-forward protocol across 20
 - **Cleaned Dataset**: 731 Mainboard IPO records (2010 to 2026) in `data/ipo_master.csv`, 100% compliant with audit rules (0 FPOs, 0 unverified duplicates, 0 date-order violations).
 - **GMP Evidence Standard**: 321 verified historical GMP quotes in `data/ipo_master.csv`. All 77 unverified Phase 7 backfill rows lacking evidence snapshots were reverted to `NOT_RECORDED` per Protocol Section 4 and D-001/D-002.
 - **Registry of Excluded Rows**: Full provenance in `data/excluded_rows.csv` and corrections log in `phases/Phase 8/data_corrections.csv`.
+- **Master Evidence & Price Corrections (`D-151` / `D-152`)**: See [docs/data_provenance.md](docs/data_provenance.md) and append-only `data/master_corrections.csv` (legacy rows `0..730` and `Paras Healthcare Limited` retained as `ACCEPTED (legacy)`; post-legacy rows `731+` enforced by `tests/test_data_provenance.py`).
 
 ```
 OPI/
@@ -157,8 +159,8 @@ OPI/
                           ▼                                 ▼
                  ┌──────────────────┐             ┌──────────────────┐
                  │ Streamlit Console│             │ Governed Loop    │
-                 │ (app/main.py)    │             │ (Monthly PR,     │
-                 │                  │             │ Zero Auto-Promote│
+                 │ (app/main.py)    │             │ (Read-Only Cron; │
+                 │                  │             │ Manual Env PR)   │
                  └──────────────────┘             └──────────────────┘
 ```
 
@@ -169,13 +171,36 @@ OPI/
 ### 0. Windows Setup & Environment Notes
 When running pytest on Windows environments where global or external site-packages plugins (such as `pytest-ethereum`) might be loaded by pytest, pass `-p no:pytest_ethereum` or configure `addopts = -p no:pytest_ethereum` in your local pytest flags to prevent unneeded dependency conflicts. In PowerShell, ensure UTF-8 output encoding is active (`$env:PYTHONIOENCODING = "utf-8"`).
 
-
-### 1. Environment Configuration
-Copy `.env.example` to `.env` (gitignored) and configure your LLM provider:
+### 0a. Python 3.11 Local Environment (`.venv311`)
+This project targets Python `3.11` (see `.python-version` and `pyproject.toml`). On macOS with Homebrew Python 3.11, create and verify an isolated hash-verified `.venv311` environment:
 ```bash
-OPI_LLM_PROVIDER=gemini       # Options: gemini, mock (for offline hermetic runs)
-GEMINI_API_KEY=your_key_here
+/opt/homebrew/bin/python3.11 -m venv .venv311
+.venv311/bin/python -m pip install --require-hashes -r requirements.lock
+.venv311/bin/python -m pytest -q
 ```
+
+
+### 1. Environment Configuration & GitHub Secrets
+Set local variables in your shell or gitignored `.env` (no `.env.example` template is committed), and configure repository secrets in GitHub Settings (`OPI_LLM_PROVIDER` defaults to `openrouter` in `opi/research_agent.py` and `scripts/score_ipo.py`; `scripts/score_ipo.py` selects `mock` only under test mode without an API key):
+
+```bash
+OPI_LLM_PROVIDER=openrouter   # Default: openrouter | Options: openrouter, gemini, mock (hermetic offline)
+OPENROUTER_API_KEY=your_key   # Required when OPI_LLM_PROVIDER=openrouter
+```
+
+| Variable / Secret | Default / Source | Workflows Using It | Purpose |
+|---|---|---|---|
+| `OPI_LLM_PROVIDER` | `openrouter` | — | Research LLM backend (`openrouter`, `gemini`, `mock`) |
+| `OPENROUTER_API_KEY` | GitHub Secret | `daily.yml`, `notify.yml` *(env passthrough; unused by `opi.notify_run`)* | OpenRouter API authentication (`opi/research_agent.py`) |
+| `GEMINI_API_KEY` | Local env *(unused in CI)* | None | Unused by all workflows; read locally only when `OPI_LLM_PROVIDER=gemini` |
+| `TELEGRAM_BOT_TOKEN` | GitHub Secret | `notify.yml` | Telegram Bot token (`opi/notify.py`) |
+| `TELEGRAM_CHAT_ID` | GitHub Secret | `notify.yml` | Telegram target chat ID (`opi/notify.py`) |
+| `GITHUB_TOKEN` / `GH_TOKEN` | Built-in `secrets.GITHUB_TOKEN` | `canary.yml`, `daily.yml`, `monthly_retrain.yml`, `notify.yml`, `probe_sources.yml`, `watchdog.yml` | Issue alerting (`manage_alerts.py`), `gh` workflow queries (`watchdog.py`), and git push/PR steps |
+| `GITHUB_RUN_ID` | Runner env (explicit in `notify.yml`) | `canary.yml`, `daily.yml`, `monthly_retrain.yml`, `notify.yml`, `watchdog.yml` | Run traceability (`alert_state.py`, `stage_preview.py`, `probe_sources.py`, `manage_alerts.py`) |
+| `PYTHONPATH` | `.` (workflow env) | `watchdog.yml` | Allows direct `python scripts/watchdog.py` module resolution |
+| `OPI_PROMOTION_APPROVED` | `1` (manual job env) | `monthly_retrain.yml` (`model-promotion`) | Explicit manual promotion gate (`workflow_dispatch` + `model-promotion` environment; `opi/retrain.py`) |
+
+*(Workflows/scripts also rely on standard GitHub Actions variables `GITHUB_EVENT_NAME`, `GITHUB_REPOSITORY`, `GITHUB_SHA`, and `GITHUB_STEP_SUMMARY`.)*
 
 ### 2. Run the Streamlit Analysis Console
 Launch the interactive decision-aid console:
@@ -194,10 +219,12 @@ python -m opi.research_agent --company "HD Fire Protect Limited" --mock
 ```
 
 ### 4. Governed Learning Loop & Promotion Audit
-Audit unlisted vs listed candidate rows for promotion into master:
+Audit unlisted vs listed candidate rows for promotion into master and run read-only shadow/promotion evaluation (dry run):
 ```bash
-python scripts/promote_forward_rows.py --audit
+python scripts/promote_forward_rows.py
+python -m opi.retrain
 ```
+Scheduled monthly runs (`monthly-shadow-audit`) are strictly read-only and upload reports as workflow artifacts. Applying eligible rows (`--apply`) and executing retraining/promotion (`--execute`) requires a manual `workflow_dispatch` trigger under the `model-promotion` GitHub Environment (`OPI_PROMOTION_APPROVED=1`), which opens a Pull Request onto `main` (see [docs/retraining_policy.md](docs/retraining_policy.md) and [docs/audits/governance_decision_D-156.md](docs/audits/governance_decision_D-156.md)).
 
 ### 5. Record an Actual Listing Outcome
 The updater lists pending forward predictions without changing data:
@@ -205,7 +232,14 @@ The updater lists pending forward predictions without changing data:
 python scripts/update_actuals.py
 ```
 
-After an IPO lists, record its **opening/listing price** from an official NSE or BSE page. The command fetches that page itself, checks that the company identifier, listing date, and opening-price quote appear in the fetched content, saves an immutable snapshot and metadata manifest under `data/evidence/actuals/`, computes the gain from the issue price saved with the original prediction, and only then updates the forward log. It refuses non-exchange URLs, redirects away from NSE/BSE, future listing dates, missing quotes, and repeat updates.
+#### Automated Chain (`opi.run_daily` / `--auto`)
+During daily cloud runs (and locally via `python scripts/update_actuals.py --auto --company "<Exact company name>"`), `execute_two_tier_outcome_chain()` attempts verified automated recording after market close (**`>= 16:00 IST`** on listing day via `TIER2B_SAME_DAY_CUTOFF_IST`, or any later date):
+1. **Tier 1 (Official Exchanges)**: NSE/BSE quote/listing open lookup with immutable snapshot + A02 manifest validation.
+2. **Tier 2 (`yfinance` + Independent Second Source + Arbitration)**: `yfinance` first-session open cross-checked against Chittorgarh within symmetric `1.0%` tolerance (`TOLERANCE_PCT`), invoking multi-source arbitration (`record_actual_from_tier2_arbitrated`) if Tier 2 sources diverge beyond `1.0%`.
+3. **Tier 2b Dual Non-Yahoo Fallback (`D-096`, status `PARTIAL` pending live verification)**: If `yfinance` bars are missing/empty/error or symbols are unresolved, automatically triggers `record_actual_from_tier2b()` pairing Chittorgarh with an independent allowlisted source (Groww listing news / `ALLOWED_COLLECTOR_HOSTS` candidates) via `guarded_get`, enforcing strict company-name + listing-date match, NSE/BSE exchange consistency, symmetric `1.0%` agreement tolerance, and A02 evidence parity (`VERIFIED_TIER2B_DUAL_SOURCE`) before updating `predictions/prediction_log.csv`. If verification fails, pending evidence snapshots and Tier 1/2/2b error diagnostics are preserved and the row stays pending.
+
+#### Manual Exchange Evidence Path
+After an IPO lists, if automated tiers stay pending or return `PENDING_REVIEW`, record its **opening/listing price** from an official NSE or BSE page (or saved HTML via `--evidence-file`). The command fetches or validates that page, checks that the company identifier, listing date, and opening-price quote appear in the content, saves an immutable snapshot and metadata manifest under `data/evidence/actuals/`, computes the gain from the issue price saved with the original prediction, and only then updates the forward log. It refuses non-exchange URLs, redirects away from NSE/BSE, future listing dates, missing quotes, and repeat updates.
 
 ```bash
 python scripts/update_actuals.py \

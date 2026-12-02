@@ -4,6 +4,7 @@ Comparison report: 11:45 AM PREVIEW estimate vs final FORWARD estimate vs actual
 Read-only research benchmark. Informs future exploration of intraday subscription modeling.
 """
 
+from datetime import date
 import math
 from pathlib import Path
 import sys
@@ -19,30 +20,47 @@ PREVIEW_LOG = ROOT_DIR / "predictions" / "preview_log.csv"
 PREDICTION_LOG = ROOT_DIR / "predictions" / "prediction_log.csv"
 
 
-def fmt_pct(val: Any) -> str:
-    """Format float percentage safely, never printing +nan%."""
-    if val is None or pd.isna(val) or str(val).strip().lower() == "nan":
-        return "N/A"
+def _safe_finite_float(val: Any) -> Optional[float]:
+    """Parse val as a finite float, returning None for missing, NaN, 'none', or non-finite values."""
+    if val is None or pd.isna(val):
+        return None
+    if str(val).strip().lower() in {"", "nan", "none", "nat"}:
+        return None
     try:
         f_val = float(val)
-        if math.isnan(f_val):
-            return "N/A"
-        return f"{f_val:+.2f}%"
     except Exception:
-        return "N/A"
+        return None
+    return f_val if math.isfinite(f_val) else None
+
+
+def _parse_date(d: Any) -> Optional[date]:
+    """Parse an ISO date or datetime string into a date, returning None for missing/invalid values."""
+    if d is None or pd.isna(d):
+        return None
+    s = str(d).strip()
+    if not s or s.lower() in {"nan", "none", "nat"}:
+        return None
+    try:
+        parsed = pd.to_datetime(s[:10], format="%Y-%m-%d", errors="coerce")
+        if pd.isna(parsed):
+            parsed = pd.to_datetime(s, errors="coerce")
+        if pd.isna(parsed):
+            return None
+        return parsed.date()
+    except Exception:
+        return None
+
+
+def fmt_pct(val: Any) -> str:
+    """Format float percentage safely, never printing +nan%."""
+    f_val = _safe_finite_float(val)
+    return f"{f_val:+.2f}%" if f_val is not None else "N/A"
 
 
 def fmt_err(err: Any) -> str:
     """Format error in percentage points safely."""
-    if err is None or pd.isna(err) or str(err).strip().lower() == "nan":
-        return "N/A"
-    try:
-        f_err = float(err)
-        if math.isnan(f_err):
-            return "N/A"
-        return f"{f_err:.2f} pp"
-    except Exception:
-        return "N/A"
+    f_err = _safe_finite_float(err)
+    return f"{f_err:.2f} pp" if f_err is not None else "N/A"
 
 
 def main() -> None:
@@ -70,15 +88,7 @@ def main() -> None:
     preview_df["norm_company"] = preview_df["company"].astype(str).apply(normalize_company_name)
     forward_df["norm_company"] = forward_df["company"].astype(str).apply(normalize_company_name)
 
-    # Normalize dates as date objects, converting "nan" to None
-    def _parse_date(d: Any) -> Optional[Any]:
-        if not d or str(d).strip().lower() in ("nan", "none", ""):
-            return None
-        try:
-            return pd.to_datetime(str(d).strip()[:10]).date()
-        except Exception:
-            return None
-
+    # Normalize dates as date objects, converting "nan" / "none" to None
     preview_df["close_date_dt"] = preview_df["close_date"].apply(_parse_date)
     forward_df["close_date_dt"] = forward_df["close_date"].apply(_parse_date)
 
@@ -114,8 +124,10 @@ def main() -> None:
     for _, row in merged.iterrows():
         comp = row.get("company", "")
         c_date = row.get("close_date", "")
-        if str(c_date).lower() == "nan":
+        if c_date is None or pd.isna(c_date) or str(c_date).strip().lower() in {"", "nan", "none"}:
             c_date = "N/A"
+        else:
+            c_date = str(c_date).strip()
 
         p_str = fmt_pct(row.get("pred_gain_pct_preview"))
         f_str = fmt_pct(row.get("pred_gain_pct_forward"))
@@ -132,7 +144,11 @@ def main() -> None:
         else:
             print(f"| {comp} | {c_date} | {p_str} | {f_str} | {act_str if act_str != 'N/A' else 'Pending'} | N/A | N/A |")
 
-    resolved_mask = pd.to_numeric(merged["actual_gain_pct"], errors="coerce").notna() & pd.to_numeric(merged["pred_gain_pct_preview"], errors="coerce").notna()
+    resolved_mask = (
+        pd.to_numeric(merged["actual_gain_pct"], errors="coerce").notna()
+        & pd.to_numeric(merged["pred_gain_pct_preview"], errors="coerce").notna()
+        & pd.to_numeric(merged["pred_gain_pct_forward"], errors="coerce").notna()
+    )
     resolved = merged[resolved_mask]
     if len(resolved) > 0:
         p_act = pd.to_numeric(resolved["actual_gain_pct"])

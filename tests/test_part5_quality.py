@@ -303,32 +303,38 @@ def test_all_workflows_concurrency_and_rebase():
 
 
 def test_challenger_retrain_no_window_leakage():
-    """H-21: Verify retrain_challenger rolling origin splits contain zero window leakage across all quarters."""
+    """H-21 / D-140: Verify scripts/retrain_challenger.py enforces holdout isolation and zero window leakage."""
     import pandas as pd
+    from opi.discover import normalize_company_name
+    from scripts.retrain_challenger import run_challenger_comparison
+
     root = Path(__file__).resolve().parents[1]
     master_path = root / "data" / "ipo_master.csv"
+    holdout_path = root / "data" / "ipo_holdout_test.csv"
     assert master_path.exists()
+    assert holdout_path.exists()
 
-    df = pd.read_csv(master_path)
-    df["listing_date"] = pd.to_datetime(df["listing_date"], errors="coerce")
-    df = df.dropna(subset=["listing_date", "listing_gain_pct"]).sort_values("listing_date").reset_index(drop=True)
-    df["quarter"] = df["listing_date"].dt.to_period("Q")
-    test_quarters = sorted([q for q in df["quarter"].dropna().unique() if q >= pd.Period("2022Q1")])
+    holdout_df = pd.read_csv(holdout_path, parse_dates=["listing_date"])
+    holdout_keys = {
+        (normalize_company_name(r["company"]), r["listing_date"].strftime("%Y-%m-%d"))
+        for _, r in holdout_df.iterrows()
+        if pd.notna(r.get("listing_date"))
+    }
 
-    assert len(test_quarters) >= 15, "Must evaluate at least 15 historical walk-forward quarters"
-
-    for q in test_quarters:
-        q_start = q.start_time
-        q_end = q.end_time
-        train_df = df[df["listing_date"] < q_start]
-        test_df = df[(df["listing_date"] >= q_start) & (df["listing_date"] <= q_end)]
-        if len(test_df) == 0 or len(train_df) < 50:
-            continue
-        assert train_df["listing_date"].max() < q_start, f"Window leakage in {q}: train max date >= q_start"
-        assert test_df["listing_date"].min() >= q_start, f"Test start violation in {q}"
-        assert test_df["listing_date"].max() <= q_end, f"Test end violation in {q}"
-        # Assert disjoint sets
-        train_companies = set(train_df["company"].astype(str) + "_" + train_df["listing_date"].astype(str))
-        test_companies = set(test_df["company"].astype(str) + "_" + test_df["listing_date"].astype(str))
-        assert train_companies.isdisjoint(test_companies), f"Overlapping records between train and test in {q}"
+    for rolling_flag in (True, False):
+        res = run_challenger_comparison(master_path, rolling=rolling_flag)
+        assert res["holdout_excluded_count"] == len(holdout_keys)
+        assert res["n_eval"] >= 20
+        assert len(res["fold_audit"]) >= 1
+        for fold in res["fold_audit"]:
+            assert fold["train_max_date"] < fold["eval_min_date"], (
+                f"Challenger window leakage in fold {fold}"
+            )
+            assert fold["eval_min_date"] > fold["champ_train_end"], (
+                f"Champion window leakage in fold {fold}"
+            )
+        for ev in res["evaluated_rows"]:
+            assert ev["listing_date"] > res["champ_train_end"]
+            ev_key = (normalize_company_name(ev["company"]), ev["listing_date"])
+            assert ev_key not in holdout_keys, f"Holdout row leaked into eval: {ev}"
 

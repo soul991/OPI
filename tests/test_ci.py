@@ -3,9 +3,11 @@
 import hashlib
 import json
 import os
+import re
 import sys
 import subprocess
 from pathlib import Path
+from typing import Any
 import pytest
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -146,18 +148,66 @@ def test_pages_published_and_guarded():
 
 
 def test_requirements_lock_and_ci_pinning():
-    """D-059: Pinned requirements.lock exists and workflows install from it."""
+    """D-059: Pinned requirements.lock exists and workflows install from it with --require-hashes."""
     lock_file = ROOT_DIR / "requirements.lock"
     assert lock_file.exists(), "requirements.lock must exist"
     lock_text = lock_file.read_text(encoding="utf-8")
     for pkg in ("pandas==", "numpy==", "scikit-learn==", "joblib==", "yfinance==", "pytest=="):
         assert pkg in lock_text, f"{pkg} must be pinned in requirements.lock"
+    assert "--hash=sha256:" in lock_text, "requirements.lock must carry sha256 hashes"
 
     daily_file = ROOT_DIR / ".github" / "workflows" / "daily.yml"
-    assert "pip install -r requirements.lock" in daily_file.read_text(encoding="utf-8")
+    assert "pip install --require-hashes -r requirements.lock" in daily_file.read_text(encoding="utf-8")
 
     retrain_file = ROOT_DIR / ".github" / "workflows" / "monthly_retrain.yml"
-    assert "pip install -r requirements.lock" in retrain_file.read_text(encoding="utf-8")
+    assert "pip install --require-hashes -r requirements.lock" in retrain_file.read_text(encoding="utf-8")
+
+
+def test_canary_sole_require_hashes_exemption_and_python_311():
+    """Phase 30: canary.yml is the sole workflow exempt from --require-hashes, uses 3.11, and never writes/commits/pushes."""
+    wf_dir = ROOT_DIR / ".github" / "workflows"
+    wf_files = sorted(wf_dir.glob("*.yml"))
+    assert len(wf_files) >= 6
+
+    exempt_wfs = []
+    for wf in wf_files:
+        text = wf.read_text(encoding="utf-8")
+        data = _load_workflow_yaml(wf)
+        jobs = data["jobs"]
+
+        # Every setup-python step across all workflows must target Python 3.11
+        assert "python-version: '3.11'" in text, f"{wf.name} must pin python-version: '3.11'"
+        for job_name, job in jobs.items():
+            for step in job["steps"]:
+                uses = str(step.get("uses", ""))
+                if "actions/setup-python" in uses:
+                    assert str((step.get("with") or {}).get("python-version")) == "3.11", (
+                        f"{wf.name}:{job_name} setup-python must use '3.11'"
+                    )
+
+        if wf.name == "canary.yml":
+            exempt_wfs.append(wf.name)
+            assert "pip install --upgrade -r requirements.txt" in text
+            assert "EXEMPTION" in text or "exempt" in text.lower(), (
+                "canary.yml must document its --require-hashes exemption in a comment"
+            )
+            assert (data.get("permissions") or {}).get("contents") == "read"
+            for job_name, job in jobs.items():
+                for step in job["steps"]:
+                    blob = _step_blob(step)
+                    for forbidden in ("git push", "git commit", "git add", "gh pr create"):
+                        assert forbidden not in blob, f"canary.yml:{job_name} must not run '{forbidden}'"
+        else:
+            install_count = text.count("pip install --require-hashes -r requirements.lock")
+            assert install_count >= len(jobs), (
+                f"{wf.name} must use 'pip install --require-hashes -r requirements.lock' in every job "
+                f"(found {install_count} for {len(jobs)} job(s))"
+            )
+            assert not re.search(r"pip\s+install\s+-r\s+requirements\.lock", text), (
+                f"{wf.name} must not run 'pip install -r requirements.lock' without --require-hashes"
+            )
+
+    assert exempt_wfs == ["canary.yml"]
 
 
 def test_failure_alert_and_force_fail_configured():
@@ -259,4 +309,318 @@ def test_no_workflow_cron_uses_minute_zero_or_thirty():
                     f"{wf.name} has cron '{cron_expr}' with peak minute '{sp}'. Must use off-peak minute (e.g. 17)."
                 )
     assert crons_found >= 4, f"Expected at least 4 scheduled workflow crons, found {crons_found}"
+
+
+def _parse_yaml_scalar(raw: str) -> Any:
+    """Parse a YAML scalar literal cleanly for pure-Python fallback validation."""
+    s = raw.strip()
+    if s in ("true", "True", "TRUE", "yes", "Yes"):
+        return True
+    if s in ("false", "False", "FALSE", "no", "No"):
+        return False
+    if s in ("null", "Null", "NULL", "~", ""):
+        return None
+    if (s.startswith('"') and s.endswith('"')) or (s.startswith("'") and s.endswith("'")):
+        return s[1:-1]
+    if re.fullmatch(r"-?\d+", s):
+        return int(s)
+    if re.fullmatch(r"-?\d+\.\d+", s):
+        return float(s)
+    return s
+
+
+def _strip_yaml_comment(line: str) -> str:
+    in_sq = False
+    in_dq = False
+    for idx, ch in enumerate(line):
+        if ch == "'" and not in_dq:
+            in_sq = not in_sq
+        elif ch == '"' and not in_sq:
+            in_dq = not in_dq
+        elif ch == "#" and not in_sq and not in_dq:
+            if idx == 0 or line[idx - 1].isspace():
+                return line[:idx]
+    return line
+
+
+def _parse_simple_yaml(text: str, wf_name: str) -> dict:
+    """Strict pure-Python YAML block/list/scalar parser for workflows when PyYAML is unavailable."""
+    raw_lines = text.splitlines()
+    tokens = []
+    idx = 0
+    while idx < len(raw_lines):
+        raw_line = raw_lines[idx]
+        if "\t" in raw_line[: len(raw_line) - len(raw_line.lstrip(" \t"))]:
+            raise ValueError(f"{wf_name}:{idx + 1} uses tabs for indentation")
+        cleaned = _strip_yaml_comment(raw_line).rstrip()
+        if not cleaned.strip():
+            idx += 1
+            continue
+        indent = len(cleaned) - len(cleaned.lstrip(" "))
+        content = cleaned.lstrip(" ")
+        tokens.append((indent, content, idx + 1, raw_lines))
+        idx += 1
+
+    # Iterative stack parser supporting mappings, lists of scalars/mappings, and block '|' scalars
+    root: dict = {}
+    stack: list[tuple[int, Any]] = [(-1, root)]
+    i = 0
+    while i < len(tokens):
+        indent, content, line_no, all_lines = tokens[i]
+        while len(stack) > 1 and indent <= stack[-1][0]:
+            stack.pop()
+        container = stack[-1][1]
+
+        if content.startswith("- "):
+            item_text = content[2:].strip()
+            if not isinstance(container, list):
+                raise ValueError(f"{wf_name}:{line_no} unexpected list item")
+            if ":" in item_text and not item_text.startswith(("'", '"')):
+                k, _, v = item_text.partition(":")
+                key = k.strip().strip("'\"")
+                val_raw = v.strip()
+                item_dict: dict = {}
+                container.append(item_dict)
+                if val_raw == "|":
+                    block, i = _consume_block_scalar(all_lines, tokens, i, indent + 2)
+                    item_dict[key] = block
+                    stack.append((indent + 1, item_dict))
+                    continue
+                if val_raw == "":
+                    # Peek next token to distinguish child list vs mapping
+                    next_val: Any = {}
+                    if i + 1 < len(tokens) and tokens[i + 1][1].startswith("- "):
+                        next_val = []
+                    item_dict[key] = next_val
+                    stack.append((indent + 1, item_dict))
+                    stack.append((indent + 2, next_val))
+                else:
+                    item_dict[key] = _parse_yaml_scalar(val_raw)
+                    stack.append((indent + 1, item_dict))
+            else:
+                container.append(_parse_yaml_scalar(item_text))
+            i += 1
+            continue
+
+        if ":" not in content:
+            raise ValueError(f"{wf_name}:{line_no} expected key: value, got {content!r}")
+        k, _, v = content.partition(":")
+        key = k.strip().strip("'\"")
+        val_raw = v.strip()
+        if not isinstance(container, dict):
+            raise ValueError(f"{wf_name}:{line_no} expected mapping container")
+        if val_raw == "|":
+            block, i = _consume_block_scalar(all_lines, tokens, i, indent)
+            container[key] = block
+            continue
+        if val_raw == "":
+            next_val = {}
+            if i + 1 < len(tokens) and tokens[i + 1][0] > indent and tokens[i + 1][1].startswith("- "):
+                next_val = []
+            container[key] = next_val
+            stack.append((indent, next_val))
+        else:
+            container[key] = _parse_yaml_scalar(val_raw)
+        i += 1
+    return root
+
+
+def _consume_block_scalar(all_lines: list[str], tokens: list, cur_idx: int, key_indent: int) -> tuple[str, int]:
+    """Consume a YAML literal block scalar starting after tokens[cur_idx]."""
+    start_raw_idx = tokens[cur_idx][2]  # 1-based line of `key: |` == 0-based index of next line
+    block_lines = []
+    block_indent = None
+    j = start_raw_idx
+    while j < len(all_lines):
+        line = all_lines[j]
+        if not line.strip():
+            block_lines.append("")
+            j += 1
+            continue
+        ind = len(line) - len(line.lstrip(" "))
+        if ind <= key_indent:
+            break
+        if block_indent is None:
+            block_indent = ind
+        block_lines.append(line[block_indent:] if len(line) >= block_indent else line.lstrip(" "))
+        j += 1
+    next_tok = cur_idx + 1
+    while next_tok < len(tokens) and tokens[next_tok][2] <= j:
+        next_tok += 1
+    return "\n".join(block_lines).rstrip("\n"), next_tok
+
+
+def _load_workflow_yaml(wf_path: Path) -> dict:
+    """Parse a GitHub Actions workflow YAML safely using PyYAML when present or strict fallback."""
+    text = wf_path.read_text(encoding="utf-8")
+    try:
+        import yaml  # type: ignore
+
+        data = yaml.safe_load(text)
+    except ModuleNotFoundError:
+        data = _parse_simple_yaml(text, wf_path.name)
+    assert isinstance(data, dict), f"{wf_path.name} must parse as a YAML mapping"
+    return data
+
+
+def _workflow_on_block(data: dict, wf_name: str) -> dict:
+    """Return workflow `on:` mapping, handling PyYAML 1.1 boolean `True` key."""
+    on_block = data["on"] if "on" in data else data.get(True)
+    assert isinstance(on_block, dict) and len(on_block) > 0, (
+        f"{wf_name} must define a non-empty `on:` trigger mapping"
+    )
+    return on_block
+
+
+def _step_blob(step: dict) -> str:
+    """Serialize all fields of a workflow step for deterministic inspection."""
+    return json.dumps(step, sort_keys=True)
+
+
+def test_all_workflow_yamls_parse_validly_with_pyyaml():
+    """Every .yml file in .github/workflows/ must parse cleanly via yaml.safe_load with valid triggers and jobs."""
+    wf_dir = ROOT_DIR / ".github" / "workflows"
+    wf_files = sorted(wf_dir.glob("*.yml"))
+    expected = {
+        "canary.yml",
+        "daily.yml",
+        "monthly_retrain.yml",
+        "notify.yml",
+        "probe_sources.yml",
+        "watchdog.yml",
+    }
+    assert expected.issubset({p.name for p in wf_files}), (
+        f"Missing expected workflow files: {expected - {p.name for p in wf_files}}"
+    )
+
+    for wf in wf_files:
+        data = _load_workflow_yaml(wf)
+        _workflow_on_block(data, wf.name)
+        jobs = data.get("jobs")
+        assert isinstance(jobs, dict) and len(jobs) > 0, f"{wf.name} must define at least one job"
+        for job_name, job in jobs.items():
+            assert isinstance(job, dict), f"{wf.name}:{job_name} must be a mapping"
+            steps = job.get("steps")
+            assert isinstance(steps, list) and len(steps) > 0, (
+                f"{wf.name}:{job_name} must define a non-empty steps list"
+            )
+            for idx, step in enumerate(steps):
+                assert isinstance(step, dict), f"{wf.name}:{job_name} step #{idx} must be a mapping"
+                assert "uses" in step or "run" in step, (
+                    f"{wf.name}:{job_name} step #{idx} must define 'uses' or 'run'"
+                )
+
+
+def test_scheduled_workflows_forbid_execute_apply_and_promotion_env():
+    """Scheduled workflows and jobs must never run --execute, --apply, or OPI_PROMOTION_APPROVED."""
+    wf_dir = ROOT_DIR / ".github" / "workflows"
+    scheduled_names = set()
+    forbidden_tokens = ("--execute", "--apply", "OPI_PROMOTION_APPROVED")
+
+    for wf in sorted(wf_dir.glob("*.yml")):
+        data = _load_workflow_yaml(wf)
+        on_block = _workflow_on_block(data, wf.name)
+        if "schedule" not in on_block or not on_block["schedule"]:
+            continue
+        scheduled_names.add(wf.name)
+
+        for job_name, job in data["jobs"].items():
+            # Skip strictly manual-only jobs explicitly gated to workflow_dispatch
+            if str(job.get("if", "")).strip() == "github.event_name == 'workflow_dispatch'":
+                continue
+            for idx, step in enumerate(job["steps"]):
+                blob = _step_blob(step)
+                for token in forbidden_tokens:
+                    assert token not in blob, (
+                        f"Scheduled workflow {wf.name} job '{job_name}' step #{idx} "
+                        f"must not contain '{token}'"
+                    )
+
+    assert scheduled_names == {"canary.yml", "daily.yml", "monthly_retrain.yml", "watchdog.yml"}
+
+
+def test_scheduled_read_only_workflows_forbid_git_mutations_and_enforce_permissions():
+    """monthly-shadow-audit and canary.yml never git push/commit; daily/watchdog stay strictly bounded."""
+    wf_dir = ROOT_DIR / ".github" / "workflows"
+
+    # 1. monthly_retrain.yml::monthly-shadow-audit must be strictly read-only
+    retrain_data = _load_workflow_yaml(wf_dir / "monthly_retrain.yml")
+    assert (retrain_data.get("permissions") or {}).get("contents") == "read"
+    audit_job = retrain_data["jobs"]["monthly-shadow-audit"]
+    assert (audit_job.get("permissions") or {}).get("contents") == "read"
+    for idx, step in enumerate(audit_job["steps"]):
+        blob = _step_blob(step)
+        for forbidden in ("git push", "git commit", "gh pr create"):
+            assert forbidden not in blob, (
+                f"monthly-shadow-audit step #{idx} must not run '{forbidden}'"
+            )
+
+    # 2. canary.yml must be contents: read and never git push/commit
+    canary_data = _load_workflow_yaml(wf_dir / "canary.yml")
+    assert (canary_data.get("permissions") or {}).get("contents") == "read"
+    for job_name, job in canary_data["jobs"].items():
+        job_perms = job.get("permissions") or {}
+        if "contents" in job_perms:
+            assert job_perms["contents"] == "read"
+        for idx, step in enumerate(job["steps"]):
+            blob = _step_blob(step)
+            for forbidden in ("git push", "git commit"):
+                assert forbidden not in blob, (
+                    f"canary.yml job '{job_name}' step #{idx} must not run '{forbidden}'"
+                )
+
+    # 3. daily.yml may commit/push only predictions/dashboard/evidence/research_runs (never model/master)
+    daily_data = _load_workflow_yaml(wf_dir / "daily.yml")
+    for job_name, job in daily_data["jobs"].items():
+        for idx, step in enumerate(job["steps"]):
+            run_cmd = str(step.get("run", ""))
+            if "git push" in run_cmd or "git commit" in run_cmd:
+                assert step.get("id") == "commit_and_push", (
+                    f"Unexpected git mutation in daily.yml:{job_name} step #{idx}"
+                )
+                assert "model/" not in run_cmd and "ipo_master.csv" not in run_cmd
+
+    # 4. watchdog.yml has no git push/commit in its YAML steps (keepalive only updates heartbeat)
+    watchdog_data = _load_workflow_yaml(wf_dir / "watchdog.yml")
+    for job_name, job in watchdog_data["jobs"].items():
+        for idx, step in enumerate(job["steps"]):
+            blob = _step_blob(step)
+            assert "git push" not in blob and "git commit" not in blob, (
+                f"watchdog.yml:{job_name} step #{idx} must not run git push/commit directly"
+            )
+
+
+def test_promotion_gate_and_manual_only_workflows():
+    """model-promotion is workflow_dispatch-only with environment gate; notify/probe_sources have no schedule."""
+    wf_dir = ROOT_DIR / ".github" / "workflows"
+
+    retrain_data = _load_workflow_yaml(wf_dir / "monthly_retrain.yml")
+    retrain_on = _workflow_on_block(retrain_data, "monthly_retrain.yml")
+    assert "schedule" in retrain_on and "workflow_dispatch" in retrain_on
+
+    promo_job = retrain_data["jobs"]["model-promotion"]
+    assert str(promo_job.get("if", "")).strip() == "github.event_name == 'workflow_dispatch'"
+    assert promo_job.get("environment") == "model-promotion"
+    needs = promo_job.get("needs")
+    assert needs == "monthly-shadow-audit" or (isinstance(needs, list) and "monthly-shadow-audit" in needs)
+    promo_perms = promo_job.get("permissions") or {}
+    assert promo_perms.get("contents") == "write"
+    assert promo_perms.get("pull-requests") == "write"
+    for idx, step in enumerate(promo_job["steps"]):
+        assert "git push origin main" not in _step_blob(step), (
+            f"model-promotion step #{idx} must never push directly to main"
+        )
+
+    for manual_wf in ("notify.yml", "probe_sources.yml"):
+        data = _load_workflow_yaml(wf_dir / manual_wf)
+        on_block = _workflow_on_block(data, manual_wf)
+        assert "schedule" not in on_block, f"{manual_wf} must NOT have a schedule trigger"
+        assert "workflow_dispatch" in on_block, f"{manual_wf} must support workflow_dispatch"
+        for job_name, job in data["jobs"].items():
+            for idx, step in enumerate(job["steps"]):
+                blob = _step_blob(step)
+                for forbidden in ("--execute", "--apply", "OPI_PROMOTION_APPROVED"):
+                    assert forbidden not in blob, (
+                        f"{manual_wf}:{job_name} step #{idx} must not contain '{forbidden}'"
+                    )
 

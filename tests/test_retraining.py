@@ -38,20 +38,138 @@ def test_retrain_challenger_preserves_champion():
     assert reg_before == reg_after, "retrain_challenger.py illegally modified model/registry.json!"
 
 
-def test_retrain_challenger_returns_governance_metrics():
-    """Verify that run_challenger_comparison returns all policy checklist metrics."""
+def _build_synthetic_challenger_fixture(tmp_path: Path) -> dict:
+    """Create isolated synthetic master, holdout, and registry fixtures in tmp_path."""
+    import pandas as pd
+
+    sectors = [
+        "IT & Technology",
+        "Industrial & Manufacturing",
+        "Healthcare & Pharma",
+        "Financial Services",
+        "Consumer & Retail",
+    ]
+    exchanges = ["BOTH", "NSE", "BSE"]
+
+    def _row(idx: int, company: str, listing_date_str: str, gain_override: float | None = None) -> dict:
+        ld_ts = pd.Timestamp(listing_date_str)
+        issue_price = 100.0 + (idx % 10) * 45.0
+        sub_qib = round(1.5 + (idx % 11) * 7.5, 2)
+        sub_nii = round(1.2 + (idx % 9) * 5.0, 2)
+        sub_retail = round(0.9 + (idx % 8) * 2.5, 2)
+        sub_total = round(0.5 * sub_qib + 0.15 * sub_nii + 0.35 * sub_retail, 2)
+        gmp_pct = round(-8.0 + (idx % 14) * 4.5, 2)
+        gain = (
+            gain_override
+            if gain_override is not None
+            else round(0.75 * gmp_pct + 0.15 * sub_total + ((idx % 7) - 3) * 4.5, 2)
+        )
+        return {
+            "company": company,
+            "sector": sectors[idx % len(sectors)],
+            "exchange": exchanges[idx % len(exchanges)],
+            "open_date": (ld_ts - pd.Timedelta(days=6)).strftime("%Y-%m-%d"),
+            "close_date": (ld_ts - pd.Timedelta(days=4)).strftime("%Y-%m-%d"),
+            "listing_date": ld_ts.strftime("%Y-%m-%d"),
+            "issue_price": issue_price,
+            "issue_size_cr": 200.0 + (idx % 14) * 150.0,
+            "fresh_issue_pct": 60.0 if idx % 2 == 0 else 100.0,
+            "ofs_pct": 40.0 if idx % 2 == 0 else 0.0,
+            "lot_size": 25 + (idx % 5) * 15,
+            "sub_qib": sub_qib,
+            "sub_nii": sub_nii,
+            "sub_retail": sub_retail,
+            "sub_total": sub_total,
+            "pe_ratio": round(15.0 + (idx % 10) * 4.0, 2),
+            "peer_median_pe": round(18.0 + (idx % 8) * 3.5, 2),
+            "roe": round(12.0 + (idx % 6) * 2.5, 2),
+            "roce": round(14.0 + (idx % 6) * 2.5, 2),
+            "debt_equity": round(0.1 + (idx % 5) * 0.25, 2),
+            "revenue_growth_pct": round(10.0 + (idx % 7) * 5.0, 2),
+            "pat_margin_pct": round(6.0 + (idx % 5) * 3.0, 2),
+            "gmp_pct": gmp_pct,
+            "nifty_30d_return": round(-2.0 + (idx % 9) * 0.8, 2),
+            "india_vix": round(12.0 + (idx % 6) * 1.4, 2),
+            "recent_ipo_avg_gain": round(8.0 + (idx % 8) * 2.0, 2),
+            "listing_price": round(issue_price * (1.0 + gain / 100.0), 2),
+            "listing_gain_pct": gain,
+            "label_good": int(gain > 10.0),
+            "source_urls": "https://example.com/synthetic-ipo",
+            "notes": "synthetic test row",
+            "year": int(ld_ts.year),
+            "gmp_status": "OBSERVED",
+        }
+
+    rows = []
+    holdout_rows = []
+    idx = 0
+    train_start = pd.Timestamp("2023-06-01")
+    for k in range(70):
+        d = (train_start + pd.Timedelta(days=k * 10)).strftime("%Y-%m-%d")
+        if k == 69:
+            d = "2025-05-28"
+        rows.append(_row(idx, f"TrainCo {k:02d} Limited", d))
+        idx += 1
+
+    post_dates = pd.date_range("2025-06-05", periods=37, freq="10D").strftime("%Y-%m-%d").tolist()
+    for k, d in enumerate(post_dates):
+        rows.append(_row(idx, f"PostCo {k:02d} Limited", d))
+        idx += 1
+
+    holdout_dates = pd.date_range("2025-06-10", periods=15, freq="21D").strftime("%Y-%m-%d").tolist()
+    for k, d in enumerate(holdout_dates):
+        m_row = _row(idx, f"HoldoutCo {k:02d} Limited", d, gain_override=999.0)
+        rows.append(m_row)
+        holdout_rows.append(m_row)
+        idx += 1
+
+    master_path = tmp_path / "synthetic_ipo_master.csv"
+    holdout_path = tmp_path / "synthetic_ipo_holdout_test.csv"
+    pd.DataFrame(rows).to_csv(master_path, index=False)
+    pd.DataFrame(holdout_rows).drop(columns=["year", "gmp_status"]).to_csv(holdout_path, index=False)
+
+    reg = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    champ = reg["active_champion"]
+    reg["models"][champ]["training_window"] = "2010-01-04 to 2025-05-28"
+    reg["models"][champ]["conformal_half_width_80"] = 23.13
+    reg_path = tmp_path / "registry.json"
+    reg_path.write_text(json.dumps(reg, indent=2), encoding="utf-8")
+
+    return {
+        "master_path": master_path,
+        "holdout_path": holdout_path,
+        "registry_path": reg_path,
+        "n_eval": len(post_dates),
+        "n_holdout": len(holdout_rows),
+    }
+
+
+def test_retrain_challenger_returns_governance_metrics(tmp_path: Path):
+    """Verify that run_challenger_comparison returns all leak-free policy checklist metrics."""
     from scripts.retrain_challenger import run_challenger_comparison
 
-    res = run_challenger_comparison(MASTER_DATA, rolling=False)
+    fx = _build_synthetic_challenger_fixture(tmp_path)
+    res = run_challenger_comparison(
+        fx["master_path"],
+        rolling=False,
+        holdout_path=fx["holdout_path"],
+        registry_path=fx["registry_path"],
+    )
     required_keys = [
         "mae_champ", "mae_challenger", "point_diff", "ci_95",
         "ece_champ", "ece_challenger", "brier_champ", "brier_challenger",
         "auc_champ", "auc_challenger", "champ_cov", "chall_cov",
-        "eligible_for_review"
+        "eligible_for_review", "n_eval", "champ_half_width", "chall_half_width",
+        "holdout_excluded_count", "champ_train_end", "chall_train_end", "status",
     ]
     for k in required_keys:
         assert k in res, f"Missing key '{k}' in challenger evaluation output dictionary"
         assert res[k] is not None, f"Key '{k}' in challenger output must not be None"
+    assert res["holdout_excluded_count"] == fx["n_holdout"] == 15
+    assert res["n_eval"] == fx["n_eval"] == 37
+    assert res["champ_train_end"] == "2025-05-28"
+    assert isinstance(res["chall_half_width"], float)
+    assert res["chall_half_width"] != res["champ_half_width"]
 
 
 def test_refactored_scripts_run_cleanly():
@@ -75,31 +193,76 @@ def test_refactored_scripts_run_cleanly():
 
 
 def test_retrain_challenger_generates_markdown_report(tmp_path):
-    """D-083: Verify retrain_challenger.py writes comparison markdown report when requested."""
+    """D-083 / D-140: Verify retrain_challenger.py writes leak-free comparison markdown report."""
     from scripts.retrain_challenger import run_challenger_comparison
+    fx = _build_synthetic_challenger_fixture(tmp_path)
     report_file = tmp_path / "challenger_report.md"
 
-    run_challenger_comparison(MASTER_DATA, rolling=False, report_path=report_file)
+    run_challenger_comparison(
+        fx["master_path"],
+        rolling=False,
+        report_path=report_file,
+        holdout_path=fx["holdout_path"],
+        registry_path=fx["registry_path"],
+    )
     assert report_file.exists(), "Markdown comparison report must be generated"
     content = report_file.read_text(encoding="utf-8")
     assert "# Monthly Challenger Model Evaluation Report" in content
     assert "Point MAE" in content
     assert "Governance Decision" in content
     assert "Champion Artifact" in content
+    assert f"n={fx['n_eval']}" in content
+    assert "Holdout Rows Excluded" in content
+    assert f"`{fx['n_holdout']}`" in content
+    assert "Challenger 80% Conformal Half-Width" in content
+
+
+def _split_workflow_jobs(content: str) -> tuple[str, str]:
+    """Extract monthly-shadow-audit and model-promotion job blocks from monthly_retrain.yml."""
+    audit_marker = "\n  monthly-shadow-audit:\n"
+    promo_marker = "\n  model-promotion:\n"
+    assert audit_marker in content, "monthly_retrain.yml must define job 'monthly-shadow-audit'"
+    assert promo_marker in content, "monthly_retrain.yml must define job 'model-promotion'"
+    audit_idx = content.index(audit_marker)
+    promo_idx = content.index(promo_marker)
+    assert audit_idx < promo_idx, "monthly-shadow-audit must appear before model-promotion"
+    return content[audit_idx:promo_idx], content[promo_idx:]
 
 
 def test_monthly_retrain_workflow_opens_pr():
-    """D-083: Verify monthly_retrain.yml applies promotions and configures retraining step."""
+    """D-083 / D-156: Scheduled audit is strictly read-only; promotion runs only via workflow_dispatch + model-promotion env PR."""
     wf_path = ROOT / ".github" / "workflows" / "monthly_retrain.yml"
     assert wf_path.exists(), ".github/workflows/monthly_retrain.yml must exist"
     content = wf_path.read_text(encoding="utf-8")
 
-    # Workflow must apply promotions
-    assert "python scripts/promote_forward_rows.py --apply" in content
-    # Workflow must generate report
-    assert "python scripts/retrain_challenger.py --no-rolling --report docs/monthly_challenger_comparison.md" in content
-    # Workflow must push changes or create PR
-    assert "git push origin" in content or "gh pr create" in content
+    # Direct push to main is strictly forbidden anywhere in monthly_retrain.yml
+    assert "git push origin main" not in content, "monthly_retrain.yml must NEVER push directly to main"
+
+    audit_job, promo_job = _split_workflow_jobs(content)
+
+    # Job 1: monthly-shadow-audit (runs on schedule & workflow_dispatch, strictly READ-ONLY)
+    assert "contents: read" in audit_job, "monthly-shadow-audit must use read-only contents permission"
+    assert "contents: write" not in audit_job, "monthly-shadow-audit must NOT request contents: write"
+    assert "python scripts/promote_forward_rows.py" in audit_job
+    assert "--apply" not in audit_job, "monthly-shadow-audit must NEVER pass --apply"
+    assert "python -m opi.retrain" in audit_job
+    assert "--execute" not in audit_job, "monthly-shadow-audit must NEVER pass --execute"
+    assert "OPI_PROMOTION_APPROVED" not in audit_job, "monthly-shadow-audit must NEVER set OPI_PROMOTION_APPROVED"
+    assert "git push" not in audit_job, "monthly-shadow-audit must NEVER git push"
+    assert "gh pr create" not in audit_job, "monthly-shadow-audit must NEVER open PRs"
+    assert "python scripts/retrain_challenger.py --no-rolling --report" in audit_job
+    assert "actions/upload-artifact@" in audit_job, "monthly-shadow-audit must upload audit & comparison artifacts"
+
+    # Job 2: model-promotion (workflow_dispatch only, environment: model-promotion, opens PR)
+    assert "if: github.event_name == 'workflow_dispatch'" in promo_job
+    assert "environment: model-promotion" in promo_job
+    assert "contents: write" in promo_job
+    assert "pull-requests: write" in promo_job
+    assert "python scripts/promote_forward_rows.py --apply" in promo_job
+    assert "OPI_PROMOTION_APPROVED=1 python -m opi.retrain --execute" in promo_job
+    assert "python scripts/retrain_challenger.py --no-rolling --report docs/monthly_challenger_comparison.md" in promo_job
+    assert "gh pr create" in promo_job, "model-promotion must open a Pull Request via gh pr create"
+    assert "--base main" in promo_job, "gh pr create must target main"
 
 
 def test_promote_forward_rows_byte_identical_existing(tmp_path):
@@ -375,4 +538,155 @@ def test_train_monthly_shadow_model_coverage_floor_74_75_80(tmp_path: Path, monk
         as_of_date=date(2026, 11, 1),
     )
     assert res_80["conformal_cal_coverage"] == 0.80
+
+
+# ==============================================================================
+# Phase 29 Part 4 (A08 / D-156): CLI Execution Gate & Dry-Run Isolation Tests
+# ==============================================================================
+
+def test_monthly_retrain_cli_dry_run_preserves_registry_and_logs(tmp_path: Path, monkeypatch, capsys):
+    """D-156: Default CLI dry-run (no --execute) trains in temp, runs dry-run promotion eval, and mutates zero files."""
+    import hashlib
+    import pandas as pd
+    import opi.retrain
+
+    shadow_art = tmp_path / "shadow_v4.1.joblib"
+    shadow_bytes = b"dummy-shadow-artifact-for-dry-run-test"
+    shadow_art.write_bytes(shadow_bytes)
+    shadow_sha = hashlib.sha256(shadow_bytes).hexdigest()
+
+    test_reg = tmp_path / "registry.json"
+    init_reg = {
+        "active_champion": "v4.0.0-champion",
+        "models": {
+            "v4.0.0-champion": {
+                "model_version": "v4.0.0-champion",
+                "artifact_path": str(ROOT / "model" / "ipo_model_phase4.joblib"),
+                "champion": True,
+                "role": "champion",
+                "sha256": json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))["models"]["v4.0.0-champion"]["sha256"],
+                "training_window": "2010-01-04 to 2025-05-28",
+            },
+            "v4.1.0-202611": {
+                "model_version": "v4.1.0-202611",
+                "artifact_path": str(shadow_art),
+                "champion": False,
+                "role": "shadow",
+                "sha256": shadow_sha,
+                "training_window": "2010-01-04 to 2026-10-01",
+                "conformal_half_width_80": 15.0,
+            },
+        },
+    }
+    test_reg.write_text(json.dumps(init_reg, indent=2), encoding="utf-8")
+    reg_before = test_reg.read_text(encoding="utf-8")
+
+    # Seed 25 paired prospective predictions that would PROMOTE if --execute were passed
+    mv_rows, pl_rows = [], []
+    for i in range(25):
+        co = f"DryRunCo_{i}"
+        ld = f"2026-11-{i + 1:02d}"
+        sa = "2026-10-31T10:00:00+05:30"
+        mv_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "model_version": "v4.0.0-champion", "role": "champion", "pred_gain_pct": 25.0, "pred_prob_gt10": 0.60, "backfilled": False})
+        mv_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "model_version": "v4.1.0-202611", "role": "shadow", "pred_gain_pct": 21.0, "pred_prob_gt10": 0.90, "backfilled": False})
+        pl_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "status": "FORWARD", "actual_gain_pct": 20.0, "pred_gain_pct": 25.0, "pred_prob_gt10": 0.60, "notes": ""})
+    test_mv = tmp_path / "model_versions.csv"
+    test_pl = tmp_path / "prediction_log.csv"
+    pd.DataFrame(mv_rows).to_csv(test_mv, index=False)
+    pd.DataFrame(pl_rows).to_csv(test_pl, index=False)
+
+    test_challengers = tmp_path / "challengers"
+    test_promo_log = tmp_path / "promotions_log.csv"
+
+    monkeypatch.setattr(opi.retrain, "REGISTRY_PATH", test_reg)
+    monkeypatch.setattr(opi.retrain, "CHALLENGERS_DIR", test_challengers)
+    monkeypatch.setattr(opi.retrain, "PROMOTIONS_LOG_PATH", test_promo_log)
+    monkeypatch.setattr(opi.retrain, "MODEL_VERSIONS_PATH", test_mv)
+    monkeypatch.setattr(opi.retrain, "PREDICTION_LOG_PATH", test_pl)
+    monkeypatch.delenv("OPI_PROMOTION_APPROVED", raising=False)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+
+    rc = opi.retrain.run_monthly_retrain_cli([])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "DRY RUN" in out
+    assert "--execute flag not provided" in out
+    assert test_reg.read_text(encoding="utf-8") == reg_before
+    assert not test_challengers.exists()
+    assert not test_promo_log.exists()
+
+
+def test_monthly_retrain_cli_execute_requires_approval_and_blocks_schedule(monkeypatch):
+    """D-156: run_monthly_retrain_cli(['--execute']) refuses without OPI_PROMOTION_APPROVED=1 or on schedule."""
+    import opi.retrain
+
+    called = {"train": False, "eval": False}
+
+    def forbid_train(*args, **kwargs):
+        called["train"] = True
+        raise AssertionError("train_monthly_shadow_model must NOT be called when --execute is refused")
+
+    def forbid_eval(*args, **kwargs):
+        called["eval"] = True
+        raise AssertionError("evaluate_shadow_promotions must NOT be called when --execute is refused")
+
+    monkeypatch.setattr(opi.retrain, "train_monthly_shadow_model", forbid_train)
+    monkeypatch.setattr(opi.retrain, "evaluate_shadow_promotions", forbid_eval)
+
+    # 1. Missing OPI_PROMOTION_APPROVED
+    monkeypatch.delenv("OPI_PROMOTION_APPROVED", raising=False)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    with pytest.raises(RuntimeError, match="OPI_PROMOTION_APPROVED=1"):
+        opi.retrain.run_monthly_retrain_cli(["--execute"])
+
+    # 2. Non-'1' OPI_PROMOTION_APPROVED values rejected
+    for bad_val in ("0", "true", "yes", ""):
+        monkeypatch.setenv("OPI_PROMOTION_APPROVED", bad_val)
+        with pytest.raises(RuntimeError, match="OPI_PROMOTION_APPROVED=1"):
+            opi.retrain.run_monthly_retrain_cli(["--execute"])
+
+    # 3. Schedule rejected even when OPI_PROMOTION_APPROVED=1
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    monkeypatch.setenv("OPI_PROMOTION_APPROVED", "1")
+    with pytest.raises(RuntimeError, match="schedule"):
+        opi.retrain.run_monthly_retrain_cli(["--execute"])
+
+    assert called == {"train": False, "eval": False}
+
+
+def test_monthly_retrain_cli_execute_allows_approved_non_schedule(monkeypatch):
+    """D-156: run_monthly_retrain_cli(['--execute']) proceeds only on non-schedule + OPI_PROMOTION_APPROVED=1."""
+    import opi.retrain
+
+    events = []
+
+    def mock_train(*args, **kwargs):
+        events.append(("train", kwargs))
+        return {
+            "model_version": "v4.3.0-202612",
+            "artifact_path": "model/challengers/v4.3.0-202612.joblib",
+            "sha256": "a" * 64,
+            "train_rows": 600,
+            "training_window": "2010-01-04 to 2026-11-30",
+            "conformal_half_width_80": 20.0,
+            "conformal_cal_coverage": 0.80,
+            "active_champion": "v4.0.0-champion",
+        }
+
+    def mock_eval(*args, **kwargs):
+        events.append(("eval", kwargs))
+        return []
+
+    monkeypatch.setattr(opi.retrain, "train_monthly_shadow_model", mock_train)
+    monkeypatch.setattr(opi.retrain, "evaluate_shadow_promotions", mock_eval)
+    monkeypatch.setattr("opi.report.render_dashboard_html", lambda *a, **kw: None)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    monkeypatch.setenv("OPI_PROMOTION_APPROVED", "1")
+
+    rc = opi.retrain.run_monthly_retrain_cli(["--execute"])
+    assert rc == 0
+    assert len(events) == 2
+    assert events[0][0] == "train"
+    assert events[1] == ("eval", {"execute": True})
+
 

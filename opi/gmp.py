@@ -13,6 +13,8 @@ from typing import Optional, Dict
 import requests
 from bs4 import BeautifulSoup
 
+from opi.net_guard import guarded_get
+
 ROOT_DIR = Path(__file__).resolve().parents[1]
 INVESTORGAIN_LIST_URL = "https://www.investorgain.com/report/live-ipo-gmp/331/"
 DEFAULT_HEADERS = {
@@ -65,7 +67,7 @@ def fetch_live_gmp_list(allow_network: bool = True, timeout: int = 12) -> Option
     if not allow_network:
         return None
     try:
-        resp = requests.get(INVESTORGAIN_LIST_URL, headers=DEFAULT_HEADERS, timeout=timeout)
+        resp = guarded_get(INVESTORGAIN_LIST_URL, headers=DEFAULT_HEADERS, timeout=timeout, getter=requests.get)
         if resp.status_code == 200:
             _LIST_HTML_CACHE = resp.text
             return resp.text

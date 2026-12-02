@@ -191,10 +191,12 @@ def test_verify_pages_default_save_check_is_none():
 
 
 def test_pyproject_toml_project_metadata():
-    """pyproject.toml must contain [project] table and requires-python = '>=3.11'."""
+    """pyproject.toml must contain [project] table and requires-python = '>=3.11,<3.12'."""
     content = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert "[project]" in content
-    assert 'requires-python = ">=3.11"' in content
+    assert 'requires-python = ">=3.11,<3.12"' in content
+    assert (ROOT / ".python-version").read_text(encoding="utf-8").strip() == "3.11"
+    assert ".venv311/" in (ROOT / ".gitignore").read_text(encoding="utf-8")
 
 
 def test_notify_exponential_backoff_and_retry_after():

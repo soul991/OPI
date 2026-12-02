@@ -278,9 +278,9 @@ def test_ingest_ipo_data_no_save_evidence(tmp_path, monkeypatch):
         company="Test Preview IPO",
         listing_date="2026-12-03",
         close_date="2026-11-30",
-        overview_url="https://example.com/overview",
-        subscription_url="https://example.com/subscription",
-        gmp_url="https://example.com/gmp",
+        overview_url="https://www.chittorgarh.com/ipo/overview/101/",
+        subscription_url="https://www.chittorgarh.com/ipo_subscription/subscription/101/",
+        gmp_url="https://www.investorgain.com/gmp/test-preview-ipo/101/",
         save_evidence=False,
     )
 
@@ -305,7 +305,101 @@ def test_ingest_ipo_data_no_save_evidence(tmp_path, monkeypatch):
             company="Test Preview IPO",
             listing_date="2026-12-03",
             close_date="2026-11-30",
-            overview_url="https://example.com/missing",
-            subscription_url="https://example.com/subscription",
+            overview_url="https://www.chittorgarh.com/ipo/missing/101/",
+            subscription_url="https://www.chittorgarh.com/ipo_subscription/subscription/101/",
             save_evidence=False,
         )
+
+
+def test_ingest_ipo_data_rejects_unallowlisted_urls(tmp_path, monkeypatch):
+    """A05: ingest_ipo_data must reject unallowlisted URLs (e.g. example.com) before any HTTP fetch."""
+    import opi.ingest as ingest_mod
+    from opi.ingest import ingest_ipo_data
+    from opi.net_guard import NetworkGuardError
+
+    monkeypatch.setattr(ingest_mod, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(
+        ingest_mod.requests,
+        "get",
+        lambda *a, **kw: (_ for _ in ()).throw(AssertionError("HTTP get must not be called for blocked host")),
+    )
+
+    with pytest.raises(NetworkGuardError):
+        ingest_ipo_data(
+            company="Blocked Host IPO",
+            listing_date="2026-12-03",
+            close_date="2026-11-30",
+            overview_url="https://example.com/overview",
+            subscription_url="https://www.chittorgarh.com/ipo_subscription/test/1/",
+            save_evidence=False,
+        )
+
+
+def test_save_raw_market_data_immutable_does_not_overwrite(tmp_path):
+    """Part 1 Step 5: Repeated market macro saves must preserve earlier raw bytes and manifests."""
+    from opi.actuals import latest_manifest
+    from opi.ingest import save_raw_market_data
+
+    payload1 = b'{"nifty_30d_return": -1.5, "india_vix": 14.0}'
+    payload2 = b'{"nifty_30d_return": -2.0, "india_vix": 15.0}'
+
+    raw1, man1, sha1 = save_raw_market_data(payload1, "2026-12-01", source="yfinance", output_dir=tmp_path)
+    man1_bytes = man1.read_bytes()
+
+    # Identical bytes: raw file content preserved; manifest revisioned without touching man1
+    raw_dup, man_dup, sha_dup = save_raw_market_data(payload1, "2026-12-01", source="yfinance", output_dir=tmp_path)
+    assert raw_dup == raw1
+    assert sha_dup == sha1
+    assert man1.read_bytes() == man1_bytes
+    assert man_dup != man1
+
+    # Different bytes: new immutable raw file + superseding manifest; original files untouched
+    raw2, man2, sha2 = save_raw_market_data(payload2, "2026-12-01", source="yfinance", output_dir=tmp_path)
+    assert raw2 != raw1
+    assert sha2 != sha1
+    assert raw1.read_bytes() == payload1
+    assert raw2.read_bytes() == payload2
+    assert man1.read_bytes() == man1_bytes
+    assert json.loads(man2.read_text(encoding="utf-8"))["supersedes"] == man_dup.name
+
+    latest = latest_manifest(tmp_path, "2026-12-01_market_macro")
+    assert latest is not None
+    assert latest["snapshot_sha256"] == sha2
+    assert latest["snapshot_file"] == raw2.name
+
+
+def test_collect_evidence_writers_use_immutable_storage(tmp_path, monkeypatch):
+    """Part 1 Step 5: Research and legacy collect snapshot writers must never overwrite in place."""
+    import opi.collect as collect_mod
+    from opi.collect import fetch_and_save_research_snapshot, save_evidence_snapshot
+
+    monkeypatch.setattr(collect_mod, "ROOT_DIR", tmp_path)
+
+    res_dir = tmp_path / "research"
+    rel1, sha1, _, err1 = fetch_and_save_research_snapshot(
+        url="https://example.com/a",
+        run_id="run_test_imm",
+        field_name="pe_ratio",
+        html_override="<html><body>PE 20x</body></html>",
+        target_dir=res_dir,
+    )
+    rel2, sha2, _, err2 = fetch_and_save_research_snapshot(
+        url="https://example.com/a",
+        run_id="run_test_imm",
+        field_name="pe_ratio",
+        html_override="<html><body>PE 25x</body></html>",
+        target_dir=res_dir,
+    )
+    assert err1 is None and err2 is None
+    assert sha1 != sha2
+    assert rel1 != rel2
+    assert (tmp_path / rel1).read_text(encoding="utf-8") == "<html><body>PE 20x</body></html>"
+    assert (tmp_path / rel2).read_text(encoding="utf-8") == "<html><body>PE 25x</body></html>"
+
+    p1 = save_evidence_snapshot("sub 1", "subscription", "2026-12-01", "Imm Corp", ext="html")
+    p2 = save_evidence_snapshot("sub 2", "subscription", "2026-12-01", "Imm Corp", ext="html")
+    assert p1 != p2
+    assert p1.read_text(encoding="utf-8") == "sub 1"
+    assert p2.read_text(encoding="utf-8") == "sub 2"
+
+

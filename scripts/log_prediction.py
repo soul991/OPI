@@ -5,8 +5,9 @@ Usage:
     python scripts/log_prediction.py [input_csv] [--notes "analyst note"]
 
 Description:
-    1. Loads the latest model (prefers Phase 4 model/ipo_model_phase4.joblib,
-       falling back to model/ipo_model.joblib).
+    1. Loads the SHA-256 verified active champion model from model/registry.json
+       via opi.score.load_champion_model() (or a custom registered artifact
+       verified via opi.score.verified_joblib_load()).
     2. Reads upcoming or unlisted IPO candidate(s) from input CSV (default: new_ipo.csv).
     3. Runs domain feature engineering via prep() in model/train.py.
     4. Computes estimated listing gain (%) and probability of gain > 10%.
@@ -21,9 +22,9 @@ import csv
 import json
 import argparse
 from datetime import datetime
+from pathlib import Path
 import numpy as np
 import pandas as pd
-import joblib
 
 # Ensure repository root and model directory are on sys.path
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -31,7 +32,14 @@ if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 sys.path.insert(0, os.path.join(ROOT_DIR, "model"))
 
-from opi.score import score_ipo, load_champion_model
+import opi.score as _opi_score
+from opi.score import (
+    ModelIntegrityError,
+    load_champion_model,
+    load_model_registry,
+    score_ipo,
+    verified_joblib_load,
+)
 from opi.log import append_prediction_log, serialize_features_snapshot
 from train import FEATURES, ALL_NUM, CAT
 
@@ -55,29 +63,81 @@ LOG_COLUMNS = [
 EXCLUDE_SNAPSHOT_COLS = {"listing_price", "listing_gain_pct", "label_good"}
 
 
+def _resolve_registry_artifact_path(artifact_rel: str, root_dir: Path) -> Path:
+    cand = Path(artifact_rel)
+    return (cand if cand.is_absolute() else (root_dir / cand)).resolve()
+
+
+def _resolve_custom_artifact_path(custom_path: str, root_dir: Path) -> Path:
+    raw = Path(custom_path)
+    if raw.is_absolute():
+        return raw.resolve()
+    root_candidate = (root_dir / raw).resolve()
+    if root_candidate.exists():
+        return root_candidate
+    return raw.resolve()
+
+
 def load_model(custom_path=None):
-    """Load model artifact, preferring Phase 4 then falling back to baseline."""
-    if custom_path:
-        if not os.path.exists(custom_path):
-            raise FileNotFoundError(f"Specified model path not found: {custom_path}")
-        path = custom_path
-        version = "Custom"
-    else:
-        p4_path = os.path.join(ROOT_DIR, "model", "ipo_model_phase4.joblib")
-        p2_path = os.path.join(ROOT_DIR, "model", "ipo_model.joblib")
-        if os.path.exists(p4_path):
-            path = p4_path
-            version = "Phase 4 (model/ipo_model_phase4.joblib)"
-        elif os.path.exists(p2_path):
-            path = p2_path
-            version = "Phase 2 / Baseline (model/ipo_model.joblib)"
-        else:
-            raise FileNotFoundError(
-                f"No model found at {p4_path} or {p2_path}. Please train a model first."
+    """Load SHA-256 verified champion model or a registry-verified custom artifact."""
+    repo_root = Path(_opi_score.ROOT_DIR).resolve()
+
+    if custom_path is not None:
+        if not isinstance(custom_path, (str, os.PathLike)) or not str(custom_path).strip():
+            raise ModelIntegrityError("Refusing empty custom model path")
+
+        registry = load_model_registry()
+        models = registry.get("models")
+        if not isinstance(models, dict):
+            raise ModelIntegrityError("Model registry missing valid 'models' mapping")
+
+        target_resolved = _resolve_custom_artifact_path(str(custom_path), repo_root)
+        matched_key = None
+        matched_meta = None
+        matched_path = None
+
+        for model_key, meta in models.items():
+            if not isinstance(meta, dict):
+                continue
+            art_rel = meta.get("artifact_path")
+            if not isinstance(art_rel, str) or not art_rel.strip():
+                continue
+            reg_resolved = _resolve_registry_artifact_path(art_rel, repo_root)
+            if target_resolved == reg_resolved:
+                matched_key = model_key
+                matched_meta = meta
+                matched_path = reg_resolved
+                break
+
+        if matched_meta is None or matched_key is None or matched_path is None:
+            raise ModelIntegrityError(
+                f"Refusing to load unregistered or unverified model artifact: {custom_path}"
+            )
+        if (
+            str(matched_meta.get("role", "")).strip().lower() == "retired"
+            or str(matched_meta.get("status", "")).strip().lower() == "retired"
+        ):
+            raise ModelIntegrityError(
+                f"Refusing to load retired model artifact '{matched_key}': {matched_path}"
             )
 
+        version = matched_meta.get("model_version") or matched_key
+        art = verified_joblib_load(matched_path, matched_meta.get("sha256"), label=matched_key)
+        path = str(matched_path)
+    else:
+        art, version, _ = load_champion_model()
+        path = f"registry:{version}"
+        try:
+            registry = load_model_registry()
+            champ_key = registry.get("active_champion")
+            champ_meta = (registry.get("models") or {}).get(champ_key, {})
+            art_rel = champ_meta.get("artifact_path")
+            if isinstance(art_rel, str) and art_rel.strip():
+                path = str(_resolve_registry_artifact_path(art_rel, repo_root))
+        except ModelIntegrityError:
+            pass
+
     print(f"Loading model artifact: {path} [{version}]")
-    art = joblib.load(path)
     return art, path, version
 
 
@@ -116,7 +176,7 @@ def append_prediction_row(record, log_file=LOG_PATH):
         writer.writerow(record)
 
 
-def score_dataframe(df, art, notes_override=None, log_file=LOG_PATH, status="FORWARD"):
+def score_dataframe(df, art, notes_override=None, log_file=LOG_PATH, status="FORWARD", model_version=None):
     """Score all rows in df and append to log via opi package."""
     # Ensure calibrated classifier (cal_clf) is utilized for probabilities
     cal_clf = art.get("cal_clf") if art else None
@@ -126,7 +186,7 @@ def score_dataframe(df, art, notes_override=None, log_file=LOG_PATH, status="FOR
         company_name = str(row.get("company", f"IPO_{idx+1}"))
         
         # Authoritative scoring via opi.score
-        scored = score_ipo(row, custom_artifact=art)
+        scored = score_ipo(row, custom_artifact=art, custom_model_version=model_version)
         pred_gain = scored["predicted_gain_pct"]
         pred_prob = scored["prob_gt10"]
         gmp_at_scoring = scored["gmp_pct"] if scored["gmp_pct"] is not None else ""
@@ -247,7 +307,14 @@ def main():
         sys.exit(1)
 
     art, model_path, version = load_model(args.model)
-    score_dataframe(df, art, notes_override=args.notes, log_file=args.log, status=args.status)
+    score_dataframe(
+        df,
+        art,
+        notes_override=args.notes,
+        log_file=args.log,
+        status=args.status,
+        model_version=version,
+    )
 
 
 if __name__ == "__main__":

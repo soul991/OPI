@@ -106,7 +106,12 @@ def test_divergence_saves_pending_evidence_and_manifest(pending_test_env, monkey
     pending_dir = root / "data" / "evidence" / "actuals" / "pending"
     assert pending_dir.exists(), f"Pending dir {pending_dir} must exist"
 
-    manifest_file = pending_dir / "2026-11-03_bls-polymers-limited.manifest.json"
+    from pathlib import Path as _Path
+    from opi.actuals import latest_manifest as _latest_manifest
+
+    _manifest_data = _latest_manifest(pending_dir, "2026-11-03_bls-polymers-limited")
+    assert _manifest_data is not None, "Manifest for 2026-11-03_bls-polymers-limited must exist"
+    manifest_file = _Path(_manifest_data["_manifest_path"])
     assert manifest_file.exists(), f"Manifest file {manifest_file} must exist"
 
     manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
@@ -204,7 +209,12 @@ def test_unlabelled_page_recorded_as_unknown_exchange(pending_test_env, monkeypa
     )
 
     pending_dir = root / "data" / "evidence" / "actuals" / "pending"
-    manifest_file = pending_dir / "2026-11-03_bls-polymers-limited.manifest.json"
+    from pathlib import Path as _Path
+    from opi.actuals import latest_manifest as _latest_manifest
+
+    _manifest_data = _latest_manifest(pending_dir, "2026-11-03_bls-polymers-limited")
+    assert _manifest_data is not None, "Manifest for 2026-11-03_bls-polymers-limited must exist"
+    manifest_file = _Path(_manifest_data["_manifest_path"])
     assert manifest_file.exists()
 
     manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
@@ -240,7 +250,12 @@ def test_manifest_sha256_matches_file_bytes(pending_test_env, monkeypatch):
     )
 
     pending_dir = root / "data" / "evidence" / "actuals" / "pending"
-    manifest_file = pending_dir / "2026-11-03_bls-polymers-limited.manifest.json"
+    from pathlib import Path as _Path
+    from opi.actuals import latest_manifest as _latest_manifest
+
+    _manifest_data = _latest_manifest(pending_dir, "2026-11-03_bls-polymers-limited")
+    assert _manifest_data is not None, "Manifest for 2026-11-03_bls-polymers-limited must exist"
+    manifest_file = _Path(_manifest_data["_manifest_path"])
     manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
 
     for s in manifest["sources"]:

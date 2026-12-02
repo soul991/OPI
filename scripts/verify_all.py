@@ -7,7 +7,7 @@ Exit code 1 if any check FAILS. WARN means "look at this", not "broken".
 Run it at the START of every phase (to see what the previous phase left behind)
 and at the END (to prove nothing is broken). Paste the full output in 2_building_and_execution.md.
 """
-import argparse, re, subprocess, sys
+import argparse, ast, re, subprocess, sys
 from datetime import datetime, date, timezone, timedelta
 from pathlib import Path
 import numpy as np
@@ -452,6 +452,268 @@ def check_phase21_alerts():
         bad = has_preview + has_alert
         add("FAIL" if bad else "PASS", "no preview or alert row in prediction_log.csv", f"{bad} invalid rows")
 
+_EVIDENCE_VAR_HINTS = (
+    "evidence",
+    "market_evidence_dir",
+    "market_dir",
+    "actuals_dir",
+    "pending_dir",
+    "research_dir",
+    "snapshot_path",
+    "manifest_path",
+)
+
+
+def _open_mode_is_write(node: ast.Call) -> bool:
+    func = node.func
+    is_builtin_open = isinstance(func, ast.Name) and func.id == "open"
+    is_attr_open = isinstance(func, ast.Attribute) and func.attr == "open"
+    if not (is_builtin_open or is_attr_open):
+        return False
+    mode_arg = None
+    for kw in node.keywords:
+        if kw.arg == "mode":
+            mode_arg = kw.value
+            break
+    if mode_arg is None:
+        pos_idx = 1 if is_builtin_open else 0
+        if len(node.args) > pos_idx:
+            mode_arg = node.args[pos_idx]
+    if mode_arg is None:
+        return False
+    if isinstance(mode_arg, ast.Constant) and isinstance(mode_arg.value, str):
+        return any(ch in mode_arg.value for ch in ("w", "a", "x", "+"))
+    return True
+
+
+def _node_mentions_evidence(node: ast.AST, tainted_vars: set[str]) -> bool:
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+            low = sub.value.lower()
+            if "evidence" in low or "_nifty." in low or "_market_macro." in low:
+                return True
+        elif isinstance(sub, ast.Name):
+            if sub.id in tainted_vars or any(h in sub.id.lower() for h in _EVIDENCE_VAR_HINTS):
+                return True
+        elif isinstance(sub, ast.Attribute):
+            if any(h in sub.attr.lower() for h in _EVIDENCE_VAR_HINTS):
+                return True
+    return False
+
+
+def _is_probe_report_assignment(node: ast.AST, rel_path: str) -> bool:
+    if rel_path != "scripts/probe_sources.py":
+        return False
+    strs = [sub.value for sub in ast.walk(node) if isinstance(sub, ast.Constant) and isinstance(sub.value, str)]
+    return "probes" in strs or "source_probe_runner.md" in strs
+
+
+def _collect_tainted_vars(stmts: list[ast.stmt], seed_vars: set[str], rel_path: str = "") -> set[str]:
+    tainted = set(seed_vars)
+    for _ in range(3):
+        changed = False
+        for stmt in stmts:
+            for sub in ast.walk(stmt):
+                if isinstance(sub, ast.Assign) and not _is_probe_report_assignment(sub.value, rel_path) and _node_mentions_evidence(sub.value, tainted):
+                    for tgt in sub.targets:
+                        for name_node in ast.walk(tgt):
+                            if isinstance(name_node, ast.Name) and name_node.id not in tainted:
+                                tainted.add(name_node.id)
+                                changed = True
+                elif isinstance(sub, ast.AnnAssign) and sub.value is not None and not _is_probe_report_assignment(sub.value, rel_path) and _node_mentions_evidence(sub.value, tainted):
+                    for name_node in ast.walk(sub.target):
+                        if isinstance(name_node, ast.Name) and name_node.id not in tainted:
+                            tainted.add(name_node.id)
+                            changed = True
+        if not changed:
+            break
+    return tainted
+
+
+def _scan_scope_evidence_writes(
+    stmts: list[ast.stmt],
+    rel_path: str,
+    tainted: set[str],
+    violations: list[str],
+) -> None:
+    for stmt in stmts:
+        for sub in ast.walk(stmt):
+            if not isinstance(sub, ast.Call):
+                continue
+            if isinstance(sub.func, ast.Attribute) and sub.func.attr in ("write_bytes", "write_text"):
+                if _node_mentions_evidence(sub.func.value, tainted):
+                    violations.append(f"{rel_path}:{sub.lineno} ({sub.func.attr})")
+            elif _open_mode_is_write(sub):
+                target = None
+                if isinstance(sub.func, ast.Attribute):
+                    target = sub.func.value
+                elif isinstance(sub.func, ast.Name):
+                    if sub.args:
+                        target = sub.args[0]
+                    else:
+                        for kw in sub.keywords:
+                            if kw.arg == "file":
+                                target = kw.value
+                                break
+                if target is not None and _node_mentions_evidence(target, tainted):
+                    violations.append(f"{rel_path}:{sub.lineno} (open)")
+
+
+def find_unguarded_evidence_writes(root_dir: Path = ROOT) -> list[str]:
+    """Scan opi/ and scripts/ for direct evidence writes outside canonical immutable helpers."""
+    violations: list[str] = []
+    allowed_actuals_fns = {"write_immutable", "write_manifest_revision"}
+    for folder in ("opi", "scripts"):
+        base = Path(root_dir) / folder
+        if not base.is_dir():
+            continue
+        for py_path in sorted(base.rglob("*.py")):
+            if "__pycache__" in py_path.parts:
+                continue
+            rel_path = py_path.relative_to(root_dir).as_posix()
+            try:
+                tree = ast.parse(py_path.read_text(encoding="utf-8"), filename=rel_path)
+            except SyntaxError:
+                continue
+            top_stmts = [s for s in tree.body if not isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
+            mod_tainted = _collect_tainted_vars(top_stmts, set(), rel_path=rel_path)
+            _scan_scope_evidence_writes(top_stmts, rel_path, mod_tainted, violations)
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    if rel_path == "opi/actuals.py" and node.name in allowed_actuals_fns:
+                        continue
+                    param_tainted = set(mod_tainted)
+                    all_args = list(node.args.posonlyargs) + list(node.args.args) + list(node.args.kwonlyargs)
+                    for arg in all_args:
+                        if any(h in arg.arg.lower() for h in _EVIDENCE_VAR_HINTS):
+                            param_tainted.add(arg.arg)
+                    fn_tainted = _collect_tainted_vars(node.body, param_tainted, rel_path=rel_path)
+                    fn_stmts = [s for s in node.body if not isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef))]
+                    _scan_scope_evidence_writes(fn_stmts, rel_path, fn_tainted, violations)
+    return sorted(set(violations))
+
+
+def check_evidence_write_guard():
+    hits = find_unguarded_evidence_writes(ROOT)
+    add("PASS" if not hits else "FAIL", "no unguarded evidence writes in opi/ or scripts/", ", ".join(hits[:5]))
+
+
+def _parse_lock_entries(text: str) -> list[tuple[int, str]]:
+    """Parse logical non-comment entries from a requirements lockfile, joining `\\` continuations."""
+    entries: list[tuple[int, str]] = []
+    buf: list[str] = []
+    start_line: int | None = None
+    for lineno, raw_line in enumerate(text.splitlines(), 1):
+        if not raw_line.strip():
+            if buf and start_line is not None:
+                entries.append((start_line, " ".join(buf)))
+                buf = []
+                start_line = None
+            continue
+        cleaned = re.sub(r"(^|\s)#.*$", "", raw_line).strip()
+        if not cleaned:
+            continue
+        if start_line is None:
+            start_line = lineno
+        continued = cleaned.endswith("\\")
+        part = cleaned[:-1].strip() if continued else cleaned
+        if part:
+            buf.append(part)
+        if not continued:
+            entries.append((start_line, " ".join(buf)))
+            buf = []
+            start_line = None
+    if buf and start_line is not None:
+        entries.append((start_line, " ".join(buf)))
+    return entries
+
+
+def _iter_logical_shell_lines(text: str) -> list[tuple[int, str]]:
+    """Join backslash-continued lines in workflow text while skipping comment-only lines."""
+    logical: list[tuple[int, str]] = []
+    buf: list[str] = []
+    start_line: int | None = None
+    for lineno, raw_line in enumerate(text.splitlines(), 1):
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            if not stripped and buf and start_line is not None:
+                logical.append((start_line, " ".join(buf)))
+                buf = []
+                start_line = None
+            continue
+        cleaned = re.sub(r"\s+#.*$", "", raw_line).rstrip()
+        if not cleaned.strip():
+            continue
+        if start_line is None:
+            start_line = lineno
+        continued = cleaned.endswith("\\")
+        part = cleaned[:-1].strip() if continued else cleaned.strip()
+        if part:
+            buf.append(part)
+        if not continued:
+            logical.append((start_line, " ".join(buf)))
+            buf = []
+            start_line = None
+    if buf and start_line is not None:
+        logical.append((start_line, " ".join(buf)))
+    return logical
+
+
+def check_hashes(root_dir: Path | None = None):
+    """Fail if any requirements.lock entry lacks --hash=sha256: or non-canary workflows omit --require-hashes."""
+    base = ROOT if root_dir is None else Path(root_dir)
+    lock_path = base / "requirements.lock"
+    if not lock_path.is_file():
+        add("FAIL", "requirements.lock entries all carry sha256 hashes", "requirements.lock missing")
+    else:
+        entries = _parse_lock_entries(lock_path.read_text(encoding="utf-8", errors="replace"))
+        if not entries:
+            add("FAIL", "requirements.lock entries all carry sha256 hashes", "0 entries in requirements.lock")
+        else:
+            missing_hash = [
+                f"line {lineno}: {entry.split()[0]}"
+                for lineno, entry in entries
+                if not re.search(r"(?:^|\s)--hash=sha256:[0-9a-fA-F]+(?=\s|$)", entry)
+            ]
+            add(
+                "FAIL" if missing_hash else "PASS",
+                "requirements.lock entries all carry sha256 hashes",
+                ", ".join(missing_hash[:5]) if missing_hash else f"{len(entries)} entries verified",
+            )
+
+    wf_dir = base / ".github" / "workflows"
+    if not wf_dir.is_dir():
+        add("FAIL", "workflows enforce --require-hashes on requirements install (canary.yml sole exemption)", ".github/workflows/ missing")
+        return
+    wf_files = sorted(list(wf_dir.glob("*.yml")) + list(wf_dir.glob("*.yaml")))
+    if not wf_files:
+        add("FAIL", "workflows enforce --require-hashes on requirements install (canary.yml sole exemption)", "no workflow files found")
+        return
+
+    bad_workflows: list[str] = []
+    checked = 0
+    for wf in wf_files:
+        if wf.name == "canary.yml":
+            continue
+        checked += 1
+        text = wf.read_text(encoding="utf-8", errors="replace")
+        for lineno, line in _iter_logical_shell_lines(text):
+            for seg in re.split(r"\s*(?:&&|\|\||;|\|)\s*", line):
+                if not re.search(r"\bpip(?:3(?:\.\d+)?)?\s+install\b", seg):
+                    continue
+                installs_reqs = bool(
+                    re.search(r"(?:^|\s)(?:-r|--requirement)(?:\s|=|$)|requirements[^\s]*\.(?:txt|lock)\b", seg)
+                )
+                if installs_reqs and not re.search(r"(?:^|\s)--require-hashes(?:\s|$)", seg):
+                    bad_workflows.append(f"{wf.name}:{lineno}")
+
+    add(
+        "FAIL" if bad_workflows else "PASS",
+        "workflows enforce --require-hashes on requirements install (canary.yml sole exemption)",
+        ", ".join(bad_workflows[:5]) if bad_workflows else f"{checked} non-canary workflows verified",
+    )
+
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--no-tests", action="store_true"); a = ap.parse_args()
     check_hygiene()
@@ -460,7 +722,8 @@ def main():
     m = check_master()
     fns = [lambda: check_gmp(m), check_forward, check_phases_and_defects, check_git, check_recompute,
            check_ci_model, check_immutable_history, lambda: check_gmp_outliers_evidence(m),
-           check_mock_quarantine, check_forward_grounding, check_phase21_alerts]
+           check_mock_quarantine, check_forward_grounding, check_phase21_alerts, check_evidence_write_guard,
+           check_hashes]
     if not a.no_tests:
         fns.append(check_fresh_clone)
     for fn in fns:

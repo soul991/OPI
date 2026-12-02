@@ -9,6 +9,7 @@ outcome is unverified/pending.
 from datetime import datetime, date, timezone, timedelta
 import json
 import logging
+import math
 import os
 import re
 from pathlib import Path
@@ -30,6 +31,28 @@ DEFAULT_PREVIEW_LOG = ROOT_DIR / "predictions" / "preview_log.csv"
 IST = timezone(timedelta(hours=5, minutes=30))
 
 
+def _safe_finite_float(val: Any) -> Optional[float]:
+    """Parse val as a finite float, returning None for missing, NaN, 'none', or non-finite values."""
+    if val is None or pd.isna(val):
+        return None
+    if str(val).strip().lower() in {"", "nan", "none", "nat"}:
+        return None
+    try:
+        f_val = float(val)
+    except Exception:
+        return None
+    return f_val if math.isfinite(f_val) else None
+
+
+def _is_missing_outcome(val: Any) -> bool:
+    """Return True when an actual outcome value is missing, pending, NaN/'none', or non-finite."""
+    if val is None or pd.isna(val):
+        return True
+    if str(val).strip().upper() in ("", "PENDING", "NAN", "NONE", "NAT"):
+        return True
+    return _safe_finite_float(val) is None
+
+
 def format_listing_message(
     company: str,
     issue_price: float,
@@ -48,24 +71,24 @@ def format_listing_message(
     pnl_sign = "+" if pnl > 0 else ("-" if pnl < 0 else "")
     pnl_str = f"{pnl_sign}₹{abs(pnl):,.2f}"
 
+    f_act = _safe_finite_float(actual_gain_pct)
+
     def fmt_signal(val: Optional[float]) -> str:
-        if val is None or pd.isna(val) or str(val).strip().lower() == "nan":
+        f_val = _safe_finite_float(val)
+        if f_val is None:
             return "N/A"
-        try:
-            f_val = float(val)
-            import math
-            if math.isnan(f_val):
-                return "N/A"
-            err = abs(f_val - actual_gain_pct)
-            return f"{f_val:+.2f}% (Error: {err:.2f} pp)"
-        except Exception:
-            return "N/A"
+        if f_act is None:
+            return f"{f_val:+.2f}% (Error: N/A)"
+        err = abs(f_val - f_act)
+        if not math.isfinite(err):
+            return f"{f_val:+.2f}% (Error: N/A)"
+        return f"{f_val:+.2f}% (Error: {err:.2f} pp)"
 
     gmp_str = fmt_signal(raw_gmp)
     model_str = fmt_signal(model_final)
     preview_str = fmt_signal(preview_est)
 
-    act_gain_str = f"{actual_gain_pct:+.2f}%" if (actual_gain_pct is not None and not pd.isna(actual_gain_pct) and str(actual_gain_pct).strip().lower() != "nan") else "N/A"
+    act_gain_str = f"{f_act:+.2f}%" if f_act is not None else "N/A"
 
     msg = (
         f"🔔 OPI LISTING DAY OUTCOME: {company}\n"
@@ -121,11 +144,11 @@ def run_listing_stage(
             prev_df = pd.read_csv(prev_path)
             for _, r in prev_df.iterrows():
                 c_name = str(r.get("company", "")).strip()
-                p_est = r.get("pred_gain_pct")
-                if c_name and pd.notna(p_est) and str(p_est).strip() != "" and str(p_est).strip().lower() != "nan":
+                p_val = _safe_finite_float(r.get("pred_gain_pct"))
+                if c_name and p_val is not None:
                     norm_k = normalize_company_name(c_name)
-                    preview_lookup[norm_k] = float(p_est)
-                    preview_lookup[c_name.lower()] = float(p_est)
+                    preview_lookup[norm_k] = p_val
+                    preview_lookup[c_name.lower()] = p_val
         except Exception:
             pass
 
@@ -151,7 +174,7 @@ def run_listing_stage(
 
         # Check outcome is verified
         act_val = row.get("actual_gain_pct")
-        if pd.isna(act_val) or str(act_val).strip() == "" or str(act_val).strip().upper() in ("PENDING", "NAN"):
+        if _is_missing_outcome(act_val):
             logger.info(f"Actual outcome missing in log for {comp}; attempting outcome recording via opi.actuals...")
             outcome_res = execute_two_tier_outcome_chain(
                 company=comp,
@@ -180,7 +203,7 @@ def run_listing_stage(
                 )
                 continue
 
-        if pd.isna(act_val) or str(act_val).strip() == "" or str(act_val).strip().upper() in ("PENDING", "NAN"):
+        if _is_missing_outcome(act_val):
             logger.info(f"Outcome still unverified for {comp}; suppressing alert.")
             append_run_log(
                 run_id or "stage_listing",
@@ -225,8 +248,7 @@ def run_listing_stage(
             if "gmp_pct" in feats:
                 g_data = feats["gmp_pct"]
                 g_val = g_data.get("value") if isinstance(g_data, dict) else g_data
-                if g_val is not None and str(g_val).strip() != "":
-                    raw_gmp = float(g_val)
+                raw_gmp = _safe_finite_float(g_val)
         except Exception:
             pass
 
@@ -244,11 +266,8 @@ def run_listing_stage(
             continue
 
         # Fallback for raw_gmp
-        if raw_gmp is None and pd.notna(row.get("gmp_pct_at_scoring")):
-            try:
-                raw_gmp = float(row.get("gmp_pct_at_scoring"))
-            except Exception:
-                pass
+        if raw_gmp is None:
+            raw_gmp = _safe_finite_float(row.get("gmp_pct_at_scoring"))
 
         # Check evidence files for exact official opening price and provenance
         listing_open = round(issue_price * (1.0 + actual_gain / 100.0), 2)
@@ -256,28 +275,35 @@ def run_listing_stage(
         provenance_tier = "1"
 
         try:
+            from opi.actuals import latest_manifest
+
             slug = re.sub(r"[^a-z0-9]+", "-", comp.lower()).strip("-")
-            evidence_files = list((ROOT_DIR / "data" / "evidence" / "actuals").glob(f"{listing_date}_{slug}_*.json"))
-            if evidence_files:
-                ev_data = json.loads(evidence_files[0].read_text(encoding="utf-8"))
-                if "official_opening_price" in ev_data:
+            ev_data = latest_manifest(ROOT_DIR / "data" / "evidence" / "actuals", f"{listing_date}_{slug}")
+            if ev_data is not None:
+                if "official_opening_price" in ev_data and ev_data["official_opening_price"] is not None:
                     listing_open = float(ev_data["official_opening_price"])
-                if "source_host" in ev_data:
-                    h = ev_data["source_host"].lower()
+                if "source_host" in ev_data and ev_data["source_host"]:
+                    h = str(ev_data["source_host"]).lower()
                     if "bse" in h:
                         exchange = "BSE"
                     elif "nse" in h:
                         exchange = "NSE"
-                if "snapshot_sha256" in ev_data:
+                if "snapshot_sha256" in ev_data and ev_data["snapshot_sha256"]:
                     provenance_digest = f"SHA256:{ev_data['snapshot_sha256'][:12]}"
-                if "verification_status" in ev_data:
+                if "verification_status" in ev_data and ev_data["verification_status"]:
                     provenance_digest = ev_data["verification_status"]
-                provenance_tier = "2" if "tier2" in str(evidence_files[0].name) else "1"
+                outcome_src = str(ev_data.get("outcome_source", ""))
+                provenance_tier = (
+                    "2"
+                    if ("tier2" in str(ev_data.get("_manifest_path", "")) or outcome_src.startswith("tier2"))
+                    else "1"
+                )
         except Exception:
             pass
 
-        model_final = float(row.get("pred_gain_pct")) if pd.notna(row.get("pred_gain_pct")) else None
-        preview_est = preview_lookup.get(normalize_company_name(comp)) or preview_lookup.get(comp.lower())
+        model_final = _safe_finite_float(row.get("pred_gain_pct"))
+        norm_comp = normalize_company_name(comp)
+        preview_est = preview_lookup.get(norm_comp) if norm_comp in preview_lookup else preview_lookup.get(comp.lower())
 
         message_text = format_listing_message(
             company=comp,

@@ -19,13 +19,16 @@ import re
 import shutil
 import subprocess
 import sys
-import urllib.request
-import urllib.error
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+import requests
+
 ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
+
+from opi.net_guard import ALLOWED_LLM_HOSTS, NetworkGuardError, guarded_get
 
 try:
     from scripts.manage_alerts import sanitize_text
@@ -137,12 +140,34 @@ def check_openrouter_free_models(models_json_path: Optional[Path] = None) -> Tup
     models_url = cfg.get("openrouter_models_url", "https://openrouter.ai/api/v1/models")
 
     try:
-        req = urllib.request.Request(
+        resp = guarded_get(
             models_url,
-            headers={"User-Agent": "OPI-Watchdog/1.0"}
+            timeout=15,
+            headers={"User-Agent": "OPI-Watchdog/1.0"},
+            allowed_hosts=ALLOWED_LLM_HOSTS,
+            getter=requests.get,
         )
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        try:
+            status_code = getattr(resp, "status_code", None)
+            if isinstance(status_code, int) and status_code != 200:
+                return False, f"Failed to fetch OpenRouter models API at {models_url}: HTTP {status_code}"
+            raw_content = getattr(resp, "content", None)
+            raw_text = getattr(resp, "text", None)
+            if isinstance(raw_content, (bytes, bytearray)):
+                data = json.loads(bytes(raw_content).decode("utf-8", errors="replace"))
+            elif isinstance(raw_text, str):
+                data = json.loads(raw_text)
+            else:
+                data = resp.json()
+        finally:
+            close_fn = getattr(resp, "close", None)
+            if callable(close_fn):
+                try:
+                    close_fn()
+                except Exception:
+                    pass
+    except NetworkGuardError as e:
+        return False, f"Blocked unsafe OpenRouter models API URL {models_url}: {e}"
     except Exception as e:
         # If external API is unreachable in an airgapped test environment,
         # note network warning but check if configured list is syntactically valid
