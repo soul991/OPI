@@ -67,15 +67,20 @@ If a scheduled cloud run failed or missed an IPO because of temporary site downt
 2. Select **Daily Forward Test & Verification** in the left sidebar.
 3. Click the **Run workflow** dropdown button, select branch `main`, and click **Run workflow**.
 
-### Automated Two-Tier Listing Outcome Pipeline
-The daily job automatically records opening prices on listing day (after 16:00 IST or subsequent dates):
-- **Tier 1 (Official Exchanges)**: Direct scrape of NSE or BSE opening trade prints with HTML/JSON evidence capture.
-- **Tier 2 (Cloud Fallback with 1.0% Cross-Check)**: `yfinance` first-session open price validated against an independent second source (Chittorgarh listing results or exchange announcements) within a strict **1.0% agreement tolerance**:
-  $$\frac{|\text{Price}_{\text{Tier2}} - \text{Price}_{\text{SecondSource}}|}{\text{Price}_{\text{Tier2}}} \le 0.01$$
+### Automated Outcome Recording Pipeline (Tier 1 -> Tier 2 -> Tier 2b)
+The daily job automatically records opening prices on listing day only at/after **16:00 IST** (`TIER2B_SAME_DAY_CUTOFF_IST`) or on subsequent dates:
+- **Tier 1 (Official Exchanges)**: Direct fetch of NSE or BSE opening trade prints with immutable evidence capture.
+- **Tier 2 (Cloud Fallback with 1.0% Cross-Check & Arbitration)**: `yfinance` first-session open price validated against an independent second source (Chittorgarh listing results) within a strict symmetric **1.0% agreement tolerance**:
+  $$\frac{|\text{Price}_{A} - \text{Price}_{B}|}{\min(\text{Price}_{A}, \text{Price}_{B})} \le 0.01$$
+  When Tier 2 sources diverge beyond 1.0%, divergence arbitration (`record_actual_from_tier2_arbitrated`) fetches additional verified independent sources before deciding.
+- **Tier 2b (Dual Non-Yahoo Fallback, `D-096`)**: If Tier 2 cannot obtain a valid `yfinance` bar (`LISTING_DAY_BAR_MISSING`, empty history, `yfinance fetch error`) or symbols remain unresolved, `execute_two_tier_outcome_chain()` automatically invokes `record_actual_from_tier2b()`:
+  - Pairs **Source A (Chittorgarh)** with **Source B (Groww listing news / allowlisted `ALLOWED_COLLECTOR_HOSTS` candidates)** via `guarded_get` without expanding the network allowlist.
+  - Enforces strict company-name AND listing-date verification on Source A, Source B, and arbitration Groww pages (`_verify_tier2b_source_page`), forwards exchange metadata, rejects NSE-vs-BSE mismatches (`SKIPPED_TIER2B_EXCHANGE_MISMATCH`) or unresolved exchanges without silent `UNKNOWN` degradation, requires symmetric `1.0%` agreement, and runs A02 evidence parity validation (`_validate_written_evidence_a02`, `VERIFIED_TIER2B_DUAL_SOURCE`) before touching `predictions/prediction_log.csv`.
+  - Any upstream probe/fetch/Tier 2 errors and partial snapshots are preserved (`persist_pending_actuals_evidence`) when Tier 2b skips. (`D-096` remains `PARTIAL` until verified on a live listing outcome.)
 
-### What `PENDING_REVIEW` Means
-If Tier 1 official exchange access is blocked (e.g. 403 Akamai WAF) AND Tier 2 either cannot retrieve an independent second source or the two prices disagree by more than 1.0%, the runner logs status `PENDING_REVIEW`.
-- **Zero-Corruption Principle**: Under `PENDING_REVIEW`, **nothing is written to `predictions/prediction_log.csv`**. The row remains pending to protect historical audit integrity.
+### What `PENDING_REVIEW` and `SKIPPED_TIER2B_*` Mean
+If Tier 1 official exchange access is blocked (e.g. 403 Akamai WAF) AND automated Tier 2 / arbitration / Tier 2b cannot retrieve two agreeing, verified, exchange-consistent sources within 1.0% (or hits `SKIPPED_TIER2B_UNAVAILABLE` / `SKIPPED_TIER2B_DISAGREE` / `SKIPPED_TIER2B_EXCHANGE_MISMATCH`), the runner preserves diagnostics/pending evidence and refuses to guess.
+- **Zero-Corruption Principle**: Under `PENDING_REVIEW` or any `SKIPPED_TIER2B_*` status, **nothing is written to `predictions/prediction_log.csv`**. The row remains pending to protect historical audit integrity.
 
 ### The 2-Day Outcome Missing Alert (D-067)
 If an outcome remains unrecorded for more than **2 calendar days** post-listing, the end of the daily job and the watchdog check (d) automatically raise an alert naming each affected company and its last logged operational error.
@@ -88,7 +93,7 @@ When an automated fetch is blocked or in `PENDING_REVIEW`:
    python scripts/update_actuals.py --company "<Exact Company Name>" --source-url "<Official URL>" --actual-listing-price <Price> --page-date <YYYY-MM-DD> --company-quote "<Excerpt>" --price-quote "<Excerpt>" --evidence-file "<Path to HTML>"
    ```
 3. Commit the generated evidence manifest and snapshot under `data/evidence/actuals/` and push.
-Alternatively, to trigger the two-tier automated chain manually for any specific company:
+Alternatively, to trigger the automated Tier 1 -> Tier 2 -> Tier 2b chain manually for any specific company:
 ```bash
 python scripts/update_actuals.py --auto --company "<Exact Company Name>"
 ```
