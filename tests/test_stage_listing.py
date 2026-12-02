@@ -38,7 +38,8 @@ def test_format_listing_message_hd_fire():
 
 
 @patch("opi.stage_listing.send_telegram", return_value=True)
-def test_listing_alert_verified_outcome(mock_send, tmp_path):
+def test_listing_alert_verified_outcome(mock_send, tmp_path, listing_evidence):
+    listing_evidence("Epsilon Energy Limited", "2026-11-18", 236)
     alerts_csv = tmp_path / "alerts.csv"
     ensure_alerts_file(alerts_csv)
 
@@ -132,7 +133,8 @@ def test_listing_alert_pending_outcome_suppressed(mock_send, tmp_path):
     assert not already_sent("Pending Listing Limited", "2026-11-12", "listing", csv_path=alerts_csv)
 
 
-def test_listing_dry_run_does_not_write_state(tmp_path):
+def test_listing_dry_run_does_not_write_state(tmp_path, listing_evidence):
+    listing_evidence("DryRun Listing Limited", "2026-11-18", 236)
     alerts_csv = tmp_path / "alerts.csv"
     pred_csv = tmp_path / "prediction_log.csv"
     prev_csv = tmp_path / "preview_log.csv"
@@ -306,8 +308,10 @@ def test_format_listing_message_nan_signals_with_valid_actual():
 
 @patch("opi.stage_listing.execute_two_tier_outcome_chain", return_value={"status": "SKIPPED_TIER2_UNAVAILABLE", "reason": "Pending"})
 @patch("opi.stage_listing.send_telegram", return_value=True)
-def test_listing_stage_nan_and_none_inputs(mock_send, mock_chain, tmp_path):
+def test_listing_stage_nan_and_none_inputs(mock_send, mock_chain, tmp_path, listing_evidence):
     """Verify run_listing_stage handles 'none'/'nan' close_date, NaN/'nan'/'none' actual_gain_pct, and NaN preview/forward gains."""
+    listing_evidence("None Close Verified", "2026-11-18", 236)
+    listing_evidence("Nan Close Verified", "2026-11-18", 244)
     alerts_csv = tmp_path / "alerts.csv"
     ensure_alerts_file(alerts_csv)
     pred_csv = tmp_path / "prediction_log.csv"
@@ -440,3 +444,19 @@ def test_listing_stage_nan_and_none_inputs(mock_send, mock_chain, tmp_path):
     assert len(sent_second) == 0
     assert mock_send.call_count == 0
 
+
+
+@pytest.mark.parametrize("tampered", [False, True])
+def test_listing_requires_verified_snapshot(tampered, tmp_path, listing_evidence):
+    company, day = "Evidence Required", "2026-11-18"
+    if tampered:
+        listing_evidence(company, day, 118).write_bytes(b"changed fixture")
+    pred_path = tmp_path / "predictions.csv"
+    pd.DataFrame([dict(company=company, close_date="2026-11-12", listing_date=day,
+                       status="FORWARD", actual_gain_pct=18, pred_gain_pct=10,
+                       features_snapshot_json=json.dumps({"issue_price": 100, "lot_size": 5}))]).to_csv(pred_path, index=False)
+    with patch("opi.stage_listing.send_telegram", return_value=True) as send:
+        sent = run_listing_stage(day, prediction_log_path=pred_path, alerts_csv=tmp_path / "alerts.csv",
+                                 preview_log_path=tmp_path / "preview.csv", run_log_path=tmp_path / "run.csv")
+    assert not sent
+    send.assert_not_called()
