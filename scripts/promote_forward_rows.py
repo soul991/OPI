@@ -23,6 +23,7 @@ Description:
 import argparse
 import csv
 from datetime import datetime, timezone
+from decimal import Decimal, DecimalException
 import hashlib
 import json
 import math
@@ -39,7 +40,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from opi.actuals import latest_manifest
-from opi.outcomes import effective_outcome
+from opi.outcomes import compute_listing_gain_pct, effective_outcome
 
 LOG_PATH = ROOT_DIR / "predictions" / "prediction_log.csv"
 MASTER_PATH = ROOT_DIR / "data" / "ipo_master.csv"
@@ -264,6 +265,23 @@ def find_verified_evidence(
     return manifest if ok else None
 
 
+def _promotion_manifest(row, features, gain, root_dir):
+    ok, reason, manifest = _resolve_and_validate_manifest(row, root_dir=root_dir)
+    if not ok:
+        return False, reason, None
+    try:
+        issue = Decimal(str(features.get("issue_price")))
+        if not issue.is_finite() or issue <= 0:
+            return False, "Missing or invalid prediction issue price", None
+        opening = Decimal(str(manifest["official_opening_price"]))
+        expected = compute_listing_gain_pct(opening, issue)
+        if Decimal(str(gain)) != expected:
+            return False, f"Effective gain {gain} disagrees with price-derived gain {expected}", None
+    except DecimalException:
+        return False, "Invalid issue price or effective gain", None
+    return True, reason, manifest
+
+
 def check_forward_row_eligibility(
     row: pd.Series,
     master_df: pd.DataFrame,
@@ -315,7 +333,7 @@ def check_forward_row_eligibility(
             pass
 
     # 6. Strict verified disk evidence validation (no note or column bypasses)
-    ev_ok, ev_reason = validate_evidence(row, root_dir=root_dir)
+    ev_ok, ev_reason, _ = _promotion_manifest(row, features, eff_gain, root_dir)
     if not ev_ok:
         return False, ev_reason, features
 
@@ -369,7 +387,8 @@ def promote_forward_rows(
         )
         ev_manifest: Optional[Dict[str, Any]] = None
         if is_eligible:
-            ev_ok, ev_reason, ev_manifest = _resolve_and_validate_manifest(row, root_dir=effective_root)
+            gain = _effective_outcome_for_root(row, effective_root)["actual_gain_pct"]
+            ev_ok, ev_reason, ev_manifest = _promotion_manifest(row, feats, gain, effective_root)
             if not ev_ok or ev_manifest is None:
                 is_eligible = False
                 reason = ev_reason
@@ -404,7 +423,7 @@ def promote_forward_rows(
             eff_gain = eff_res["actual_gain_pct"]
 
             # Strictly require verified manifest official_opening_price (never back-calculate)
-            ev_ok, ev_reason, rechecked = _resolve_and_validate_manifest(r, root_dir=effective_root)
+            ev_ok, ev_reason, rechecked = _promotion_manifest(r, f, eff_gain, effective_root)
             if not ev_ok or rechecked is None or rechecked.get("official_opening_price") is None:
                 print(f"  Skipped on apply for {_clean_val(_row_get(r, 'company'))}: {ev_reason}")
                 continue

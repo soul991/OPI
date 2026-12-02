@@ -450,7 +450,7 @@ def test_dry_run_prints_rejected_reasons_and_apply_writes_only_validated_rows(tm
     log_file = tmp_path / "predictions" / "prediction_log.csv"
     log_file.parent.mkdir(parents=True, exist_ok=True)
     rows = [
-        _make_row(company=good_co, listing_date=listing_date, actual_gain_pct="23.40", issue_price=100.0).to_dict(),
+        _make_row(company=good_co, listing_date=listing_date, actual_gain_pct="23.45", issue_price=100.0).to_dict(),
         _make_row(company=bad_co, listing_date=listing_date, actual_gain_pct="50.00", issue_price=100.0).to_dict(),
         _make_row(company=note_co, listing_date=listing_date, actual_gain_pct="10.00", issue_price=100.0, notes="Verified").to_dict(),
     ]
@@ -485,7 +485,7 @@ def test_dry_run_prints_rejected_reasons_and_apply_writes_only_validated_rows(tm
     assert len(apply_res) == 1
     m_df = pd.read_csv(master_file, dtype=str, keep_default_na=False)
     assert list(m_df["company"]) == [good_co]
-    # Exact official_opening_price 123.45, not back-calculated 100 * 1.234 = 123.4
+    # Preserve the exact verified opening price.
     assert m_df.iloc[0]["listing_price"] == "123.45"
     p_df = pd.read_csv(prom_file, dtype=str, keep_default_na=False)
     assert list(p_df["company"]) == [good_co]
@@ -567,7 +567,7 @@ def test_promote_forward_rows_honors_explicit_root_dir(tmp_path: Path):
 
     log_file = tmp_path / "somewhere_else" / "log.csv"
     log_file.parent.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame([_make_row(company=company, listing_date=listing_date).to_dict()]).to_csv(log_file, index=False)
+    pd.DataFrame([_make_row(company=company, listing_date=listing_date, actual_gain_pct="115.25").to_dict()]).to_csv(log_file, index=False)
 
     master_file = tmp_path / "master.csv"
     pd.DataFrame(columns=MASTER_COLUMNS).to_csv(master_file, index=False)
@@ -586,3 +586,12 @@ def test_promote_forward_rows_honors_explicit_root_dir(tmp_path: Path):
     p_df = pd.read_csv(prom_file, dtype=str, keep_default_na=False)
     assert p_df.iloc[0]["evidence_paths"].startswith("data/evidence/actuals/")
 
+
+
+@pytest.mark.parametrize(("issue_price", "logged_gain"), [(100, "30"), (100, "20.001"), (0, "20")])
+def test_promotion_requires_gain_from_verified_open(tmp_path, issue_price, logged_gain):
+    _write_revisioned_evidence(tmp_path, stem="2026-11-25_acme-tech-limited")
+    row = _make_row(issue_price=issue_price, actual_gain_pct=logged_gain)
+    eligible, reason, _ = check_forward_row_eligibility(row, pd.DataFrame(), root_dir=tmp_path)
+    assert not eligible
+    assert "price" in reason.lower()
