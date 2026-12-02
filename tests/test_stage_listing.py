@@ -255,3 +255,188 @@ def test_listing_alert_missing_data_suppressed(mock_send, tmp_path):
     log_content = run_log_csv.read_text(encoding="utf-8")
     assert "SKIPPED_MISSING_DATA" in log_content
 
+
+@pytest.mark.parametrize("bad_actual", [float("nan"), None, "nan", "none", " None ", float("inf")])
+def test_format_listing_message_missing_actual_never_prints_nan_pp(bad_actual):
+    """Verify format_listing_message outputs N/A and never 'nan pp' or 'Error: nan pp' when actual_gain_pct is missing."""
+    msg = format_listing_message(
+        company="NaN Actual Guard Corp",
+        issue_price=200.0,
+        listing_open=220.0,
+        actual_gain_pct=bad_actual,
+        lot_size=50,
+        exchange="NSE",
+        raw_gmp=25.0,
+        model_final=20.5,
+        preview_est=float("nan"),
+        provenance_tier="1",
+        provenance_digest="Verified",
+    )
+    assert "• Actual Listing Gain: N/A" in msg
+    assert "• Raw GMP at Close: +25.00% (Error: N/A)" in msg
+    assert "• Model Final Prediction: +20.50% (Error: N/A)" in msg
+    assert "• 12 PM Preview Estimate: N/A" in msg
+    assert "nan pp" not in msg.lower()
+    assert "error: nan" not in msg.lower()
+    assert "+nan%" not in msg.lower()
+
+
+def test_format_listing_message_nan_signals_with_valid_actual():
+    """Verify NaN/'nan'/'none'/None pre-listing signals render cleanly as N/A when actual_gain_pct is finite."""
+    msg = format_listing_message(
+        company="Valid Actual Guard Corp",
+        issue_price=100.0,
+        listing_open=115.0,
+        actual_gain_pct=15.0,
+        lot_size=100,
+        exchange="BSE",
+        raw_gmp=float("nan"),
+        model_final="nan",
+        preview_est="none",
+        provenance_tier="2",
+        provenance_digest="Verified",
+    )
+    assert "• Actual Listing Gain: +15.00%" in msg
+    assert "• Raw GMP at Close: N/A" in msg
+    assert "• Model Final Prediction: N/A" in msg
+    assert "• 12 PM Preview Estimate: N/A" in msg
+    assert "nan pp" not in msg.lower()
+    assert "+nan%" not in msg.lower()
+
+
+@patch("opi.stage_listing.execute_two_tier_outcome_chain", return_value={"status": "SKIPPED_TIER2_UNAVAILABLE", "reason": "Pending"})
+@patch("opi.stage_listing.send_telegram", return_value=True)
+def test_listing_stage_nan_and_none_inputs(mock_send, mock_chain, tmp_path):
+    """Verify run_listing_stage handles 'none'/'nan' close_date, NaN/'nan'/'none' actual_gain_pct, and NaN preview/forward gains."""
+    alerts_csv = tmp_path / "alerts.csv"
+    ensure_alerts_file(alerts_csv)
+    pred_csv = tmp_path / "prediction_log.csv"
+    prev_csv = tmp_path / "preview_log.csv"
+    run_log_csv = tmp_path / "run_log.csv"
+
+    features_json = json.dumps({"issue_price": 200.0, "lot_size": 75})
+
+    pd.DataFrame(
+        [
+            {"company": "Broken Preview First", "pred_gain_pct": "none"},
+            {"company": "None Close Verified", "pred_gain_pct": float("nan")},
+            {"company": "Nan Close Verified", "pred_gain_pct": "nan"},
+        ]
+    ).to_csv(prev_csv, index=False)
+
+    pd.DataFrame(
+        [
+            {
+                "scored_at": "2026-11-15 19:30:00",
+                "company": "None Close Verified",
+                "open_date": "2026-11-10",
+                "close_date": "none",
+                "listing_date": "2026-11-18",
+                "features_snapshot_json": features_json,
+                "pred_gain_pct": float("nan"),
+                "pred_prob_gt10": 0.55,
+                "gmp_pct_at_scoring": float("nan"),
+                "actual_gain_pct": 18.0,
+                "status": "FORWARD",
+                "notes": "Verified",
+                "model_version": "v4.0.0-champion",
+            },
+            {
+                "scored_at": "2026-11-15 19:30:00",
+                "company": "Nan Close Verified",
+                "open_date": "2026-11-10",
+                "close_date": "nan",
+                "listing_date": "2026-11-18",
+                "features_snapshot_json": features_json,
+                "pred_gain_pct": "none",
+                "pred_prob_gt10": 0.55,
+                "gmp_pct_at_scoring": "nan",
+                "actual_gain_pct": 22.0,
+                "status": "FORWARD",
+                "notes": "Verified",
+                "model_version": "v4.0.0-champion",
+            },
+            {
+                "scored_at": "2026-11-15 19:30:00",
+                "company": "NaN Actual Suppressed",
+                "open_date": "2026-11-10",
+                "close_date": "2026-11-12",
+                "listing_date": "2026-11-18",
+                "features_snapshot_json": features_json,
+                "pred_gain_pct": 12.0,
+                "pred_prob_gt10": 0.60,
+                "gmp_pct_at_scoring": 15.0,
+                "actual_gain_pct": float("nan"),
+                "status": "FORWARD",
+                "notes": "Pending",
+                "model_version": "v4.0.0-champion",
+            },
+            {
+                "scored_at": "2026-11-15 19:30:00",
+                "company": "String Nan Actual Suppressed",
+                "open_date": "2026-11-10",
+                "close_date": "2026-11-12",
+                "listing_date": "2026-11-18",
+                "features_snapshot_json": features_json,
+                "pred_gain_pct": 12.0,
+                "pred_prob_gt10": 0.60,
+                "gmp_pct_at_scoring": 15.0,
+                "actual_gain_pct": "nan",
+                "status": "FORWARD",
+                "notes": "Pending",
+                "model_version": "v4.0.0-champion",
+            },
+            {
+                "scored_at": "2026-11-15 19:30:00",
+                "company": "String None Actual Suppressed",
+                "open_date": "2026-11-10",
+                "close_date": "2026-11-12",
+                "listing_date": "2026-11-18",
+                "features_snapshot_json": features_json,
+                "pred_gain_pct": 12.0,
+                "pred_prob_gt10": 0.60,
+                "gmp_pct_at_scoring": 15.0,
+                "actual_gain_pct": "none",
+                "status": "FORWARD",
+                "notes": "Pending",
+                "model_version": "v4.0.0-champion",
+            },
+        ]
+    ).to_csv(pred_csv, index=False)
+
+    sent = run_listing_stage(
+        today_ist="2026-11-18",
+        alerts_csv=alerts_csv,
+        prediction_log_path=pred_csv,
+        preview_log_path=prev_csv,
+        run_log_path=run_log_csv,
+    )
+
+    assert len(sent) == 2
+    assert {s["company"] for s in sent} == {"None Close Verified", "Nan Close Verified"}
+    assert mock_send.call_count == 2
+    assert mock_chain.call_count == 3
+
+    for call in mock_send.call_args_list:
+        msg = call.args[0]
+        assert "• Raw GMP at Close: N/A" in msg
+        assert "• Model Final Prediction: N/A" in msg
+        assert "• 12 PM Preview Estimate: N/A" in msg
+        assert "nan pp" not in msg.lower()
+        assert "+nan%" not in msg.lower()
+
+    assert already_sent("None Close Verified", "", "listing", csv_path=alerts_csv)
+    assert already_sent("Nan Close Verified", "", "listing", csv_path=alerts_csv)
+
+    # Idempotent rerun sends nothing
+    mock_send.reset_mock()
+    sent_second = run_listing_stage(
+        today_ist="2026-11-18",
+        alerts_csv=alerts_csv,
+        prediction_log_path=pred_csv,
+        preview_log_path=prev_csv,
+        run_log_path=run_log_csv,
+    )
+    assert len(sent_second) == 0
+    assert mock_send.call_count == 0
+
