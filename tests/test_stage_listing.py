@@ -460,3 +460,35 @@ def test_listing_requires_verified_snapshot(tampered, tmp_path, listing_evidence
                                  preview_log_path=tmp_path / "preview.csv", run_log_path=tmp_path / "run.csv")
     assert not sent
     send.assert_not_called()
+
+
+def test_concurrent_listing_sends_only_once(tmp_path, listing_evidence):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    company, day = "Concurrent IPO", "2026-11-18"
+    listing_evidence(company, day, 118)
+    pred = tmp_path / "pred.csv"
+    pd.DataFrame([dict(company=company, close_date="2026-11-12", listing_date=day,
+                       status="FORWARD", actual_gain_pct=18, pred_gain_pct=10,
+                       features_snapshot_json=json.dumps({"issue_price": 100, "lot_size": 5}))]).to_csv(pred, index=False)
+    entered, release = Event(), Event()
+
+    def deliver(*args, **kwargs):
+        if not entered.is_set():
+            entered.set()
+            assert release.wait(5)
+        return True
+
+    def run():
+        return run_listing_stage(day, prediction_log_path=pred, alerts_csv=tmp_path / "alerts.csv",
+                                 preview_log_path=tmp_path / "preview.csv", run_log_path=tmp_path / "run.csv")
+    with patch("opi.stage_listing.send_telegram", side_effect=deliver) as send, ThreadPoolExecutor(2) as pool:
+        first = pool.submit(run)
+        assert entered.wait(5)
+        try:
+            second = pool.submit(run).result(timeout=4)
+        finally:
+            release.set()
+        assert len(first.result()) == 1
+        assert second == []
+        assert send.call_count == 1

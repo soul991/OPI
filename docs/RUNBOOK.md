@@ -157,3 +157,7 @@ Perform this 10-minute audit on the 1st of every month:
 - This software is strictly an academic quantitative research aid and empirical forecasting benchmark.
 - **It is NOT financial advice, investment advice, trading advice, or a recommendation to subscribe to any security.**
 - IPO investments in Indian securities markets involve substantial capital risk, market volatility, and unpredictable institutional demand. Always consult a SEBI-registered investment advisor before making financial decisions.
+
+### Reconcile an uncertain Telegram delivery
+
+Before transport, the notifier exclusively creates one file per normalized issuer and stage in the alert ledger’s sibling claim directory. Successful sends also append the normal ledger row. An interrupted or unsuccessful send keeps its claim because part of the message may have reached Telegram. Compare the claim, ledger, runner log and chat before explicitly releasing an undelivered claim. A changed close date does not create a new delivery identity. The Actions writer group serializes separate runner checkouts. A runner lost before it pushes its local state requires manual reconciliation.

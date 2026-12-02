@@ -18,7 +18,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 
-from opi.alert_state import already_sent, record_alert_sent
+from opi.alert_state import already_sent, claim_alert, record_alert_sent
 from opi.discover import discover_ipos, get_today_ist
 from opi.notify import send_telegram
 from opi.score import score_ipo
@@ -905,6 +905,8 @@ def run_preview_stage(
         )
 
         # Deliver message
+        if not dry_run and not claim_alert(company, "preview", alerts_csv):
+            continue
         success = send_telegram(message_text, dry_run=dry_run)
         if success:
             delivery_state = "DRY_RUN" if dry_run else "SENT"

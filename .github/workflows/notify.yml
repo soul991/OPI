@@ -104,6 +104,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           
           # Stage data files only
+          if [ -d predictions/.alerts_sent_claims ]; then git add -- predictions/.alerts_sent_claims/; fi
           git add predictions/alerts_sent.csv
           git add predictions/preview_log.csv
           git add data/evidence/ 2>/dev/null || true

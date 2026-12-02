@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 
 from opi.actuals import execute_two_tier_outcome_chain
-from opi.alert_state import already_sent, record_alert_sent
+from opi.alert_state import already_sent, claim_alert, record_alert_sent
 from opi.discover import get_today_ist
 from opi.log import append_run_log, RUN_LOG_PATH
 from opi.notify import send_telegram
@@ -308,6 +308,8 @@ def run_listing_stage(
             provenance_digest=provenance_digest,
         )
 
+        if not dry_run and not claim_alert(comp, "listing", alerts_csv):
+            continue
         success = send_telegram(message_text, dry_run=dry_run)
         if success:
             if not dry_run:
