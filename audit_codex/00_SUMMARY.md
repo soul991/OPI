@@ -1,6 +1,6 @@
 # OPI audit · 2 December 2026
 
-Audited Phase 34 `bccde24`, 97 commits ahead of fetched default branch `9bb4e6d`. **1 Critical, 5 High, 8 Medium, 3 Low, 1 Info.** Status and evidence for each issue are in findings.csv.
+Audited Phase 34 `bccde24`, 97 commits ahead of fetched default branch `9bb4e6d`. **1 Critical, 5 High, 8 Medium, 4 Low, 2 Info.** Status and evidence for each issue are in findings.csv.
 
 **Accuracy.** Strict prospective MAE is 5.1992 pp across 12 IPOs. A chronological rebuild scored 18.16 pp on 146 later IPOs. It beat the mean and median with paired intervals excluding zero. Its 0.09 pp edge over a subscription rule is inconclusive. Use it as a benchmark. Twelve forward observations cannot justify sizing trades or guarantee future returns.
 

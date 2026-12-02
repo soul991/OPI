@@ -258,3 +258,57 @@ Public NSE EQ-series bhavcopies were fetched by date. Some historical secondary-
 - 2026-11-30_market_macro.meta.json → 2026-11-30_market_macro.raw matches
 
 Secondary source observations are publisher-reported listing figures. Historical values can represent a different price convention. The exchange table above is the direct OPEN check. Thirty-five sample rows were selected, including fifteen recent listings.
+
+## Extended exchange sample
+
+To distinguish exchange opens from ambiguous third-party listing figures, a second fixed sample took every fifth master row from index 475 through 705. Across both samples, 39 distinct IPOs matched a unique EQ-series exchange row by date and name or symbol. Thirty-six NSE openings equal the master. Three differences were HD Fire 334.40 BSE versus 335.00 NSE, Paras 720.03 versus 720.00 NSE, and Vidya Wires 52.13 versus 52.00 NSE. Venue must be established before correcting a legacy price. Remaining attempts are listed with their retrieval or identification result.
+
+| IPO | Master | Exchange open or retrieval result | Source |
+|---|---:|---|---|
+| Ceigall India | 419.0 | 419.00 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20240808_F_0000.csv.zip) |
+| Interarch Building Solutions | 1299.0 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20240826_F_0000.csv.zip) |
+| Gala Precision Engineering | 721.1 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20240909_F_0000.csv.zip) |
+| P N Gadgil Jewellers | 830.0 | 830.00 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20240917_F_0000.csv.zip) |
+| Krn Heat Exchanger Refrigeration | 470.0 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20241003_F_0000.csv.zip) |
+| Deepak Builders & Engineers India | 198.5 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20241028_F_0000.csv.zip) |
+| Swiggy | 420.0 | 420.00 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20241113_F_0000.csv.zip) |
+| Enviro Infra Engineers | 220.0 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20241129_F_0000.csv.zip) |
+| Inventurus Knowledge Solutions | 1900.0 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20241219_F_0000.csv.zip) |
+| Transrail Lighting | 590.0 | 590.00 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20241227_F_0000.csv.zip) |
+| Unimech Aerospace Manufacturing | 1491.0 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20241231_F_0000.csv.zip) |
+| Laxmi Dental | 542.0 | 542.00 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20250120_F_0000.csv.zip) |
+| Ajax Engineering | 576.0 | 576.00 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20250217_F_0000.csv.zip) |
+| Belrise Industries | 100.0 | 100.00 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20250528_F_0000.csv.zip) |
+| Oswal Pumps | 634.0 | 634.00 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20250620_F_0000.csv.zip) |
+| Hdb Financial Services | 835.0 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20250702_F_0000.csv.zip) |
+| Smartworks Coworking | 435.0 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20250717_F_0000.csv.zip) |
+| Laxmi India Finance | 137.52 | 137.52 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20250805_F_0000.csv.zip) |
+| Highway Infrastructure | 115.0 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20250812_F_0000.csv.zip) |
+| Regaal Resources | 141.0 | 141.00 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20250820_F_0000.csv.zip) |
+| Mangal Electrical Industries | 556.0 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20250828_F_0000.csv.zip) |
+| Urban | 162.0 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20250917_F_0000.csv.zip) |
+| Ivalue Infosolutions | 284.95 | 284.95 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20250925_F_0000.csv.zip) |
+| Solarworld Energy Solutions | 388.5 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20250930_F_0000.csv.zip) |
+| Bmw Ventures | 78.0 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20251001_F_0000.csv.zip) |
+| Glottis | 84.0 | 84.00 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20251007_F_0000.csv.zip) |
+| Tata Capital | 330.0 | 330.00 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20251013_F_0000.csv.zip) |
+| Midwest | 1165.0 | 1165.00 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20251024_F_0000.csv.zip) |
+| Pine Labs | 242.0 | 242.00 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20251114_F_0000.csv.zip) |
+| Capillary Technologies India | 571.9 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20251121_F_0000.csv.zip) |
+| Vidya Wires | 52.13 | 52.00 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20251210_F_0000.csv.zip) |
+| Icici Prudential Asset Management | 2600.0 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20251219_F_0000.csv.zip) |
+| Shadowfax Technologies | 112.6 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20260128_F_0000.csv.zip) |
+| Clean Max Enviro Energy Solutions | 960.0 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20260302_F_0000.csv.zip) |
+| Innovision | 467.7 | 467.70 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20260323_F_0000.csv.zip) |
+| Powerica | 366.0 | 366.00 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20260402_F_0000.csv.zip) |
+| Bagmane Prime Office Reit | 103.5 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20260515_F_0000.csv.zip) |
+| Advit Jewels | 188.9 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20260701_F_0000.csv.zip) |
+| Laser Power And Infra | 250.0 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20260716_F_0000.csv.zip) |
+| Indomim | 700.0 | 700.00 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20260730_F_0000.csv.zip) |
+| Anawil Wire & Engineering | 329.65 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20260810_F_0000.csv.zip) |
+| Molbio Diagnostics | 980.0 | 980.00 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20260817_F_0000.csv.zip) |
+| Lalithaa Jewellery Mart | 265.0 | identity unresolved | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20260824_F_0000.csv.zip) |
+| Augmont Enterprises | 961.0 | 961.00 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20260831_F_0000.csv.zip) |
+| Lumino Industries | 110.0 | 110.00 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20260903_F_0000.csv.zip) |
+| Pranav Constructions | 165.0 | 165.00 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20260915_F_0000.csv.zip) |
+| Rentomojo | 482.45 | 482.45 | [NSE archive](https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20260917_F_0000.csv.zip) |

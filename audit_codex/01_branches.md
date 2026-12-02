@@ -2767,3 +2767,15 @@ Pattern scan across 479 reachable revisions. Paths below show a revision contain
 - tests/test_part4_ci_ops.py 83acf367fe461d46bae8047362f05a8900dc12de 157 revisions
 
 The ENV_SETUP.md pattern includes a numeric chat-ID-shaped example at historical lines 15 and 58. Its ownership and deployment status require owner confirmation. Test paths contain examples or fixture strings. No live validation was attempted.
+
+## Current working tree artifacts
+
+Current index contains four tracked joblib files. The two champion-named binaries have the same Git blob d46cf25. The registry identifies the authorized path. Ignored artifacts were inspected on disk as follows.
+
+- .venv311, 17576 files
+- .pytest_cache, 5 files
+- .DS_Store, 14340 bytes
+- files.zip, 12816 bytes
+- files, 0 files
+- opi/__pycache__, 46 files
+- codex shit, 15 files

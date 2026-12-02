@@ -302,3 +302,38 @@ Path('../logs/closure-tests').write_text('\n'.join(r[1] for r in rows))
 for id,node,commit,check in rows:print(f'- **{id}** — `{node}`. {commit}. Assertion inspected: `{check[:175] or "exception or delegated check"}`.')
 ```
 
+
+## Extended exchange and source index checks
+
+The extended NSE call used the nse program above with ids = list(range(475,710,5)). It yielded 24 additional unique exchange opens. The precise source index generation follows.
+
+```python
+from pathlib import Path
+import collections, json, ast,re,subprocess,datetime
+R=Path('../report');L=Path('../logs')
+def add(file,s):
+ with (R/file).open('a') as out:out.write(s)
+# Enumerate calls by syntax and origin of URL. Avoid any source text or credentials.
+net=collections.defaultdict(list);writers=collections.defaultdict(list)
+for root in ['opi','scripts','app','catalyst','model']:
+ for p in sorted(Path(root).rglob('*.py')):
+  t=ast.parse(p.read_text())
+  for n in ast.walk(t):
+   if not isinstance(n,ast.Call):continue
+   target=ast.unparse(n.func)
+   if target in ('guarded_get','guarded_post','requests.get','requests.post','requests.request','urllib.request.urlopen','urlopen','yf.download','yf.Ticker','yfinance.Ticker','joblib.load','eval','exec','yaml.load') or target.startswith('subprocess.'):
+    arg=n.args[0] if n.args else None
+    src=(arg.id if isinstance(arg,ast.Name) else 'literal' if isinstance(arg,ast.Constant) else type(arg).__name__)
+    net[str(p)].append(f'{n.lineno} {target}({src})')
+   if target.endswith(('.write_bytes','.write_text','.to_csv')) or 'write_immutable' in target or 'write_manifest_revision' in target:
+    writers[str(p)].append(f'{n.lineno} {target}')
+add('02_code_findings.md','\n## Network and process entry points\n\nFirst-argument names identify the input to each call. Literal arguments are suppressed. Collectors consume fixed indexes, discovered links, LLM-grounded evidence URLs and symbol-derived quote URLs. All guarded collectors share the redirect/transport limitation in OPI-13. Telegram and Catalyst use fixed provider destinations. verify_pages uses a repository Pages URL. yfinance is a distinct SDK trust boundary. Subprocess argument-vector sites include repository checks, watchdog queries and CI Git operations.\n\n'+'\n'.join('- '+p+' — '+', '.join(c) for p,c in net.items())+'\n\n## Write paths\n\nSyntactic inventory of CSV, direct path writes and evidence helpers. The frozen-holdout writer in model/train.py is reachable from CI model regeneration. Fixed output locations and closures on temporary fixture paths require caller context.\n\n'+'\n'.join('- '+p+' — '+', '.join(c) for p,c in writers.items())+'\n')
+add('02_code_findings.md','\n## Live-count test review\n\nThe exactly-13 assertion in tests/test_model_versioning.py:54 applies to backfilled rows. Daily appends use backfilled=False. tests/test_forward_mae.py:112 anchors the first 13 chronological observations. tests/test_challenger_evaluation.py:244 asserts 149 excluded holdout entries. Those counts describe frozen subsets, and ordinary daily appends alone need not break them. D-168’s link-only assertion is limited evidence for configuration parity. The concurrent delivery simulation and missing-manifest send both reproduced behavior absent from the passing suite.\n')
+for name in ['ruff','bandit']:
+ d=json.loads((L/(name+'.json')).read_text());d=d if name=='ruff' else d['results']
+ groups=collections.defaultdict(list)
+ for hit in d:
+  loc=hit['filename'].split('checkout/')[-1].removeprefix('./')
+  groups[(hit.get('code') if name=='ruff' else hit['test_id'],loc)].append(hit['location']['row'] if name=='ruff' else hit['line_number'])
+ add('02_code_findings.md','\n### '+name+' location index\n\nGrouped source locations for reproducing the rule-level triage above. Counts include repeated diagnostics at the same location.\n\n'+'\n'.join(f'- {rule}, {path} — '+', '.join(map(str,sorted(set(lines)))) for (rule,path),lines in sorted(groups.items()))+'\n')
+```
