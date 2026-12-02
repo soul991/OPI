@@ -16,7 +16,7 @@ Uses synthetic fixtures and temporary directories only (never in data/).
 from __future__ import annotations
 
 import json
-from datetime import date, datetime
+from datetime import date, datetime, time, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -30,7 +30,10 @@ from opi.actuals import (
     execute_two_tier_outcome_chain,
     fetch_yfinance_first_session_open,
     is_listing_ready_for_actuals,
+    latest_manifest,
     record_actual_from_tier2,
+    record_actual_from_tier2_arbitrated,
+    record_actual_from_tier2b,
 )
 from opi.log import IST
 
@@ -318,16 +321,31 @@ def test_yfinance_accepts_jio_saved_data():
 
 
 def test_tier2_returns_skipped_no_match_on_missing_bar(synthetic_env, monkeypatch):
-    """D-072: When primary source lacks listing-day bar, tier 2 returns SKIPPED_NO_MATCH."""
+    """D-072 + D-096: Missing listing-day bar yields SKIPPED_NO_MATCH in Tier 2 and falls back to Tier 2b."""
     # History only has bar for 2026-10-29, but listing_date is 2026-10-28
     mock_hist = pd.DataFrame(
         [{"Open": 721.0, "High": 785.0, "Low": 720.0, "Close": 775.0, "Volume": 1000}],
         index=[pd.Timestamp("2026-10-29 00:00:00+05:30")]
     )
-    mock_sec_html = "<html><body><table><tr><td>Open</td><td>₹720.00</td></tr></table></body></html>"
+    mock_sec_html = "<html><body><h1>Synthetic Corp</h1><p>2026-10-28</p><table><tr><td>Open</td><td>₹720.00</td></tr></table></body></html>"
 
     monkeypatch.setattr("opi.actuals.ROOT_DIR", synthetic_env["root"])
     monkeypatch.setattr("opi.log.ROOT_DIR", synthetic_env["root"])
+
+    t2_res = record_actual_from_tier2(
+        company=synthetic_env["company"],
+        listing_date=synthetic_env["listing_date"],
+        issue_price=Decimal("100.0"),
+        nse_symbol="SYNTH",
+        bse_code="599999",
+        overview_url="https://www.chittorgarh.com/ipo/synthetic-corp-ipo/9999/",
+        quote_url=None,
+        log_path=synthetic_env["log_path"],
+        mock_yfinance_history=mock_hist,
+        mock_second_source_text=mock_sec_html,
+    )
+    assert t2_res["status"] == "SKIPPED_NO_MATCH"
+    assert "LISTING_DAY_BAR_MISSING" in t2_res["reason"]
 
     res = execute_two_tier_outcome_chain(
         company=synthetic_env["company"],
@@ -338,7 +356,7 @@ def test_tier2_returns_skipped_no_match_on_missing_bar(synthetic_env, monkeypatc
         mock_nse_symbol="SYNTH",
     )
 
-    assert res["status"] == "SKIPPED_NO_MATCH"
+    assert res["status"] == "SKIPPED_TIER2B_UNAVAILABLE"
     assert "LISTING_DAY_BAR_MISSING" in res["reason"]
 
     # Prediction log must remain unpopulated
@@ -362,8 +380,8 @@ def test_tier2b_dual_source_agreement_recorded(synthetic_env, monkeypatch):
         [{"Open": 721.0, "High": 785.0, "Low": 720.0, "Close": 775.0, "Volume": 1000}],
         index=[pd.Timestamp("2026-10-29 00:00:00+05:30")]
     )
-    mock_sec_a = "<html><body><h1>Synthetic Corp</h1><table><tr><td>Open</td><td>₹120.00</td></tr></table></body></html>"
-    mock_sec_b = "<html><body><h1>Synthetic Corp</h1><p>Shares listed at ₹120.50 on NSE</p></body></html>"
+    mock_sec_a = "<html><body><h1>Synthetic Corp</h1><p>Listing Date: 2026-10-28</p><table><tr><td>Open</td><td>₹120.00</td></tr></table></body></html>"
+    mock_sec_b = "<html><body><h1>Synthetic Corp</h1><p>On 2026-10-28, shares listed at ₹120.50 on NSE</p></body></html>"
 
     monkeypatch.setattr("opi.actuals.ROOT_DIR", synthetic_env["root"])
     monkeypatch.setattr("opi.log.ROOT_DIR", synthetic_env["root"])
@@ -413,8 +431,8 @@ def test_tier2b_divergence_beyond_tolerance_rejected(synthetic_env, monkeypatch)
         [{"Open": 721.0, "High": 785.0, "Low": 720.0, "Close": 775.0, "Volume": 1000}],
         index=[pd.Timestamp("2026-10-29 00:00:00+05:30")]
     )
-    mock_sec_a = "<html><body><h1>Synthetic Corp</h1><table><tr><td>Open</td><td>₹120.00</td></tr></table></body></html>"
-    mock_sec_b = "<html><body><h1>Synthetic Corp</h1><p>Shares listed at ₹125.00 on NSE</p></body></html>"
+    mock_sec_a = "<html><body><h1>Synthetic Corp</h1><p>Listing Date: 2026-10-28</p><table><tr><td>Open</td><td>₹120.00</td></tr></table></body></html>"
+    mock_sec_b = "<html><body><h1>Synthetic Corp</h1><p>On 2026-10-28, shares listed at ₹125.00 on NSE</p></body></html>"
 
     monkeypatch.setattr("opi.actuals.ROOT_DIR", synthetic_env["root"])
     monkeypatch.setattr("opi.log.ROOT_DIR", synthetic_env["root"])
@@ -433,3 +451,690 @@ def test_tier2b_divergence_beyond_tolerance_rejected(synthetic_env, monkeypatch)
     assert res["status"] == "SKIPPED_TIER2B_DISAGREE"
     df = pd.read_csv(synthetic_env["log_path"], keep_default_na=False)
     assert df.iloc[0]["actual_gain_pct"] == ""
+
+
+# ==============================================================================
+# D-096 HARDENING TESTS (Conditions (a)-(f))
+# ==============================================================================
+
+
+class _FakeTier2bResp:
+    """Minimal HTTP response double for offline Groww/Chittorgarh Tier 2b tests."""
+
+    def __init__(self, status_code: int = 200, text: str = "", url: str = "https://groww.in/"):
+        self.status_code = status_code
+        self.content = text.encode("utf-8")
+        self.text = text
+        self.url = url
+        self.headers = {"Content-Type": "text/html"}
+        self.is_redirect = False
+        self.is_permanent_redirect = False
+
+    def close(self):
+        return None
+
+
+def _write_forward_row(
+    tmp_path: Path,
+    *,
+    company: str = "Paras Healthcare Limited",
+    listing_date: str = "2026-10-28",
+    features: dict[str, Any] | None = None,
+) -> Path:
+    log_dir = tmp_path / "predictions"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_file = log_dir / "prediction_log.csv"
+    feats = (
+        features
+        if features is not None
+        else {
+            "issue_price": 100.0,
+            "nse_symbol": "PARAS",
+            "bse_code": "544999",
+            "overview_url": "https://www.chittorgarh.com/ipo/paras-healthcare-ipo/2256/",
+        }
+    )
+    row = {
+        "scored_at": "2026-10-25T18:30:00+05:30",
+        "company": company,
+        "listing_date": listing_date,
+        "close_date": "2026-10-25",
+        "pred_gain_pct": "15.0",
+        "pred_prob_gt10": "0.65",
+        "gmp_pct_at_scoring": "12.0",
+        "actual_gain_pct": "",
+        "status": "FORWARD",
+        "notes": "D-096 test row",
+        "model_version": "v4.0.0-champion",
+        "features_snapshot_json": json.dumps(feats),
+    }
+    pd.DataFrame([row]).to_csv(log_file, index=False)
+    return log_file
+
+
+def test_tier2b_same_day_cutoff_blocked_before_1600_and_allowed_after(synthetic_env, monkeypatch):
+    """D-096 (a): TIER2B_SAME_DAY_CUTOFF_IST == 16:00; same-day Tier 2b blocked <16:00 and allowed >=16:00 IST."""
+    import opi.actuals as actuals
+
+    assert getattr(actuals, "TIER2B_SAME_DAY_CUTOFF_IST", None) == time(16, 0)
+
+    monkeypatch.setattr("opi.actuals.ROOT_DIR", synthetic_env["root"])
+    monkeypatch.setattr("opi.log.ROOT_DIR", synthetic_env["root"])
+
+    mock_hist = pd.DataFrame(
+        [{"Open": 721.0, "High": 785.0, "Low": 720.0, "Close": 775.0, "Volume": 1000}],
+        index=[pd.Timestamp("2026-10-29 00:00:00+05:30")],
+    )
+    mock_sec_a = (
+        "<html><body><h1>Synthetic Corp</h1><p>2026-10-28</p>"
+        "<table><tr><td>Open</td><td>₹120.00</td></tr></table></body></html>"
+    )
+    mock_sec_b = "<html><body><h1>Synthetic Corp</h1><p>On 2026-10-28, shares listed at ₹120.50 on NSE</p></body></html>"
+
+    # 15:59 IST on listing day -> blocked
+    res_before = execute_two_tier_outcome_chain(
+        company=synthetic_env["company"],
+        log_path=synthetic_env["log_path"],
+        current_dt=datetime(2026, 10, 28, 15, 59, tzinfo=IST),
+        mock_yfinance_history=mock_hist,
+        mock_second_source_text=mock_sec_a,
+        mock_tier2b_source_b_text=mock_sec_b,
+        mock_nse_symbol="SYNTH",
+    )
+    assert res_before["status"] == "SKIPPED_MARKET_IN_PROGRESS"
+
+    # Direct record_actual_from_tier2b call before 16:00 IST -> also blocked
+    res_direct_before = record_actual_from_tier2b(
+        company=synthetic_env["company"],
+        listing_date=synthetic_env["listing_date"],
+        issue_price=Decimal("100.0"),
+        overview_url="https://www.chittorgarh.com/ipo/synthetic-corp-ipo/9999/",
+        log_path=synthetic_env["log_path"],
+        mock_source_a_text=mock_sec_a,
+        mock_source_b_text=mock_sec_b,
+        nse_symbol="SYNTH",
+        current_dt=datetime(2026, 10, 28, 10, 25, tzinfo=timezone.utc),  # 15:55 IST
+    )
+    assert res_direct_before["status"] == "SKIPPED_MARKET_IN_PROGRESS"
+
+    # 16:00 IST on the SAME listing day (even if system wall clock is different) -> Tier 2b permitted & records
+    res_after = execute_two_tier_outcome_chain(
+        company=synthetic_env["company"],
+        log_path=synthetic_env["log_path"],
+        current_dt=datetime(2026, 10, 28, 10, 30, tzinfo=timezone.utc),  # 16:00 IST
+        mock_yfinance_history=mock_hist,
+        mock_second_source_text=mock_sec_a,
+        mock_tier2b_source_b_text=mock_sec_b,
+        mock_nse_symbol="SYNTH",
+    )
+    assert res_after["status"] == "RECORDED"
+    assert res_after["tier"] == "tier2b"
+    assert res_after["official_opening_price"] == 120.25
+
+
+def test_tier2b_slug_variants_resolve_normalized_groww_url_and_verify_company_date(tmp_path, monkeypatch):
+    """D-096 (b)+(e): Expands normalized Groww slugs via guarded_get and requires company + listing date."""
+    import opi.actuals as actuals
+
+    monkeypatch.setattr("opi.actuals.ROOT_DIR", tmp_path)
+    monkeypatch.setattr("opi.log.ROOT_DIR", tmp_path)
+
+    log_file = _write_forward_row(tmp_path, company="Paras Healthcare Limited", listing_date="2026-10-28")
+    mock_hist = pd.DataFrame(
+        [{"Open": 721.0, "High": 785.0, "Low": 720.0, "Close": 775.0, "Volume": 1000}],
+        index=[pd.Timestamp("2026-10-29 00:00:00+05:30")],
+    )
+    mock_sec_a = (
+        "<html><body><h1>Paras Healthcare Limited</h1><p>28 Oct 2026</p>"
+        "<table><thead><tr><th>Metric</th><th>BSE</th><th>NSE</th></tr></thead>"
+        "<tbody><tr><td>Open</td><td>715.00</td><td>720.00</td></tr></tbody></table></body></html>"
+    )
+    groww_html = (
+        "<html><body><h1>Paras Healthcare Shares List at NSE, BSE</h1>"
+        "<p>Paras Healthcare Limited debuted on October 28, 2026. "
+        "Shares listed at ₹720.00 on NSE.</p></body></html>"
+    )
+
+    fetched_urls: list[str] = []
+    target_url = "https://groww.in/blog/paras-healthcare-shares-list-at-nse-bse"
+
+    def fake_get(url, *args, **kwargs):
+        fetched_urls.append(url)
+        if url == target_url:
+            return _FakeTier2bResp(200, groww_html, url=url)
+        return _FakeTier2bResp(404, "Not found", url=url)
+
+    monkeypatch.setattr(actuals.requests, "get", fake_get)
+
+    res = execute_two_tier_outcome_chain(
+        company="Paras Healthcare Limited",
+        log_path=log_file,
+        current_dt=datetime(2026, 10, 28, 16, 15, tzinfo=IST),
+        mock_yfinance_history=mock_hist,
+        mock_second_source_text=mock_sec_a,
+        mock_nse_symbol="PARAS",
+        mock_bse_code="544999",
+    )
+
+    assert target_url in fetched_urls
+    from urllib.parse import urlsplit as _urlsplit
+    from opi.net_guard import ALLOWED_COLLECTOR_HOSTS, OFFICIAL_EXCHANGE_HOSTS
+    assert all(
+        _urlsplit(u).hostname in (ALLOWED_COLLECTOR_HOSTS | OFFICIAL_EXCHANGE_HOSTS)
+        for u in fetched_urls
+    )
+    assert res["status"] == "RECORDED"
+    assert res["tier"] == "tier2b"
+    assert res["official_opening_price"] == 720.0
+
+    # Also verify Groww IPO category index link discovery (e.g. percentage in real URL slug) + shortened slug
+    log_idx = _write_forward_row(
+        tmp_path / "idx",
+        company="Bharat Coking Coal Limited",
+        listing_date="2026-10-28",
+        features={
+            "issue_price": 100.0,
+            "nse_symbol": "BCCL",
+            "bse_code": "544998",
+            "overview_url": "https://www.chittorgarh.com/ipo/bharat-coking-coal-ipo/2257/",
+        },
+    )
+    idx_html = (
+        '<html><body><a href="/blog/bharat-coking-coal-shares-list-at-3-9-premium-on-nse-bse">'
+        "Bharat Coking Coal Shares List at 3.9% Premium on NSE, BSE</a></body></html>"
+    )
+    bccl_a = (
+        "<html><body><h1>Bharat Coking Coal Limited</h1><p>2026-10-28</p>"
+        "<table><thead><tr><th>Metric</th><th>BSE</th><th>NSE</th></tr></thead>"
+        "<tbody><tr><td>Open</td><td>110.00</td><td>115.00</td></tr></tbody></table></body></html>"
+    )
+    bccl_b = (
+        "<html><body><h1>Bharat Coking Coal Shares List at 3.9% Premium on NSE, BSE</h1>"
+        "<p>Bharat Coking Coal Limited debuted on October 28, 2026. Shares listed at ₹115.50 on NSE.</p></body></html>"
+    )
+
+    def fake_get_idx(url, *args, **kwargs):
+        if url == "https://groww.in/blog/category/ipo":
+            return _FakeTier2bResp(200, idx_html, url=url)
+        if url == "https://groww.in/blog/bharat-coking-coal-shares-list-at-3-9-premium-on-nse-bse":
+            return _FakeTier2bResp(200, bccl_b, url=url)
+        return _FakeTier2bResp(404, "Not found", url=url)
+
+    monkeypatch.setattr(actuals.requests, "get", fake_get_idx)
+    res_idx = execute_two_tier_outcome_chain(
+        company="Bharat Coking Coal Limited",
+        log_path=log_idx,
+        current_dt=datetime(2026, 10, 28, 16, 15, tzinfo=IST),
+        mock_yfinance_history=mock_hist,
+        mock_second_source_text=bccl_a,
+        mock_nse_symbol="BCCL",
+        mock_bse_code="544998",
+    )
+    assert res_idx["status"] == "RECORDED"
+    assert res_idx["official_opening_price"] == 115.25
+
+
+def test_tier2b_rejects_company_name_and_listing_date_mismatches(synthetic_env, monkeypatch):
+    """D-096 (b): Candidate pages with wrong company name or wrong/missing listing date must be rejected explicitly."""
+    monkeypatch.setattr("opi.actuals.ROOT_DIR", synthetic_env["root"])
+    monkeypatch.setattr("opi.log.ROOT_DIR", synthetic_env["root"])
+
+    valid_a = (
+        "<html><body><h1>Synthetic Corp</h1><p>2026-10-28</p>"
+        "<table><tr><td>Open</td><td>₹120.00</td></tr></table></body></html>"
+    )
+    wrong_company_b = (
+        "<html><body><h1>Other Biotech Limited</h1><p>On 2026-10-28, shares listed at ₹120.00 on NSE</p></body></html>"
+    )
+    res_bad_co = record_actual_from_tier2b(
+        company="Synthetic Corp",
+        listing_date=date(2026, 10, 28),
+        issue_price=Decimal("100.0"),
+        overview_url="https://www.chittorgarh.com/ipo/synthetic-corp-ipo/9999/",
+        log_path=synthetic_env["log_path"],
+        mock_source_a_text=valid_a,
+        mock_source_b_text=wrong_company_b,
+        mock_source_b_url="https://groww.in/blog/other-biotech-ipo-listing",
+        nse_symbol="SYNTH",
+    )
+    assert res_bad_co["status"] == "SKIPPED_TIER2B_UNAVAILABLE"
+    assert "company" in res_bad_co["reason"].lower()
+    assert res_bad_co.get("sources")
+
+    wrong_date_b = (
+        "<html><body><h1>Synthetic Corp</h1><p>On 2026-10-29, shares listed at ₹120.00 on NSE</p></body></html>"
+    )
+    res_bad_dt = record_actual_from_tier2b(
+        company="Synthetic Corp",
+        listing_date=date(2026, 10, 28),
+        issue_price=Decimal("100.0"),
+        overview_url="https://www.chittorgarh.com/ipo/synthetic-corp-ipo/9999/",
+        log_path=synthetic_env["log_path"],
+        mock_source_a_text=valid_a,
+        mock_source_b_text=wrong_date_b,
+        mock_source_b_url="https://groww.in/blog/synthetic-corp-ipo-listing",
+        nse_symbol="SYNTH",
+    )
+    assert res_bad_dt["status"] == "SKIPPED_TIER2B_UNAVAILABLE"
+    assert "date" in res_bad_dt["reason"].lower()
+    assert res_bad_dt.get("sources")
+
+    wrong_date_a = (
+        "<html><body><h1>Synthetic Corp</h1><p>2026-10-29</p>"
+        "<table><tr><td>Open</td><td>₹120.00</td></tr></table></body></html>"
+    )
+    valid_b = (
+        "<html><body><h1>Synthetic Corp</h1><p>On 2026-10-28, shares listed at ₹120.00 on NSE</p></body></html>"
+    )
+    res_bad_a_dt = record_actual_from_tier2b(
+        company="Synthetic Corp",
+        listing_date=date(2026, 10, 28),
+        issue_price=Decimal("100.0"),
+        overview_url="https://www.chittorgarh.com/ipo/synthetic-corp-ipo/9999/",
+        log_path=synthetic_env["log_path"],
+        mock_source_a_text=wrong_date_a,
+        mock_source_b_text=valid_b,
+        mock_source_b_url="https://groww.in/blog/synthetic-corp-ipo-listing",
+        nse_symbol="SYNTH",
+    )
+    assert res_bad_a_dt["status"] == "SKIPPED_TIER2B_UNAVAILABLE"
+    assert "date" in res_bad_a_dt["reason"].lower()
+    assert pd.read_csv(synthetic_env["log_path"], keep_default_na=False).iloc[0]["actual_gain_pct"] == ""
+
+
+def test_tier2b_skips_mismatched_first_candidate_and_uses_verified_next(tmp_path, monkeypatch):
+    """D-096 (b): A candidate with wrong date/company must be rejected rather than accepted, letting a verified later candidate succeed."""
+    import opi.actuals as actuals
+
+    monkeypatch.setattr("opi.actuals.ROOT_DIR", tmp_path)
+    monkeypatch.setattr("opi.log.ROOT_DIR", tmp_path)
+    log_file = _write_forward_row(tmp_path, company="Alpha Bio Ltd", listing_date="2026-10-28")
+
+    mock_sec_a = (
+        "<html><body><h1>Alpha Bio Ltd</h1><p>2026-10-28</p>"
+        "<table><tr><td>Open</td><td>₹120.00</td></tr></table></body></html>"
+    )
+    bad_first_html = "<html><body><h1>Alpha Bio Ltd</h1><p>On 2026-10-27, shares listed at ₹999.00 on NSE</p></body></html>"
+    good_second_html = "<html><body><h1>Alpha Bio Ltd</h1><p>On 2026-10-28, shares listed at ₹120.50 on NSE</p></body></html>"
+
+    def fake_get(url, *args, **kwargs):
+        if url == "https://groww.in/blog/alpha-bio-shares-list-at-nse-bse":
+            return _FakeTier2bResp(200, bad_first_html, url=url)
+        if url == "https://groww.in/blog/alpha-bio-ipo-listing-news":
+            return _FakeTier2bResp(200, good_second_html, url=url)
+        return _FakeTier2bResp(404, "Not found", url=url)
+
+    monkeypatch.setattr(actuals.requests, "get", fake_get)
+
+    res = record_actual_from_tier2b(
+        company="Alpha Bio Ltd",
+        listing_date=date(2026, 10, 28),
+        issue_price=Decimal("100.0"),
+        overview_url="https://www.chittorgarh.com/ipo/alpha-bio-ipo/10/",
+        log_path=log_file,
+        mock_source_a_text=mock_sec_a,
+        nse_symbol="ALPHA",
+    )
+    assert res["status"] == "RECORDED"
+    assert res["official_opening_price"] == 120.25
+
+
+def test_tier2b_triggers_on_yfinance_exception_and_preserves_failure_and_pending_snapshot(synthetic_env, monkeypatch):
+    """D-096 (c): yfinance exceptions trigger Tier 2b; failure preserves SKIPPED_TIER2B_UNAVAILABLE, full reason, and pending snapshot."""
+    import sys
+    import types
+    import opi.actuals as actuals
+
+    monkeypatch.setattr("opi.actuals.ROOT_DIR", synthetic_env["root"])
+    monkeypatch.setattr("opi.log.ROOT_DIR", synthetic_env["root"])
+
+    class _BoomTicker:
+        def __init__(self, sym):
+            self.sym = sym
+
+        def history(self, period="max"):
+            raise RuntimeError("Yahoo 429 rate limit")
+
+    fake_yf = types.SimpleNamespace(Ticker=_BoomTicker)
+    monkeypatch.setitem(sys.modules, "yfinance", fake_yf)
+
+    # Return 404 for Tier 1 and Groww so Source A raw bytes exist while Source B fails
+    monkeypatch.setattr(actuals.requests, "get", lambda url, *a, **k: _FakeTier2bResp(404, "Not found", url=url))
+
+    mock_sec_a = (
+        "<html><body><h1>Synthetic Corp</h1><p>2026-10-28</p>"
+        "<table><tr><td>Open</td><td>₹120.00</td></tr></table></body></html>"
+    )
+    res = execute_two_tier_outcome_chain(
+        company=synthetic_env["company"],
+        log_path=synthetic_env["log_path"],
+        current_dt=datetime(2026, 10, 28, 16, 30, tzinfo=IST),
+        mock_yfinance_history=None,
+        mock_second_source_text=mock_sec_a,
+        mock_nse_symbol="SYNTH",
+    )
+
+    assert res["status"] == "SKIPPED_TIER2B_UNAVAILABLE"
+    assert "yfinance fetch error" in res["reason"].lower()
+    assert "429 rate limit" in res["reason"]
+    assert "pending_manifest" in res
+    pending_dir = synthetic_env["root"] / "data" / "evidence" / "actuals" / "pending"
+    assert pending_dir.is_dir() and any(pending_dir.glob("2026-10-28_synthetic-corp*.html"))
+
+    # Now with valid Source B on the same yfinance exception -> RECORDED via tier2b
+    mock_sec_b = "<html><body><h1>Synthetic Corp</h1><p>On 2026-10-28, shares listed at ₹120.50 on NSE</p></body></html>"
+    res_ok = execute_two_tier_outcome_chain(
+        company=synthetic_env["company"],
+        log_path=synthetic_env["log_path"],
+        current_dt=datetime(2026, 10, 28, 16, 30, tzinfo=IST),
+        mock_yfinance_history=None,
+        mock_second_source_text=mock_sec_a,
+        mock_tier2b_source_b_text=mock_sec_b,
+        mock_nse_symbol="SYNTH",
+    )
+    assert res_ok["status"] == "RECORDED"
+    assert res_ok["tier"] == "tier2b"
+
+
+def test_execute_chain_no_early_abort_when_symbols_or_overview_missing(tmp_path, monkeypatch):
+    """D-096 (c): Missing symbols or overview_url must not abort before Tier 2b fallback/diagnostics."""
+    import sys
+    import types
+    import opi.actuals as actuals
+
+    monkeypatch.setattr("opi.actuals.ROOT_DIR", tmp_path)
+    monkeypatch.setattr("opi.log.ROOT_DIR", tmp_path)
+
+    # Case 1: Missing nse_symbol & bse_code, but overview_url + valid Source A/B -> Tier 2b records
+    log_nosym = _write_forward_row(
+        tmp_path / "case1",
+        company="NoSym Corp",
+        listing_date="2026-10-28",
+        features={"issue_price": 100.0, "overview_url": "https://www.chittorgarh.com/ipo/nosym-corp/1/"},
+    )
+    monkeypatch.setattr(actuals.requests, "get", lambda url, *a, **k: _FakeTier2bResp(404, "", url=url))
+    res1 = execute_two_tier_outcome_chain(
+        company="NoSym Corp",
+        log_path=log_nosym,
+        current_dt=datetime(2026, 10, 29, 12, 0, tzinfo=IST),
+        mock_second_source_text="<html><body><h1>NoSym Corp</h1><p>2026-10-28 NSE</p><table><tr><td>Open</td><td>₹120.00</td></tr></table></body></html>",
+        mock_tier2b_source_b_text="<html><body><h1>NoSym Corp</h1><p>On 2026-10-28, shares listed at ₹120.50 on NSE</p></body></html>",
+    )
+    assert res1["status"] == "RECORDED"
+    assert res1["tier"] == "tier2b"
+
+    # Case 2: Missing overview_url, yfinance fails -> does not abort early as PENDING_REVIEW; runs Tier 2b diagnostics & saves Source B pending snapshot
+    log_no_ov = _write_forward_row(
+        tmp_path / "case2",
+        company="NoOverview Corp",
+        listing_date="2026-10-28",
+        features={"issue_price": 100.0, "nse_symbol": "NOOV"},
+    )
+    class _ErrTicker:
+        def __init__(self, sym): pass
+        def history(self, period="max"):
+            raise RuntimeError("Yahoo timeout")
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=_ErrTicker))
+
+    res2 = execute_two_tier_outcome_chain(
+        company="NoOverview Corp",
+        log_path=log_no_ov,
+        current_dt=datetime(2026, 10, 29, 12, 0, tzinfo=IST),
+        mock_tier2b_source_b_text="<html><body><h1>NoOverview Corp</h1><p>On 2026-10-28, shares listed at ₹120.50 on NSE</p></body></html>",
+        mock_nse_symbol="NOOV",
+    )
+    assert res2["status"] == "SKIPPED_TIER2B_UNAVAILABLE"
+    assert "yfinance fetch error" in res2["reason"].lower()
+    assert "pending_manifest" in res2
+
+
+def test_tier2b_a02_validate_evidence_parity_and_fail_closed(synthetic_env, monkeypatch):
+    """D-096 (d): Tier 2b manifest passes A02 validate_evidence, and rejection fails closed before mutating log."""
+    import scripts.promote_forward_rows as promote_mod
+
+    monkeypatch.setattr("opi.actuals.ROOT_DIR", synthetic_env["root"])
+    monkeypatch.setattr("opi.log.ROOT_DIR", synthetic_env["root"])
+
+    mock_sec_a = (
+        "<html><body><h1>Synthetic Corp</h1><p>2026-10-28</p>"
+        "<table><tr><td>Open</td><td>₹120.00</td></tr></table></body></html>"
+    )
+    mock_sec_b = "<html><body><h1>Synthetic Corp</h1><p>On 2026-10-28, shares listed at ₹120.50 on NSE</p></body></html>"
+
+    # Rejection path first: A02 validate_evidence rejects -> fail closed, log untouched
+    monkeypatch.setattr(
+        promote_mod,
+        "validate_evidence",
+        lambda *a, **k: (False, "Simulated A02 manifest validation failure"),
+    )
+    res_reject = record_actual_from_tier2b(
+        company=synthetic_env["company"],
+        listing_date=synthetic_env["listing_date"],
+        issue_price=Decimal("100.0"),
+        overview_url="https://www.chittorgarh.com/ipo/synthetic-corp-ipo/9999/",
+        log_path=synthetic_env["log_path"],
+        mock_source_a_text=mock_sec_a,
+        mock_source_b_text=mock_sec_b,
+        nse_symbol="SYNTH",
+    )
+    assert res_reject["status"] != "RECORDED"
+    assert res_reject["status"] == "SKIPPED_TIER2B_UNAVAILABLE"
+    assert "Simulated A02 manifest validation failure" in res_reject["reason"]
+    assert pd.read_csv(synthetic_env["log_path"], keep_default_na=False).iloc[0]["actual_gain_pct"] == ""
+
+    # Restore real validate_evidence and verify happy path passes A02 directly
+    monkeypatch.undo()
+    monkeypatch.setattr("opi.actuals.ROOT_DIR", synthetic_env["root"])
+    monkeypatch.setattr("opi.log.ROOT_DIR", synthetic_env["root"])
+
+    res_ok = record_actual_from_tier2b(
+        company=synthetic_env["company"],
+        listing_date=synthetic_env["listing_date"],
+        issue_price=Decimal("100.0"),
+        overview_url="https://www.chittorgarh.com/ipo/synthetic-corp-ipo/9999/",
+        log_path=synthetic_env["log_path"],
+        mock_source_a_text=mock_sec_a,
+        mock_source_b_text=mock_sec_b,
+        nse_symbol="SYNTH",
+    )
+    assert res_ok["status"] == "RECORDED"
+    assert res_ok["manifest"]["verification_status"] == "VERIFIED_TIER2B_DUAL_SOURCE"
+    ok_a02, reason_a02 = promote_mod.validate_evidence(
+        {"company": synthetic_env["company"], "listing_date": "2026-10-28"},
+        root_dir=synthetic_env["root"],
+    )
+    assert ok_a02 is True, reason_a02
+
+
+def test_tier2b_enforces_guarded_get_and_allowlist_unchanged(synthetic_env, monkeypatch):
+    """D-096 (e): All HTTP calls use guarded_get and net_guard allowlists remain untouched."""
+    import opi.actuals as actuals
+    from opi.net_guard import ALLOWED_COLLECTOR_HOSTS, OFFICIAL_EXCHANGE_HOSTS
+
+    assert ALLOWED_COLLECTOR_HOSTS == frozenset({
+        "www.chittorgarh.com",
+        "www.investorgain.com",
+        "www.nseindia.com",
+        "api.bseindia.com",
+        "groww.in",
+        "api.moneycontrol.com",
+    })
+    assert OFFICIAL_EXCHANGE_HOSTS == frozenset({
+        "www.nseindia.com",
+        "www.bseindia.com",
+        "api.bseindia.com",
+    })
+
+    monkeypatch.setattr("opi.actuals.ROOT_DIR", synthetic_env["root"])
+    monkeypatch.setattr("opi.log.ROOT_DIR", synthetic_env["root"])
+
+    guarded_calls: list[str] = []
+    orig_guarded_get = actuals.guarded_get
+
+    def spy_guarded_get(url, *args, **kwargs):
+        guarded_calls.append(url)
+        return orig_guarded_get(url, *args, **kwargs)
+
+    monkeypatch.setattr(actuals, "guarded_get", spy_guarded_get)
+    monkeypatch.setattr(
+        actuals.requests,
+        "get",
+        lambda url, *a, **k: _FakeTier2bResp(
+            200,
+            "<html><body><h1>Synthetic Corp</h1><p>On 2026-10-28, shares listed at ₹120.50 on NSE</p></body></html>",
+            url=url,
+        ),
+    )
+
+    valid_a = (
+        "<html><body><h1>Synthetic Corp</h1><p>2026-10-28</p>"
+        "<table><tr><td>Open</td><td>₹120.00</td></tr></table></body></html>"
+    )
+    res_ok = record_actual_from_tier2b(
+        company=synthetic_env["company"],
+        listing_date=synthetic_env["listing_date"],
+        issue_price=Decimal("100.0"),
+        overview_url="https://www.chittorgarh.com/ipo/synthetic-corp-ipo/9999/",
+        log_path=synthetic_env["log_path"],
+        mock_source_a_text=valid_a,
+        nse_symbol="SYNTH",
+    )
+    assert res_ok["status"] == "RECORDED"
+    assert len(guarded_calls) >= 1
+    assert all(u.startswith("https://groww.in/") for u in guarded_calls)
+
+    # Disallowed host rejected without hitting requests.get
+    raw_calls: list[str] = []
+    monkeypatch.setattr(actuals.requests, "get", lambda url, *a, **k: raw_calls.append(url))
+    res_blocked = record_actual_from_tier2b(
+        company=synthetic_env["company"],
+        listing_date=synthetic_env["listing_date"],
+        issue_price=Decimal("100.0"),
+        overview_url="https://www.chittorgarh.com/ipo/synthetic-corp-ipo/9999/",
+        log_path=synthetic_env["log_path"],
+        mock_source_a_text=valid_a,
+        mock_source_b_url="https://unlisted-evil-host.example.com/ipo",
+        nse_symbol="SYNTH",
+    )
+    assert res_blocked["status"] == "SKIPPED_TIER2B_UNAVAILABLE"
+    assert "source not permitted" in res_blocked["reason"]
+    assert raw_calls == []
+
+
+def test_tier2b_forwards_exchange_metadata_to_source_b_and_rejects_nse_bse_mismatch(synthetic_env, monkeypatch):
+    """D-096 (f): Forwards preferred_exchange/nse_symbol/bse_code to Source B across all paths and rejects NSE vs BSE mismatch explicitly."""
+    import opi.actuals as actuals
+
+    monkeypatch.setattr("opi.actuals.ROOT_DIR", synthetic_env["root"])
+    monkeypatch.setattr("opi.log.ROOT_DIR", synthetic_env["root"])
+
+    # 1. Success path: Source B has BSE|NSE column table -> picks NSE via forwarded metadata and never degrades to UNKNOWN
+    table_a = (
+        "<html><body><h1>Synthetic Corp</h1><p>2026-10-28</p>"
+        "<table><thead><tr><th>Metric</th><th>BSE</th><th>NSE</th></tr></thead>"
+        "<tbody><tr><td>Open</td><td>115.00</td><td>120.00</td></tr></tbody></table></body></html>"
+    )
+    table_b = (
+        "<html><body><h1>Synthetic Corp</h1><p>2026-10-28</p>"
+        "<table><thead><tr><th>Metric</th><th>BSE</th><th>NSE</th></tr></thead>"
+        "<tbody><tr><td>Open</td><td>114.00</td><td>120.50</td></tr></tbody></table></body></html>"
+    )
+    res_ok = record_actual_from_tier2b(
+        company=synthetic_env["company"],
+        listing_date=synthetic_env["listing_date"],
+        issue_price=Decimal("100.0"),
+        overview_url="https://www.chittorgarh.com/ipo/synthetic-corp-ipo/9999/",
+        log_path=synthetic_env["log_path"],
+        mock_source_a_text=table_a,
+        mock_source_b_text=table_b,
+        nse_symbol="SYNTH",
+        bse_code="599999",
+        preferred_exchange="NSE",
+    )
+    assert res_ok["status"] == "RECORDED"
+    assert res_ok["official_opening_price"] == 120.25
+    assert res_ok["manifest"]["exchange"] == "NSE"
+    assert res_ok["manifest"]["source_values"][1]["exchange"] == "NSE"
+
+    # 1b. Disagreement path also forwards metadata to Source B and keeps non-UNKNOWN exchange when one source is UNKNOWN
+    log_dis = _write_forward_row(synthetic_env["root"] / "disagree", company="Synthetic Corp", listing_date="2026-10-28")
+    table_b_dis = (
+        "<html><body><h1>Synthetic Corp</h1><p>2026-10-28</p>"
+        "<table><thead><tr><th>Metric</th><th>BSE</th><th>NSE</th></tr></thead>"
+        "<tbody><tr><td>Open</td><td>114.00</td><td>125.00</td></tr></tbody></table></body></html>"
+    )
+    res_dis = record_actual_from_tier2b(
+        company="Synthetic Corp",
+        listing_date=date(2026, 10, 28),
+        issue_price=Decimal("100.0"),
+        overview_url="https://www.chittorgarh.com/ipo/synthetic-corp-ipo/9999/",
+        log_path=log_dis,
+        mock_source_a_text=table_a,
+        mock_source_b_text=table_b_dis,
+        nse_symbol="SYNTH",
+        bse_code="599999",
+        preferred_exchange="NSE",
+    )
+    assert res_dis["status"] == "SKIPPED_TIER2B_DISAGREE"
+    assert res_dis["sources"][1]["exchange"] == "NSE"
+    assert res_dis["sources"][1]["value"] == 125.0
+
+    # 1c. When Source A is NSE and Source B is UNKNOWN (multi-exchange prose), manifest must NOT degrade to UNKNOWN
+    log_nodrop = _write_forward_row(synthetic_env["root"] / "nodrop", company="Synthetic Corp", listing_date="2026-10-28")
+    prose_b_both = "<html><body><h1>Synthetic Corp</h1><p>On 2026-10-28, shares listed at ₹120.50 on both NSE and BSE.</p></body></html>"
+    res_nodrop = record_actual_from_tier2b(
+        company="Synthetic Corp",
+        listing_date=date(2026, 10, 28),
+        issue_price=Decimal("100.0"),
+        overview_url="https://www.chittorgarh.com/ipo/synthetic-corp-ipo/9999/",
+        log_path=log_nodrop,
+        mock_source_a_text=table_a,
+        mock_source_b_text=prose_b_both,
+        nse_symbol="SYNTH",
+        bse_code="599999",
+        preferred_exchange="NSE",
+    )
+    assert res_nodrop["status"] == "RECORDED"
+    assert res_nodrop["manifest"]["exchange"] == "NSE"
+
+    # 2. Arbitration path: Groww source also receives preferred_exchange/nse_symbol/bse_code
+    log_arb = _write_forward_row(synthetic_env["root"] / "arb", company="Synthetic Corp", listing_date="2026-10-28")
+    monkeypatch.setattr(
+        actuals.requests,
+        "get",
+        lambda url, *a, **k: _FakeTier2bResp(200, table_b, url=url) if "groww.in" in url else _FakeTier2bResp(404, "", url=url),
+    )
+    res_arb = record_actual_from_tier2_arbitrated(
+        company="Synthetic Corp",
+        listing_date=date(2026, 10, 28),
+        issue_price=Decimal("100.0"),
+        nse_symbol="SYNTH",
+        bse_code="599999",
+        overview_url="https://www.chittorgarh.com/ipo/synthetic-corp-ipo/9999/",
+        log_path=log_arb,
+        initial_sources=[
+            {"publisher": "Yahoo Finance", "exchange": "NSE", "quantity": "open", "bar_date": "2026-10-28", "value": 120.50}
+        ],
+    )
+    assert res_arb["status"] == "RECORDED"
+    assert res_arb["manifest"]["exchange"] == "NSE"
+
+    # 3. Explicit NSE vs BSE exchange mismatch between Source A and Source B -> rejected explicitly, never collapsed to UNKNOWN
+    log_mismatch = _write_forward_row(synthetic_env["root"] / "mismatch", company="Synthetic Corp", listing_date="2026-10-28")
+    nse_a = "<html><body><h1>Synthetic Corp</h1><p>2026-10-28 NSE</p><table><tr><td>Open</td><td>₹120.00</td></tr></table></body></html>"
+    bse_b = "<html><body><h1>Synthetic Corp</h1><p>On 2026-10-28, shares listed at ₹120.10 on BSE</p></body></html>"
+    res_mis = record_actual_from_tier2b(
+        company="Synthetic Corp",
+        listing_date=date(2026, 10, 28),
+        issue_price=Decimal("100.0"),
+        overview_url="https://www.chittorgarh.com/ipo/synthetic-corp-ipo/9999/",
+        log_path=log_mismatch,
+        mock_source_a_text=nse_a,
+        mock_source_b_text=bse_b,
+        nse_symbol="SYNTH",
+        bse_code="599999",
+    )
+    assert res_mis["status"] != "RECORDED"
+    assert "exchange mismatch" in res_mis["reason"].lower()
+    assert "NSE" in res_mis["reason"] and "BSE" in res_mis["reason"]
+    assert pd.read_csv(log_mismatch, keep_default_na=False).iloc[0]["actual_gain_pct"] == ""

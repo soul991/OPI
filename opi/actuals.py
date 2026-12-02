@@ -7,14 +7,14 @@ import hashlib
 import json
 import re
 import statistics
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import logging
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import pandas as pd
 import requests
@@ -34,6 +34,7 @@ MAX_RESPONSE_BYTES = 12 * 1024 * 1024
 MAX_REDIRECTS = 3
 OFFICIAL_EXCHANGE_DOMAINS = ("nseindia.com", "bseindia.com")
 TOLERANCE_PCT: float = 1.0  # Inviolable 1.0% relative tolerance constant (D-100)
+TIER2B_SAME_DAY_CUTOFF_IST: time = time(16, 0)  # D-096: same-day Tier 2b eligible only at/after 16:00 IST
 PRICE_TOKEN = re.compile(r"(?<![\w])(?:₹\s*)?([0-9][0-9,]*(?:\.[0-9]+)?)(?![\w])")
 OPENING_PRICE_LABEL = re.compile(
     r"\b(?:(?:listing|opening|open|first[\s-]+traded?)\s+(?:day\s+)?price|open)\b",
@@ -1336,24 +1337,30 @@ def record_actual_from_evidence_file(
     )
 
 
+def _resolve_ist_now(current_dt: Optional[datetime] = None) -> datetime:
+    """Resolve current_dt (or system clock) as an IST-aware datetime."""
+    now = current_dt if current_dt is not None else datetime.now(IST)
+    if now.tzinfo is None:
+        return now.replace(tzinfo=IST)
+    return now.astimezone(IST)
+
+
 def is_listing_ready_for_actuals(listing_date: date, current_dt: Optional[datetime] = None) -> tuple[bool, str]:
-    """Determine if an IPO's listing day has passed or market hours have closed (D-069).
+    """Determine if an IPO's listing day has passed or market hours have closed (D-069, D-096).
 
     Rule:
     - listing_date < today (IST): True, market closed on prior day.
-    - listing_date == today (IST) and IST time >= 16:00: True, market closed for the day.
-    - listing_date == today (IST) and IST time < 16:00: False, market session in progress.
+    - listing_date == today (IST) and IST time >= TIER2B_SAME_DAY_CUTOFF_IST (16:00): True, market closed for the day.
+    - listing_date == today (IST) and IST time < TIER2B_SAME_DAY_CUTOFF_IST (16:00): False, market session in progress.
     - listing_date > today (IST): False, unlisted future date.
     """
-    now = current_dt or datetime.now(IST)
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=IST)
+    now = _resolve_ist_now(current_dt)
     today = now.date()
 
     if listing_date < today:
         return True, "Listing date has passed."
     elif listing_date == today:
-        if now.hour > 16 or (now.hour == 16 and now.minute >= 0):
+        if now.time() >= TIER2B_SAME_DAY_CUTOFF_IST:
             return True, "Listing date reached and post-market hours (after 16:00 IST)."
         return False, f"Listing date {listing_date} is today, but market session is in progress (current IST: {now.strftime('%H:%M')}, required >= 16:00)."
     else:
@@ -1512,7 +1519,7 @@ def fetch_yfinance_first_session_open(
 
 
 def fetch_second_source_open(
-    overview_url: str,
+    overview_url: Optional[str],
     quote_url: Optional[str],
     target_date: date,
     mock_text: Optional[str] = None,
@@ -1523,9 +1530,11 @@ def fetch_second_source_open(
     """Fetch independent second source listing/opening price from Chittorgarh overview or quote page."""
     if mock_text is not None:
         body = mock_text
-        url_used = overview_url
+        url_used = overview_url or "https://www.chittorgarh.com/mock-overview"
         raw_bytes = mock_text.encode("utf-8")
     else:
+        if not overview_url:
+            return None, None, "No overview URL available for second source", None
         try:
             r = guarded_get(
                 overview_url,
@@ -1622,7 +1631,7 @@ def record_actual_from_tier2(
     issue_price: Decimal,
     nse_symbol: Optional[str],
     bse_code: Optional[str],
-    overview_url: str,
+    overview_url: Optional[str],
     quote_url: Optional[str],
     log_path: Path,
     mock_yfinance_history: Optional[pd.DataFrame] = None,
@@ -1637,10 +1646,23 @@ def record_actual_from_tier2(
     )
     if yf_err or yf_open is None or yf_raw is None:
         st = "SKIPPED_NO_MATCH" if yf_err and "LISTING_DAY_BAR_MISSING" in yf_err else "SKIPPED_FETCH_FAILED"
-        return {
+        out_yf_fail: dict[str, Any] = {
             "status": st,
             "reason": f"Tier 2 primary source ({ticker_sym}) failed: {yf_err or 'unknown error'}",
         }
+        if yf_raw is not None:
+            exch_yf = "NSE" if ticker_sym.upper().endswith(".NS") else ("BSE" if ticker_sym.upper().endswith(".BO") else "UNKNOWN")
+            out_yf_fail["fetched_sources"] = [{
+                "publisher": "Yahoo Finance",
+                "exchange": exch_yf,
+                "quantity": "open",
+                "bar_date": listing_date.isoformat(),
+                "value": None,
+                "url": yf_url,
+                "source_url": yf_url,
+                "raw_bytes": yf_raw,
+            }]
+        return out_yf_fail
 
     yf_source_val = make_yfinance_source_value(ticker_sym, listing_date, yf_open)
     yf_source_val["url"] = yf_url
@@ -1663,7 +1685,7 @@ def record_actual_from_tier2(
                 sec_raw,
                 target_date=listing_date,
                 publisher="Chittorgarh",
-                url=overview_url,
+                url=overview_url or "",
                 preferred_exchange=preferred_exchange,
                 nse_symbol=nse_symbol,
                 bse_code=bse_code,
@@ -1680,14 +1702,14 @@ def record_actual_from_tier2(
         target_date=listing_date,
         publisher="Chittorgarh",
         extracted_price=sec_open,
-        url=sec_url or overview_url,
+        url=sec_url or overview_url or "",
         preferred_exchange=preferred_exchange,
         nse_symbol=nse_symbol,
         bse_code=bse_code,
     )
     sec_meta["raw_bytes"] = sec_raw
-    sec_meta["url"] = sec_url or overview_url
-    sec_meta["source_url"] = sec_url or overview_url
+    sec_meta["url"] = sec_url or overview_url or ""
+    sec_meta["source_url"] = sec_url or overview_url or ""
 
     # Check exchange compatibility between Tier 2 sources
     yf_exch = yf_source_val.get("exchange")
@@ -1795,12 +1817,465 @@ def record_actual_from_tier2(
     }
 
 
+def _normalize_company_name_lazy(name: str) -> str:
+    """Import opi.discover.normalize_company_name lazily to avoid opi.discover->opi.ingest->opi.actuals cycle."""
+    from opi.discover import normalize_company_name
+
+    return normalize_company_name(name)
+
+
+def _company_slug_variants(company: str) -> list[str]:
+    """Build ordered deduplicated URL slugs from normalized, shortened, and raw legal company names."""
+    raw_text = str(company or "").strip()
+    if not raw_text:
+        return []
+    norm_name = _normalize_company_name_lazy(raw_text)
+    norm_slug = re.sub(r"[^a-z0-9]+", "-", norm_name).strip("-")
+
+    no_paren = re.sub(r"\(.*?\)", "", raw_text.lower())
+    no_suffix_words = re.sub(r"[^a-z0-9]+", " ", no_paren)
+    no_suffix_words = re.sub(
+        r"\b(limited|ltd|pvt|private|india|co|corp|corporation)\b",
+        " ",
+        no_suffix_words,
+    )
+    no_suffix_slug = re.sub(r"[^a-z0-9]+", "-", no_suffix_words).strip("-")
+    raw_slug = re.sub(r"[^a-z0-9]+", "-", raw_text.lower()).strip("-")
+
+    variants: list[str] = []
+    for cand in (norm_slug, no_suffix_slug):
+        if cand and cand not in variants:
+            variants.append(cand)
+    norm_tokens = [tok for tok in norm_slug.split("-") if tok]
+    if len(norm_tokens) >= 3 and len(norm_tokens[1]) >= 2:
+        short_slug = "-".join(norm_tokens[:2])
+        if short_slug not in variants:
+            variants.append(short_slug)
+    if raw_slug and raw_slug not in variants:
+        variants.append(raw_slug)
+    return variants
+
+
+def _build_groww_candidate_urls(company: str) -> list[str]:
+    """Build candidate Groww URLs across normalized, shortened, and raw legal slugs."""
+    slugs = _company_slug_variants(company)
+    patterns = (
+        "https://groww.in/blog/{slug}-shares-list-at-nse-bse",
+        "https://groww.in/blog/{slug}-ipo-listing-news",
+        "https://groww.in/blog/{slug}-ipo-listing",
+        "https://groww.in/blog/{slug}-shares-debut",
+        "https://groww.in/blog/{slug}-listing-news",
+        "https://groww.in/ipo/{slug}-ipo",
+    )
+    urls: list[str] = []
+    for slug in slugs:
+        for pat in patterns:
+            cand = pat.format(slug=slug)
+            if cand not in urls:
+                urls.append(cand)
+    return urls
+
+
+def _infer_publisher_from_url(url: str, default: str = "Groww") -> str:
+    """Infer publisher label from allowlisted source URL hostname."""
+    host = (urlsplit(url).hostname or "").lower()
+    if "chittorgarh.com" in host:
+        return "Chittorgarh"
+    if "groww.in" in host:
+        return "Groww"
+    if "investorgain.com" in host:
+        return "InvestorGain"
+    if "moneycontrol.com" in host:
+        return "Moneycontrol"
+    if "nseindia.com" in host:
+        return "NSE"
+    if "bseindia.com" in host:
+        return "BSE"
+    if "yahoo.com" in host:
+        return "Yahoo Finance"
+    return default
+
+
+def _extract_clean_visible_text(raw_content: str | bytes) -> str:
+    """Extract clean visible text removing HTML scripts/styles/meta when HTML is present."""
+    raw_str = raw_content.decode("utf-8", errors="replace") if isinstance(raw_content, bytes) else (raw_content or "")
+    if "<" in raw_str and ">" in raw_str:
+        return extract_clean_text_from_html(raw_str)
+    return " ".join(raw_str.split())
+
+
+def _text_matches_company(clean_text: str, company: str) -> bool:
+    """Verify visible text explicitly names the expected company (whole-phrase normalized/raw match)."""
+    raw_text = str(clean_text or "")
+    comp = str(company or "").strip()
+    if not raw_text or not comp:
+        return False
+
+    def _words(s: str, expand_amp: bool) -> str:
+        t = s.lower()
+        if expand_amp:
+            t = t.replace("&", " and ")
+        t = re.sub(r"['\"’`]", "", t)
+        t = re.sub(r"[^a-z0-9]+", " ", t)
+        return re.sub(r"\s+", " ", t).strip()
+
+    page_amp = _words(raw_text, True)
+    page_no_amp = _words(raw_text, False)
+    raw_comp_amp = _words(comp, True)
+    raw_comp_no_amp = _words(comp, False)
+
+    if raw_comp_amp and re.search(rf"\b{re.escape(raw_comp_amp)}\b", page_amp):
+        return True
+    if raw_comp_no_amp and re.search(rf"\b{re.escape(raw_comp_no_amp)}\b", page_no_amp):
+        return True
+
+    norm_comp = _normalize_company_name_lazy(comp)
+    if not norm_comp:
+        return False
+    norm_tokens = norm_comp.split()
+    if len(norm_tokens) >= 2:
+        return bool(re.search(rf"\b{re.escape(norm_comp)}\b", page_amp))
+
+    tok = norm_tokens[0]
+    if len(tok) < 3:
+        return False
+    matches = list(re.finditer(rf"\b{re.escape(tok)}(?:\s+([a-z0-9]+))?", page_amp))
+    if not matches:
+        return False
+    allowed_followers = frozenset({
+        "limited", "ltd", "pvt", "private", "india", "co", "corp", "corporation",
+        "ipo", "shares", "share", "stock", "stocks", "equity", "listed", "listing",
+        "debut", "debuted", "open", "opened", "opening", "price", "details",
+        "allotment", "gmp", "issue", "is", "was", "has", "rose", "fell", "gained",
+        "at", "on", "for", "of", "the", "and",
+    })
+    return any(m.group(1) is None or m.group(1) in allowed_followers for m in matches)
+
+
+def _text_matches_listing_date(clean_text: str, listing_date: date) -> bool:
+    """Verify visible text contains the expected listing date using boundary-safe variants."""
+    compact = " ".join((clean_text or "").split())
+    if not compact:
+        return False
+    extra_variants = (
+        f"{listing_date.day} {listing_date.strftime('%b %Y')}",
+        f"{listing_date.strftime('%b')} {listing_date.day}, {listing_date.year}",
+        f"{listing_date.day} {listing_date.strftime('%B %Y')}",
+        f"{listing_date.strftime('%B')} {listing_date.day}, {listing_date.year}",
+    )
+    all_variants = dict.fromkeys(_date_variants(listing_date) + extra_variants)
+    for var in all_variants:
+        if re.search(rf"(?<![0-9A-Za-z]){re.escape(var)}(?![0-9A-Za-z])", compact, re.IGNORECASE):
+            return True
+    return False
+
+
+def _verify_tier2b_source_page(
+    raw_content: str | bytes,
+    *,
+    company: str,
+    listing_date: date,
+    source_label: str,
+) -> tuple[bool, str]:
+    """Require BOTH company name AND listing date to match on a Tier 2b page."""
+    clean_text = _extract_clean_visible_text(raw_content)
+    if not _text_matches_company(clean_text, company):
+        return (
+            False,
+            f"Tier 2b {source_label} verification failed: company name '{company}' mismatch or missing",
+        )
+    if not _text_matches_listing_date(clean_text, listing_date):
+        return (
+            False,
+            f"Tier 2b {source_label} verification failed: listing date {listing_date.isoformat()} mismatch or missing",
+        )
+    return True, ""
+
+
+def _extract_source_b_metadata(
+    raw_content: str | bytes,
+    *,
+    listing_date: date,
+    url: str,
+    preferred_exchange: Optional[str],
+    nse_symbol: Optional[str],
+    bse_code: Optional[str],
+) -> dict[str, Any]:
+    """Extract Source B price and metadata with preferred_exchange/symbol/code forwarded."""
+    publisher = _infer_publisher_from_url(url, default="Groww")
+    meta = parse_source_value_metadata(
+        raw_content,
+        target_date=listing_date,
+        publisher=publisher,
+        extracted_price=None,
+        url=url,
+        preferred_exchange=preferred_exchange,
+        nse_symbol=nse_symbol,
+        bse_code=bse_code,
+    )
+    if meta.get("value") is None:
+        clean_text = _extract_clean_visible_text(raw_content)
+        prose_price = _extract_prose_open_price(clean_text)
+        if prose_price is not None:
+            meta = parse_source_value_metadata(
+                raw_content,
+                target_date=listing_date,
+                publisher=publisher,
+                extracted_price=prose_price,
+                url=url,
+                preferred_exchange=preferred_exchange,
+                nse_symbol=nse_symbol,
+                bse_code=bse_code,
+            )
+    raw_bytes = raw_content.encode("utf-8") if isinstance(raw_content, str) else raw_content
+    meta["raw_bytes"] = raw_bytes
+    meta["url"] = url
+    meta["source_url"] = url
+    return meta
+
+
+def _discover_groww_index_links(company: str, *, timeout: int = 12) -> tuple[list[str], Optional[str]]:
+    """Discover Groww listing article URLs from Groww IPO blog index via guarded_get."""
+    index_url = "https://groww.in/blog/category/ipo"
+    norm_tokens = [t for t in _normalize_company_name_lazy(company).split() if len(t) >= 2]
+    if not norm_tokens:
+        return [], None
+    listing_kws = ("list", "debut", "open", "nse", "bse")
+    discovered: list[str] = []
+    try:
+        resp = guarded_get(
+            index_url,
+            headers=DEFAULT_HEADERS,
+            timeout=timeout,
+            allowed_hosts=ALLOWED_COLLECTOR_HOSTS,
+            getter=requests.get,
+        )
+    except NetworkGuardError as exc:
+        logger.warning("Tier 2b Groww index fetch blocked (%s): %s", index_url, exc)
+        return [], str(exc)
+    except Exception:
+        return [], None
+
+    if resp.status_code != 200:
+        return [], None
+
+    html = getattr(resp, "text", None) or (resp.content or b"").decode("utf-8", errors="replace")
+    cand_slugs: list[str] = []
+    try:
+        soup = BeautifulSoup(html, "html.parser")
+        for a_tag in soup.find_all("a", href=True):
+            href = str(a_tag["href"]).strip()
+            abs_u = urljoin("https://groww.in", href)
+            parsed = urlsplit(abs_u)
+            if (parsed.hostname or "").lower() != "groww.in" or "/blog/" not in parsed.path:
+                continue
+            slug_part = parsed.path.rsplit("/", 1)[-1].lower()
+            anchor_txt = a_tag.get_text(" ", strip=True).lower()
+            combined = f"{slug_part} {anchor_txt}"
+            if all(tok in combined for tok in norm_tokens) and any(kw in combined for kw in listing_kws):
+                if abs_u not in discovered:
+                    discovered.append(abs_u)
+    except Exception:
+        pass
+
+    for m_slug in re.finditer(r'"slug"\s*:\s*"([a-z0-9-]+)"', html):
+        s_val = m_slug.group(1).lower()
+        if all(tok in s_val for tok in norm_tokens) and any(kw in s_val for kw in listing_kws):
+            cand_slugs.append(f"https://groww.in/blog/{s_val}")
+    for u in cand_slugs:
+        if u not in discovered:
+            discovered.append(u)
+    return discovered, None
+
+
+def _resolve_tier2b_source_b(
+    *,
+    company: str,
+    listing_date: date,
+    mock_source_b_text: Optional[str],
+    mock_source_b_url: Optional[str],
+    candidate_urls: Optional[list[str]],
+    preferred_exchange: Optional[str],
+    nse_symbol: Optional[str],
+    bse_code: Optional[str],
+) -> tuple[Optional[dict[str, Any]], Optional[str], Optional[bytes], Optional[str]]:
+    """Resolve and strictly verify Tier 2b Source B across mock or guarded_get allowlisted candidates."""
+    if mock_source_b_text is not None:
+        url_b = mock_source_b_url or "https://groww.in/blog/mock-ipo-listing-news"
+        raw_b = mock_source_b_text.encode("utf-8")
+        meta_b = _extract_source_b_metadata(
+            raw_b,
+            listing_date=listing_date,
+            url=url_b,
+            preferred_exchange=preferred_exchange,
+            nse_symbol=nse_symbol,
+            bse_code=bse_code,
+        )
+        ok_page, err_page = _verify_tier2b_source_page(
+            raw_b, company=company, listing_date=listing_date, source_label="Source B"
+        )
+        if not ok_page:
+            return meta_b, url_b, raw_b, err_page
+        if meta_b.get("value") is None:
+            return meta_b, url_b, raw_b, "Tier 2b independent second source unavailable or unparseable"
+        return meta_b, url_b, raw_b, None
+
+    if mock_source_b_url:
+        candidates = [mock_source_b_url]
+        timeout_b = 15
+    else:
+        candidates = list(dict.fromkeys(_build_groww_candidate_urls(company) + (candidate_urls or [])))
+        timeout_b = 12
+
+    blocked_reason_b: Optional[str] = None
+    rejection_reasons: list[str] = []
+    last_rejected_meta: Optional[dict[str, Any]] = None
+    last_rejected_url: Optional[str] = None
+    last_rejected_raw: Optional[bytes] = None
+
+    def _probe(url_list: list[str]) -> Optional[tuple[dict[str, Any], str, bytes]]:
+        nonlocal blocked_reason_b, last_rejected_meta, last_rejected_url, last_rejected_raw
+        for cand_url in url_list:
+            try:
+                r_b = guarded_get(
+                    cand_url,
+                    headers=DEFAULT_HEADERS,
+                    timeout=timeout_b,
+                    allowed_hosts=ALLOWED_COLLECTOR_HOSTS,
+                    getter=requests.get,
+                )
+                if r_b.status_code != 200:
+                    continue
+                raw_cand = getattr(r_b, "content", None)
+                if not isinstance(raw_cand, bytes):
+                    raw_cand = (getattr(r_b, "text", "") or "").encode("utf-8")
+                meta_cand = _extract_source_b_metadata(
+                    raw_cand,
+                    listing_date=listing_date,
+                    url=cand_url,
+                    preferred_exchange=preferred_exchange,
+                    nse_symbol=nse_symbol,
+                    bse_code=bse_code,
+                )
+                ok_page, err_page = _verify_tier2b_source_page(
+                    raw_cand, company=company, listing_date=listing_date, source_label=f"Source B ({cand_url})"
+                )
+                if not ok_page:
+                    rejection_reasons.append(err_page)
+                    last_rejected_meta = meta_cand
+                    last_rejected_url = cand_url
+                    last_rejected_raw = raw_cand
+                    continue
+                if meta_cand.get("value") is not None:
+                    return meta_cand, cand_url, raw_cand
+                rejection_reasons.append(f"Tier 2b Source B ({cand_url}) unparseable price")
+                last_rejected_meta = meta_cand
+                last_rejected_url = cand_url
+                last_rejected_raw = raw_cand
+            except NetworkGuardError as exc:
+                logger.warning("Tier 2b Source B fetch blocked (%s): %s", cand_url, exc)
+                if blocked_reason_b is None:
+                    blocked_reason_b = str(exc)
+            except Exception:
+                pass
+        return None
+
+    matched = _probe(candidates)
+    if matched is not None:
+        return matched[0], matched[1], matched[2], None
+
+    if not mock_source_b_url and blocked_reason_b is None:
+        discovered_links, idx_blocked = _discover_groww_index_links(company, timeout=timeout_b)
+        if idx_blocked and blocked_reason_b is None:
+            blocked_reason_b = idx_blocked
+        extra_links = [u for u in discovered_links if u not in candidates]
+        if extra_links:
+            matched_idx = _probe(extra_links)
+            if matched_idx is not None:
+                return matched_idx[0], matched_idx[1], matched_idx[2], None
+
+    if rejection_reasons:
+        err_msg = rejection_reasons[0]
+    elif blocked_reason_b:
+        err_msg = f"Tier 2b independent second source blocked: {blocked_reason_b}"
+    else:
+        err_msg = "Tier 2b independent second source unavailable or unparseable"
+    return last_rejected_meta, last_rejected_url, last_rejected_raw, err_msg
+
+
+def _check_tier2b_exchange_consistency(
+    meta_a: dict[str, Any],
+    meta_b: dict[str, Any],
+    preferred_exchange: Optional[str],
+) -> tuple[bool, str, str]:
+    """Validate exchange agreement between Source A and Source B without silent UNKNOWN degradation."""
+    exch_a = str(meta_a.get("exchange") or "UNKNOWN").upper()
+    exch_b = str(meta_b.get("exchange") or "UNKNOWN").upper()
+
+    if exch_a in ("NSE", "BSE") and exch_b in ("NSE", "BSE") and exch_a != exch_b:
+        return (
+            False,
+            (
+                f"Tier 2b exchange mismatch: Source A ({meta_a.get('publisher', 'Source A')}) "
+                f"quotes {exch_a} vs Source B ({meta_b.get('publisher', 'Source B')}) quotes {exch_b}"
+            ),
+            "MISMATCH",
+        )
+
+    if preferred_exchange in ("NSE", "BSE"):
+        if exch_a in ("NSE", "BSE") and exch_a != preferred_exchange:
+            return (
+                False,
+                f"Tier 2b exchange mismatch: expected primary exchange {preferred_exchange}, but Source A quotes {exch_a}",
+                "MISMATCH",
+            )
+        if exch_b in ("NSE", "BSE") and exch_b != preferred_exchange:
+            return (
+                False,
+                f"Tier 2b exchange mismatch: expected primary exchange {preferred_exchange}, but Source B quotes {exch_b}",
+                "MISMATCH",
+            )
+
+    if exch_a in ("NSE", "BSE"):
+        return True, "", exch_a
+    if exch_b in ("NSE", "BSE"):
+        return True, "", exch_b
+    if preferred_exchange not in ("NSE", "BSE"):
+        return (
+            False,
+            "Tier 2b exchange cannot be determined: no preferred_exchange, nse_symbol, bse_code, or page exchange label",
+            "UNKNOWN",
+        )
+    return True, "", "UNKNOWN"
+
+
+def _validate_written_evidence_a02(
+    company: str,
+    listing_date: str,
+    *,
+    manifest_path: Path,
+    snapshot_path: Path,
+    secondary_manifest_path: Optional[Path] = None,
+    secondary_snapshot_path: Optional[Path] = None,
+) -> tuple[bool, str]:
+    """Run A02 validate_evidence parity check on written immutable snapshots and manifests."""
+    for p in (manifest_path, snapshot_path, secondary_manifest_path, secondary_snapshot_path):
+        if p is not None and (not p.is_file() or p.stat().st_size == 0):
+            return False, f"Written evidence artifact missing or empty: {p.name}"
+    from scripts.promote_forward_rows import validate_evidence
+
+    ok, reason = validate_evidence({"company": company, "listing_date": listing_date}, root_dir=ROOT_DIR)
+    if not ok:
+        return False, reason
+    return True, reason
+
+
 def record_actual_from_tier2b(
     *,
     company: str,
     listing_date: date,
     issue_price: Decimal,
-    overview_url: str,
+    overview_url: Optional[str],
     quote_url: Optional[str] = None,
     log_path: str | Path = LOG_PATH,
     mock_source_a_text: Optional[str] = None,
@@ -1810,27 +2285,28 @@ def record_actual_from_tier2b(
     nse_symbol: Optional[str] = None,
     bse_code: Optional[str] = None,
     preferred_exchange: Optional[str] = None,
+    candidate_urls: Optional[list[str]] = None,
+    current_dt: Optional[datetime] = None,
 ) -> dict[str, Any]:
     """Execute Tier 2b (two independent non-Yahoo sources <= 1.0% tolerance) (D-096)."""
-    # 1. Source A (Chittorgarh)
-    url_a = mock_source_a_url or overview_url
-    if preferred_exchange:
-        pref_exch = preferred_exchange.upper()
+    ready, timing_msg = is_listing_ready_for_actuals(listing_date, current_dt=current_dt)
+    if not ready:
+        return {
+            "status": "SKIPPED_MARKET_IN_PROGRESS",
+            "reason": timing_msg,
+        }
+
+    if preferred_exchange and str(preferred_exchange).strip():
+        pref_exch: Optional[str] = str(preferred_exchange).strip().upper()
     elif nse_symbol and str(nse_symbol).strip():
         pref_exch = "NSE"
     elif bse_code and str(bse_code).strip():
         pref_exch = "BSE"
     else:
-        combined_text = (mock_source_a_text or "") + " " + (mock_source_b_text or "")
-        if "NSE" in combined_text.upper():
-            pref_exch = "NSE"
-        elif "BSE" in combined_text.upper():
-            pref_exch = "BSE"
-        else:
-            return {
-                "status": "SKIPPED_TIER2B_UNAVAILABLE",
-                "reason": "Tier 2b exchange cannot be determined: no preferred_exchange, nse_symbol, or bse_code provided (no silent defaults)",
-            }
+        pref_exch = None
+
+    # 1. Source A (Chittorgarh)
+    url_a = mock_source_a_url or overview_url or "https://www.chittorgarh.com/mock-overview"
     price_a, url_used_a, err_a, raw_a = fetch_second_source_open(
         overview_url,
         quote_url,
@@ -1840,125 +2316,101 @@ def record_actual_from_tier2b(
         nse_symbol=nse_symbol,
         bse_code=bse_code,
     )
-    if err_a or price_a is None or raw_a is None:
-        return {
-            "status": "SKIPPED_TIER2B_UNAVAILABLE",
-            "reason": f"Tier 2b Source A (Chittorgarh) unavailable: {err_a or 'unknown'}",
-        }
-
-    # 2. Source B (Groww / independent source)
-    url_b = mock_source_b_url
-    price_b: Optional[float] = None
-    raw_b: Optional[bytes] = None
-    blocked_reason_b: Optional[str] = None
-
-    if mock_source_b_text is not None:
-        raw_b = mock_source_b_text.encode("utf-8")
-        clean_b = re.sub(r"<[^>]+>", " ", mock_source_b_text)
-        price_b = _extract_prose_open_price(clean_b)
-        url_b = url_b or "https://groww.in/blog/mock-ipo-listing-news"
-    else:
-        if not url_b:
-            slug = re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-")
-            candidates = [
-                f"https://groww.in/blog/{slug}-ipo-listing-news",
-                f"https://groww.in/ipo/{slug}-ipo",
-            ]
-            timeout_b = 12
-        else:
-            candidates = [url_b]
-            timeout_b = 15
-        for cand_url in candidates:
-            try:
-                r_b = guarded_get(
-                    cand_url,
-                    headers=DEFAULT_HEADERS,
-                    timeout=timeout_b,
-                    allowed_hosts=ALLOWED_COLLECTOR_HOSTS,
-                    getter=requests.get,
-                )
-                if r_b.status_code == 200:
-                    raw_b = r_b.content
-                    clean_b = re.sub(r"<[^>]+>", " ", r_b.text)
-                    parsed_b = _extract_prose_open_price(clean_b)
-                    if parsed_b is not None:
-                        price_b = parsed_b
-                        url_b = cand_url
-                        break
-            except NetworkGuardError as exc:
-                logger.warning("Tier 2b Source B fetch blocked (%s): %s", cand_url, exc)
-                blocked_reason_b = str(exc)
-            except Exception:
-                pass
-
-    if price_b is None or raw_b is None or not url_b:
-        reason_b = (
-            f"Tier 2b independent second source blocked: {blocked_reason_b}"
-            if blocked_reason_b
-            else "Tier 2b independent second source unavailable or unparseable"
-        )
-        return {
-            "status": "SKIPPED_TIER2B_UNAVAILABLE",
-            "reason": reason_b,
-        }
-
-    # Verify both pages name company
-    first_token = company.split()[0].lower()
-    text_a = raw_a.decode("utf-8", errors="ignore").lower()
-    text_b = raw_b.decode("utf-8", errors="ignore").lower()
-    if first_token not in text_a or first_token not in text_b:
-        return {
-            "status": "SKIPPED_TIER2B_UNAVAILABLE",
-            "reason": f"Tier 2b source verification failed: company name '{first_token}' not proved in both source pages",
-        }
-
-    # 3. Check 1.0% tolerance
-    denom = min(price_a, price_b)
-    if denom <= 0:
-        return {
-            "status": "SKIPPED_TIER2B_UNAVAILABLE",
-            "reason": "Invalid non-positive price extracted in Tier 2b",
-        }
-
-    rel_diff_pct = abs(price_a - price_b) / denom * 100.0
-    if rel_diff_pct > 1.0:
+    meta_a: Optional[dict[str, Any]] = None
+    if raw_a is not None:
+        resolved_url_a = url_used_a or url_a
         meta_a = parse_source_value_metadata(
-            raw_a or "",
+            raw_a,
             target_date=listing_date,
             publisher="Chittorgarh",
             extracted_price=price_a,
-            url=url_a,
+            url=resolved_url_a,
             preferred_exchange=pref_exch,
             nse_symbol=nse_symbol,
             bse_code=bse_code,
         )
         meta_a["raw_bytes"] = raw_a
-        meta_a["url"] = url_a
-        meta_a["source_url"] = url_a
-        meta_b = parse_source_value_metadata(
-            raw_b or "",
-            target_date=listing_date,
-            publisher="Groww",
-            extracted_price=price_b,
-            url=url_b,
-            preferred_exchange=pref_exch,
-            nse_symbol=nse_symbol,
-            bse_code=bse_code,
-        )
-        meta_b["raw_bytes"] = raw_b
-        meta_b["url"] = url_b
-        meta_b["source_url"] = url_b
+        meta_a["url"] = resolved_url_a
+        meta_a["source_url"] = resolved_url_a
+
+    # 2. Source B (Groww / allowlisted independent source)
+    meta_b, url_b, raw_b, err_b = _resolve_tier2b_source_b(
+        company=company,
+        listing_date=listing_date,
+        mock_source_b_text=mock_source_b_text,
+        mock_source_b_url=mock_source_b_url,
+        candidate_urls=candidate_urls,
+        preferred_exchange=pref_exch,
+        nse_symbol=nse_symbol,
+        bse_code=bse_code,
+    )
+    sources_collected = [m for m in (meta_a, meta_b) if m is not None]
+
+    if err_a or price_a is None or raw_a is None or meta_a is None:
+        reason_a = f"Tier 2b Source A (Chittorgarh) unavailable: {err_a or 'unknown'}"
+        if err_b:
+            reason_a = f"{reason_a}; {err_b}"
+        return {
+            "status": "SKIPPED_TIER2B_UNAVAILABLE",
+            "reason": reason_a,
+            "sources": sources_collected,
+            "all_sources": sources_collected,
+        }
+
+    ok_a, err_a_verify = _verify_tier2b_source_page(
+        raw_a, company=company, listing_date=listing_date, source_label="Source A (Chittorgarh)"
+    )
+    if not ok_a:
+        return {
+            "status": "SKIPPED_TIER2B_UNAVAILABLE",
+            "reason": err_a_verify,
+            "sources": sources_collected,
+            "all_sources": sources_collected,
+        }
+
+    if err_b or meta_b is None or meta_b.get("value") is None or raw_b is None or not url_b:
+        return {
+            "status": "SKIPPED_TIER2B_UNAVAILABLE",
+            "reason": err_b or "Tier 2b independent second source unavailable or unparseable",
+            "sources": sources_collected,
+            "all_sources": sources_collected,
+        }
+    price_b = float(meta_b["value"])
+
+    # 3. Exchange consistency check (never auto-resolve or degrade NSE vs BSE mismatch)
+    exch_ok, exch_err, resolved_exchange = _check_tier2b_exchange_consistency(meta_a, meta_b, pref_exch)
+    if not exch_ok:
+        status_exch = "SKIPPED_TIER2B_EXCHANGE_MISMATCH" if resolved_exchange == "MISMATCH" else "SKIPPED_TIER2B_UNAVAILABLE"
+        return {
+            "status": status_exch,
+            "reason": exch_err,
+            "sources": sources_collected,
+            "all_sources": sources_collected,
+        }
+
+    # 4. Check 1.0% tolerance
+    denom = min(price_a, price_b)
+    if denom <= 0:
+        return {
+            "status": "SKIPPED_TIER2B_UNAVAILABLE",
+            "reason": "Invalid non-positive price extracted in Tier 2b",
+            "sources": sources_collected,
+            "all_sources": sources_collected,
+        }
+
+    rel_diff_pct = abs(price_a - price_b) / denom * 100.0
+    if rel_diff_pct > TOLERANCE_PCT:
         return {
             "status": "SKIPPED_TIER2B_DISAGREE",
             "reason": (
                 f"Tier 2b sources diverge beyond 1.0% tolerance: "
                 f"source1={price_a} vs source2={price_b} (diff={rel_diff_pct:.2f}%)"
             ),
-            "sources": [meta_a, meta_b],
-            "all_sources": [meta_a, meta_b],
+            "sources": sources_collected,
+            "all_sources": sources_collected,
         }
 
-    # 4. Save evidence
+    # 5. Save immutable evidence and run A02 parity verification BEFORE updating log
     agreed_open = round((price_a + price_b) / 2.0, 2)
     gain_pct = ((Decimal(str(agreed_open)) - issue_price) / issue_price * Decimal("100")).quantize(Decimal("0.01"))
 
@@ -1975,29 +2427,15 @@ def record_actual_from_tier2b(
     stem_b = f"{ld_str}_{slug}_groww_tier2b"
     path_txt_b = write_immutable(evidence_dir, stem_b, ".txt", raw_b)
 
-    meta_a = parse_source_value_metadata(
-        raw_a,
-        target_date=listing_date,
-        publisher="Chittorgarh",
-        extracted_price=price_a,
-        url=url_used_a or url_a,
-        preferred_exchange=pref_exch,
-        nse_symbol=nse_symbol,
-        bse_code=bse_code,
-    )
-    meta_b = parse_source_value_metadata(
-        raw_b,
-        target_date=listing_date,
-        publisher="Groww",
-        extracted_price=price_b,
-        url=url_b,
-    )
+    clean_meta_a = {k: v for k, v in meta_a.items() if k in ("publisher", "exchange", "quantity", "bar_date", "value")}
+    clean_meta_b = {k: v for k, v in meta_b.items() if k in ("publisher", "exchange", "quantity", "bar_date", "value")}
+    source_b_name = f"{clean_meta_b.get('publisher', 'Groww')} Financial Research Listing News"
 
     manifest_b = {
         "company": company,
         "listing_date": ld_str,
         "source_role": "tier2b_independent_second_source",
-        "source_name": "Groww Financial Research Listing News",
+        "source_name": source_b_name,
         "source_url": url_b,
         "accessed_at": get_write_timestamp(),
         "http_status": 200,
@@ -2005,37 +2443,38 @@ def record_actual_from_tier2b(
         "snapshot_file": path_txt_b.name,
         "snapshot_path": path_txt_b.relative_to(ROOT_DIR).as_posix(),
         "snapshot_sha256": sha_b,
-        "exchange": meta_b["exchange"],
-        "quantity": meta_b["quantity"],
-        "source_publisher": meta_b["publisher"],
-        "source_values": [meta_b],
+        "exchange": clean_meta_b["exchange"],
+        "quantity": clean_meta_b["quantity"],
+        "source_publisher": clean_meta_b["publisher"],
+        "source_values": [clean_meta_b],
         "parsed_listing_price": price_b,
     }
     path_json_b = write_manifest_revision(evidence_dir, stem_b, manifest_b)
 
+    final_url_a = url_used_a or url_a
     manifest_a = {
         "company": company,
         "listing_date": ld_str,
         "source_role": "tier2b_primary",
         "source_name": "Chittorgarh Listing Section",
-        "source_url": url_used_a or url_a,
+        "source_url": final_url_a,
         "accessed_at": get_write_timestamp(),
         "http_status": 200,
         "page_date": ld_str,
-        "final_url": url_used_a or url_a,
+        "final_url": final_url_a,
         "snapshot_file": path_txt_a.name,
         "snapshot_path": path_txt_a.relative_to(ROOT_DIR).as_posix(),
         "snapshot_sha256": sha_a,
         "outcome_source": "tier2b",
-        "exchange": meta_a["exchange"] if meta_a["exchange"] == meta_b["exchange"] else "UNKNOWN",
-        "quantity": meta_a["quantity"],
-        "source_publisher": "Chittorgarh / Groww (Tier 2b)",
-        "source_values": [meta_a, meta_b],
+        "exchange": resolved_exchange,
+        "quantity": clean_meta_a["quantity"],
+        "source_publisher": f"Chittorgarh / {clean_meta_b.get('publisher', 'Groww')} (Tier 2b)",
+        "source_values": [clean_meta_a, clean_meta_b],
         "issue_price_in_prediction": float(issue_price),
         "official_opening_price": float(agreed_open),
         "computed_listing_gain_pct": float(gain_pct),
         "relative_difference_pct": round(rel_diff_pct, 4),
-        "second_source_name": "Groww Financial Research Listing News",
+        "second_source_name": source_b_name,
         "second_source_url": url_b,
         "second_source_open": price_b,
         "verification_status": "VERIFIED_TIER2B_DUAL_SOURCE",
@@ -2043,19 +2482,40 @@ def record_actual_from_tier2b(
     path_json_a = write_manifest_revision(evidence_dir, stem_a, manifest_a)
     written_manifest_a = json.loads(path_json_a.read_text(encoding="utf-8"))
 
-    # 5. Update log
+    a02_ok, a02_reason = _validate_written_evidence_a02(
+        company,
+        ld_str,
+        manifest_path=path_json_a,
+        snapshot_path=path_txt_a,
+        secondary_manifest_path=path_json_b,
+        secondary_snapshot_path=path_txt_b,
+    )
+    if not a02_ok:
+        return {
+            "status": "SKIPPED_TIER2B_UNAVAILABLE",
+            "reason": f"Tier 2b evidence failed A02 validation: {a02_reason}",
+            "sources": sources_collected,
+            "all_sources": sources_collected,
+        }
+
+    # 6. Update log only after A02 validation passes
     ok, message = update_actual_outcome(
         company=company,
         listing_date=ld_str,
         actual_listing_price=float(agreed_open),
         issue_price=float(issue_price),
-        source_url=url_used_a or url_a,
+        source_url=final_url_a,
         source_snapshot_path=path_txt_a.relative_to(ROOT_DIR).as_posix(),
         outcome_source="tier2b",
         log_path=log_path,
     )
     if not ok:
-        return {"status": "SKIPPED_FETCH_FAILED", "reason": f"Failed updating prediction log: {message}"}
+        return {
+            "status": "SKIPPED_FETCH_FAILED",
+            "reason": f"Failed updating prediction log: {message}",
+            "sources": sources_collected,
+            "all_sources": sources_collected,
+        }
 
     return {
         "status": "RECORDED",
@@ -2124,14 +2584,8 @@ def record_actual_from_tier2_arbitrated(
         all_sources.extend(mock_additional_sources)
     else:
         # Fetch up to 2 reachable independent publishers if available
-        # 1. Groww listing news
-        slug = re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-")
-        groww_candidates = [
-            f"https://groww.in/blog/{slug}-shares-list-at-nse-bse",
-            f"https://groww.in/blog/{slug}-ipo-listing-news",
-            f"https://groww.in/blog/{slug}-ipo-listing",
-            f"https://groww.in/blog/{slug}-shares-debut",
-        ]
+        # 1. Groww listing news (reusing shared normalized slug candidate builder + metadata extractor)
+        groww_candidates = _build_groww_candidate_urls(company)
         for g_url in groww_candidates:
             try:
                 rg = guarded_get(
@@ -2142,15 +2596,18 @@ def record_actual_from_tier2_arbitrated(
                     getter=requests.get,
                 )
                 if rg.status_code == 200:
-                    g_meta = parse_source_value_metadata(
-                        rg.content,
-                        target_date=listing_date,
-                        publisher="Groww",
+                    raw_g = getattr(rg, "content", None)
+                    if not isinstance(raw_g, bytes):
+                        raw_g = (getattr(rg, "text", "") or "").encode("utf-8")
+                    g_meta = _extract_source_b_metadata(
+                        raw_g,
+                        listing_date=listing_date,
                         url=g_url,
+                        preferred_exchange=primary_exchange,
+                        nse_symbol=nse_symbol,
+                        bse_code=bse_code,
                     )
                     if g_meta.get("value") is not None:
-                        g_meta["source_url"] = g_url
-                        g_meta["raw_bytes"] = rg.content
                         all_sources.append(g_meta)
                         break
             except NetworkGuardError as exc:
@@ -2389,6 +2846,19 @@ def record_actual_from_tier2_arbitrated(
     manifest_path = write_manifest_revision(evidence_dir, stem_arb, manifest)
     manifest_written = json.loads(manifest_path.read_text(encoding="utf-8"))
 
+    a02_ok, a02_reason = _validate_written_evidence_a02(
+        company,
+        ld_str,
+        manifest_path=manifest_path,
+        snapshot_path=snapshot_path,
+    )
+    if not a02_ok:
+        return {
+            "status": "PENDING_REVIEW",
+            "reason": f"Tier 2 arbitrated evidence failed A02 validation: {a02_reason}",
+            "all_sources": all_sources,
+        }
+
     ok, message = update_actual_outcome(
         company=company,
         listing_date=ld_str,
@@ -2460,9 +2930,6 @@ def execute_two_tier_outcome_chain(
     overview_url = symbols_info.get("overview_url")
     quote_url = symbols_info.get("quote_url")
 
-    if not nse_sym and not bse_code and not mock_exchange_evidence_file:
-        return {"status": "SKIPPED_NO_MATCH", "reason": f"Could not resolve NSE/BSE symbols for {company}"}
-
     tier1_error: Optional[str] = None
     if mock_exchange_evidence_file is not None:
         try:
@@ -2479,7 +2946,7 @@ def execute_two_tier_outcome_chain(
             return {"status": "RECORDED", "tier": "tier1", "data": res_tier1}
         except Exception as e:
             tier1_error = str(e)
-    else:
+    elif nse_sym or bse_code:
         official_url = f"https://www.nseindia.com/api/quote-equity?symbol={nse_sym}" if nse_sym else f"https://www.bseindia.com/stock-share-price/.../{bse_code}"
         try:
             r_check = guarded_get(
@@ -2546,34 +3013,33 @@ def execute_two_tier_outcome_chain(
             tier1_error = f"Official exchange connection blocked: {exc}"
         except Exception as exc:
             tier1_error = f"Official exchange connection failed: {exc}"
+    else:
+        tier1_error = f"Could not resolve NSE/BSE symbols for {company}"
 
-    if not overview_url:
-        out_missing: dict[str, Any] = {
-            "status": "PENDING_REVIEW",
-            "reason": "No overview URL available for Tier 2 second-source cross check",
+    if not nse_sym and not bse_code:
+        tier2_res = {
+            "status": "SKIPPED_NO_MATCH",
+            "reason": f"Could not resolve NSE/BSE symbols for {company}",
         }
-        if tier1_error:
-            out_missing["tier1_error"] = tier1_error
-        return out_missing
-
-    tier2_res = record_actual_from_tier2(
-        company=company,
-        listing_date=listing_date,
-        issue_price=issue_price,
-        nse_symbol=nse_sym,
-        bse_code=bse_code,
-        overview_url=overview_url,
-        quote_url=quote_url,
-        log_path=target_log,
-        mock_yfinance_history=mock_yfinance_history,
-        mock_second_source_text=mock_second_source_text,
-    )
+    else:
+        tier2_res = record_actual_from_tier2(
+            company=company,
+            listing_date=listing_date,
+            issue_price=issue_price,
+            nse_symbol=nse_sym,
+            bse_code=bse_code,
+            overview_url=overview_url,
+            quote_url=quote_url,
+            log_path=target_log,
+            mock_yfinance_history=mock_yfinance_history,
+            mock_second_source_text=mock_second_source_text,
+        )
     if tier1_error and "manifest" in tier2_res:
         tier2_res["manifest"]["tier1_error"] = tier1_error
 
     # Pre-registered Divergence Arbitration (D-100, Phase 19 Workstream B):
     # When Tier 2 sources diverge beyond 1.0%, invoke arbitration
-    if tier2_res.get("status") == "PENDING_REVIEW" and "diverge beyond 1.0%" in str(tier2_res.get("reason", "")):
+    if tier2_res.get("status") == "PENDING_REVIEW" and "diverge beyond 1.0%" in str(tier2_res.get("reason", "")) and overview_url:
         init_sources = []
         if nse_sym or bse_code:
             t_sym = f"{nse_sym}.NS" if nse_sym else f"{bse_code}.BO"
@@ -2621,22 +3087,42 @@ def execute_two_tier_outcome_chain(
             mock_additional_sources=mock_arbitration_sources,
         )
         if arb_res.get("status") == "RECORDED":
+            if tier1_error and "manifest" in arb_res:
+                arb_res["manifest"]["tier1_error"] = tier1_error
             return arb_res
         if arb_res.get("status") == "PENDING_REVIEW":
             tier2_res["reason"] = f"{tier2_res['reason']} (arbitration: {arb_res['reason']})"
             tier2_res["all_sources"] = arb_res.get("all_sources", init_sources)
 
     # Tier 2b fallback (D-096):
-    # When Tier 2 returns LISTING_DAY_BAR_MISSING or empty yfinance history, and listing date is in the past
+    # Evaluate same-day cutoff via injected current_dt; trigger on missing bar, empty history, yfinance errors, or unresolved symbols.
     st2 = tier2_res.get("status")
     r2 = str(tier2_res.get("reason", ""))
-    from opi.discover import get_today_ist
-    try:
-        today_ist = datetime.strptime(get_today_ist(), "%Y-%m-%d").date()
-    except Exception:
-        today_ist = date.today()
+    tier2b_ready, _ = is_listing_ready_for_actuals(listing_date, current_dt=current_dt)
+    tier2b_trigger = st2 in ("SKIPPED_NO_MATCH", "SKIPPED_FETCH_FAILED") and (
+        "LISTING_DAY_BAR_MISSING" in r2
+        or "returned empty" in r2.lower()
+        or "yfinance fetch error" in r2.lower()
+        or "could not resolve nse/bse symbols" in r2.lower()
+    )
 
-    if st2 in ("SKIPPED_NO_MATCH", "SKIPPED_FETCH_FAILED") and ("LISTING_DAY_BAR_MISSING" in r2 or "returned empty" in r2.lower()) and listing_date < today_ist:
+    prior_fetched_sources = list(tier2_res.get("fetched_sources") or [])
+    if tier2b_trigger and tier2b_ready:
+        extra_source_b_urls: list[str] = []
+        raw_src_urls = features.get("source_urls") if isinstance(features.get("source_urls"), list) else []
+        for u in raw_src_urls:
+            u_str = str(u or "").strip()
+            if not u_str:
+                continue
+            host = (urlsplit(u_str).hostname or "").lower()
+            if host in ALLOWED_COLLECTOR_HOSTS and host not in (
+                "www.chittorgarh.com",
+                "www.nseindia.com",
+                "api.bseindia.com",
+            ):
+                if u_str not in extra_source_b_urls:
+                    extra_source_b_urls.append(u_str)
+
         tier2b_res = record_actual_from_tier2b(
             company=company,
             listing_date=listing_date,
@@ -2650,16 +3136,39 @@ def execute_two_tier_outcome_chain(
             nse_symbol=nse_sym,
             bse_code=bse_code,
             preferred_exchange="NSE" if nse_sym else ("BSE" if bse_code else None),
+            candidate_urls=extra_source_b_urls or None,
+            current_dt=current_dt,
         )
         if tier2b_res.get("status") == "RECORDED":
+            if tier1_error and "manifest" in tier2b_res:
+                tier2b_res["manifest"]["tier1_error"] = tier1_error
             return tier2b_res
-        if tier2b_res.get("status") == "SKIPPED_TIER2B_DISAGREE":
-            tier2_res = tier2b_res
+
+        t2b_reason = str(tier2b_res.get("reason", "")).strip()
+        combined_reason = f"{r2}; Tier 2b fallback failed: {t2b_reason}" if r2 else t2b_reason
+        tier2b_sources = list(tier2b_res.get("sources") or tier2b_res.get("all_sources") or [])
+        merged_sources = list(tier2b_sources)
+        for src in prior_fetched_sources:
+            if src not in merged_sources:
+                merged_sources.append(src)
+        tier2_res = {
+            **tier2b_res,
+            "reason": combined_reason,
+            "tier2_reason": r2,
+            "tier2b_reason": t2b_reason,
+            "sources": merged_sources,
+            "all_sources": merged_sources,
+        }
 
     # Persist divergence and pending evidence snapshots and manifests (D-104)
     final_status = tier2_res.get("status")
     if final_status != "RECORDED":
-        cand_sources = tier2_res.get("all_sources") or tier2_res.get("fetched_sources") or []
+        cand_sources = (
+            tier2_res.get("all_sources")
+            or tier2_res.get("fetched_sources")
+            or tier2_res.get("sources")
+            or []
+        )
         if not cand_sources and 'init_sources' in locals():
             cand_sources = init_sources
         if not cand_sources and 'tier2b_res' in locals() and tier2b_res.get("sources"):

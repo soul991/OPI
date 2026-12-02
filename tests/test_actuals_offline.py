@@ -385,7 +385,7 @@ def test_record_actual_from_tier2b_rejects_unsafe_url_and_redirect(tmp_path, mon
         listing_date=_date(2026, 10, 28),
         issue_price=Decimal("100.0"),
         overview_url="https://www.chittorgarh.com/ipo/test-co/1/",
-        mock_source_a_text="<html><body>Test Co <table><tr><td>Open</td><td>₹120.00</td></tr></table></body></html>",
+        mock_source_a_text="<html><body>Test Co 2026-10-28 <table><tr><td>Open</td><td>₹120.00</td></tr></table></body></html>",
         mock_source_b_url="http://127.0.0.1/internal",
         nse_symbol="TEST",
     )
@@ -404,7 +404,7 @@ def test_record_actual_from_tier2b_rejects_unsafe_url_and_redirect(tmp_path, mon
         listing_date=_date(2026, 10, 28),
         issue_price=Decimal("100.0"),
         overview_url="https://www.chittorgarh.com/ipo/test-co/1/",
-        mock_source_a_text="<html><body>Test Co <table><tr><td>Open</td><td>₹120.00</td></tr></table></body></html>",
+        mock_source_a_text="<html><body>Test Co 2026-10-28 <table><tr><td>Open</td><td>₹120.00</td></tr></table></body></html>",
         mock_source_b_url=None,
         nse_symbol="TEST",
     )
