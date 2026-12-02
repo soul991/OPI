@@ -27,7 +27,8 @@ All historical evidence (`data/evidence/**`), datasets (`data/*.csv`), and model
 Per [shadow_promotion_audit.md](shadow_promotion_audit.md) Section 6 and [retrain_eval_findings.md](../Phase%2032/retrain_eval_findings.md):
 - `origin/main` commit `1b810ffb5428f4f60d34367dc3763de24b79a098` (`2026-12-01`) executed pre-`D-156` `.github/workflows/monthly_retrain.yml` and pre-`784de2f` `scripts/retrain_challenger.py --no-rolling` directly on `main` (`+1` promoted row `Bombay Coated & Special Steels` into `744`-row `data/ipo_master.csv`, registered shadow model `v4.3.0-202612`, and wrote `docs/monthly_challenger_comparison.md`).
 - That unfixed `--no-rolling` evaluation split leaked **`13` `data/ipo_holdout_test.csv` rows** into Challenger training/calibration (`2010-01-04..2025-10-01`) and **`136` of `149` (`91.3%`) `data/ipo_holdout_test.csv` rows** into the test split (`2025-10-01..2026-11-05`), while reusing Champion's `23.13%` conformal half-width.
-- On `phase-33-remediation-6`, [model/registry.json](../../model/registry.json) remains cleanly untouched (`active_champion = v4.0.0-champion`, `v4.1.0-202611` retired, `v4.2.0-202611` shadow), and `opi/retrain.py::evaluate_shadow_promotions` now enforces `max(champ_end, cand_end)`, fails closed on missing `training_window` / `holdout_path`, and rejects missing/champion-fallback conformal half-widths (`D-172`, `6113553`).
+- `v4.3.0-202612` stays untouched (on `origin/main` `1b810ff`, it was registered under the pre-fix shadow logic; on `phase-33-remediation-6`, [model/registry.json](../../model/registry.json) remains cleanly untouched with `active_champion = v4.0.0-champion`, `v4.1.0-202611` retired, `v4.2.0-202611` shadow). Its shadow metrics must **not** be used for any promotion decision, and `v4.3.0-202612` needs **re-evaluation under the fixed logic before it counts**.
+- `opi/retrain.py::evaluate_shadow_promotions` now enforces `max(champ_end, cand_end)`, fails closed on missing `training_window` / `holdout_path`, and rejects missing/champion-fallback conformal half-widths (`D-172`, `6113553`).
 
 ---
 
@@ -80,9 +81,9 @@ Before moving `D-096` from `PARTIAL` to `FIXED`, verify one genuine live listing
    - If Tier 2b skips (`SKIPPED_TIER2B_UNAVAILABLE`, `SKIPPED_TIER2B_DISAGREE`, `SKIPPED_TIER2B_EXCHANGE_MISMATCH`) or ends in `PENDING_REVIEW`, inspect `tier2_reason`, `tier2b_reason`, logger warnings (`Tier 2b ... verification failed` / `blocked` / `probe failed`), and any saved pending manifest under `data/evidence/actuals/`.
 3. **Manifest & Evidence Criteria Required to Close `D-096` as `FIXED`:**
    - When a live listing records via Tier 2b (`status == "RECORDED"`, `tier == "tier2b"`), confirm all **4** immutable files exist under `data/evidence/actuals/`:
-     - `{listing_date}_{slug}_chittorgarh_tier2b.txt` and `.json`
-     - `{listing_date}_{slug}_groww_tier2b.txt` and `.json`
-   - Verify the primary `_chittorgarh_tier2b.json` manifest contains `"verification_status": "VERIFIED_TIER2B_DUAL_SOURCE"`, `"outcome_source": "tier2b"`, `"exchange"` in `("NSE", "BSE")` (not `"UNKNOWN"` or mismatched), `"relative_difference_pct" <= 1.0`, non-empty `"snapshot_sha256"`, and passes `scripts/promote_forward_rows.py::validate_evidence()` plus `scripts/verify_all.py`.
+     - `{listing_date}_{slug}_chittorgarh_tier2b.<sha16>.txt` and `{listing_date}_{slug}_chittorgarh_tier2b.manifest.<ts>.json`
+     - `{listing_date}_{slug}_groww_tier2b.<sha16>.txt` and `{listing_date}_{slug}_groww_tier2b.manifest.<ts>.json`
+   - Verify the primary `_chittorgarh_tier2b.manifest.<ts>.json` manifest contains `"verification_status": "VERIFIED_TIER2B_DUAL_SOURCE"`, `"outcome_source": "tier2b"`, `"exchange"` in `("NSE", "BSE")` (not `"UNKNOWN"` or mismatched), `"relative_difference_pct" <= 1.0`, non-empty `"snapshot_sha256"`, and passes `scripts/promote_forward_rows.py::validate_evidence()` plus `scripts/verify_all.py`.
    - Only after observing a verified live Tier 2b resolution (or live run proving the automated fallback path works cleanly without false positives), update `D-096` in [DEFECTS.md](../../DEFECTS.md) to `FIXED` citing the live manifest path.
 
 ---
