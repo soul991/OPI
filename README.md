@@ -26,7 +26,8 @@ The model was evaluated using a strict expanding walk-forward protocol across 20
 
 ### 4. Forward Test Status
 - Genuine FORWARD predictions logged: **13** (`HD Fire Protect Limited`, `Fusion CX Limited`, `Zetwerk Manufacturing Business Limited`, `Sahajanand Medical Technologies Limited`, `Tonbo Imaging India Limited`, `Bonfiglioli Transmissions Limited`, `Jio Platforms Limited`, `Paras Healthcare Limited`, `M.K.Sons Fine Jewels`, `BLS Polymers`, `SFC Environmental Technologies`, `EAAA India Alternatives`, `Bombay Coated & Special Steels`).
-- Genuine FORWARD listings completed: **13 of 30** listed with verified outcomes recorded. Cumulative forward MAE: **5.2962 percentage points** (reproducible via `scripts/forward_mae.py`).
+- **Verified forward headline** (2 December 2026): 12 eligible IPOs, MAE **5.1992 percentage points**. See the [generated accuracy summary](predictions/accuracy_summary.md).
+- **Historical comparison**: 13 outcomes including the grandfathered Paras correction, MAE **5.2962 percentage points**.
 - Status: **Provisional (n = 13 of 30), descriptive only, no performance claims permitted below n = 30** (per pre-registered rules).
 
 ### 4a. Champion Replay and Live Accuracy Dashboard
