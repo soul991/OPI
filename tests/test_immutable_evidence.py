@@ -29,6 +29,7 @@ from opi.actuals import (
 from opi.log import LOG_COLUMNS, update_actual_outcome
 from scripts.forward_mae import compute_forward_cohort_mae
 from scripts.forward_report import generate_markdown_results_table
+from scripts.promote_forward_rows import validate_evidence
 
 
 def _write_synthetic_log(path: Path, *, company: str, listing_date: str, issue_price: float) -> None:
@@ -833,3 +834,118 @@ def test_tier1_raw_json_rejects_mismatched_open_price_or_missing_metadata(tmp_pa
             price_quote="Open 115.00",
             log_path=log_file,
         )
+
+
+def test_crlf_lf_roundtrip_manifest_revision_restores_hash_and_passes_validate_evidence(tmp_path: Path):
+    """D-151: A superseding manifest revision resolves CRLF->LF commit-time normalization without editing legacy files."""
+    actuals_dir = tmp_path / "data" / "evidence" / "actuals"
+    actuals_dir.mkdir(parents=True, exist_ok=True)
+
+    company = "Synthetic Roundtrip Limited"
+    listing_date = "2026-11-28"
+    stem = f"{listing_date}_synthetic-roundtrip-limited"
+
+    crlf_bytes = (
+        b"<html>\r\n"
+        b"<body>\r\n"
+        b"<h1>Synthetic Roundtrip Limited</h1>\r\n"
+        b"<p>2026-11-28</p>\r\n"
+        b"<p>Open 150.00</p>\r\n"
+        b"</body>\r\n"
+        b"</html>\r\n"
+    )
+    crlf_sha = hashlib.sha256(crlf_bytes).hexdigest()
+
+    lf_bytes = crlf_bytes.replace(b"\r\n", b"\n")
+    lf_sha = hashlib.sha256(lf_bytes).hexdigest()
+    assert lf_sha != crlf_sha
+
+    roundtrip_crlf_bytes = lf_bytes.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    assert hashlib.sha256(roundtrip_crlf_bytes).hexdigest() == crlf_sha
+
+    snap_path = actuals_dir / f"{stem}_{crlf_sha[:12]}.html"
+    snap_path.write_bytes(lf_bytes)
+
+    legacy_manifest_path = actuals_dir / f"{stem}_{crlf_sha[:12]}.json"
+    legacy_payload = {
+        "company": company,
+        "listing_date": listing_date,
+        "snapshot_path": f"data/evidence/actuals/{snap_path.name}",
+        "snapshot_sha256": crlf_sha,
+        "official_opening_price": 150.0,
+        "verification_status": "VERIFIED_IN_SNAPSHOT",
+    }
+    legacy_text = json.dumps(legacy_payload, indent=2) + "\n"
+    legacy_manifest_path.write_text(legacy_text, encoding="utf-8")
+
+    row = {"company": company, "listing_date": listing_date}
+    ok_before, reason_before = validate_evidence(row, root_dir=tmp_path)
+    assert ok_before is False
+    assert "SHA-256 mismatch" in reason_before
+
+    reason = "line-ending normalization at commit time; CRLF->LF round trip reproduces the original recorded hash"
+    rev_path = write_manifest_revision(
+        actuals_dir,
+        stem,
+        {
+            "company": company,
+            "listing_date": listing_date,
+            "snapshot_file": snap_path.name,
+            "snapshot_path": f"data/evidence/actuals/{snap_path.name}",
+            "snapshot_sha256": lf_sha,
+            "original_recorded_sha256": crlf_sha,
+            "official_opening_price": 150.0,
+            "verification_status": "VERIFIED_IN_SNAPSHOT",
+            "reason": reason,
+        },
+    )
+
+    assert snap_path.read_bytes() == lf_bytes
+    assert legacy_manifest_path.read_text(encoding="utf-8") == legacy_text
+
+    rev_disk = json.loads(rev_path.read_text(encoding="utf-8"))
+    assert rev_disk["supersedes"] == legacy_manifest_path.name
+    assert rev_disk["snapshot_file"] == snap_path.name
+    assert rev_disk["snapshot_sha256"] == lf_sha
+    assert rev_disk["original_recorded_sha256"] == crlf_sha
+    assert rev_disk["reason"] == reason
+    assert rev_disk["verification_status"] == "VERIFIED_IN_SNAPSHOT"
+    written_dt = datetime.fromisoformat(rev_disk["written_at"])
+    assert written_dt.tzinfo is not None
+
+    ok_after, reason_after = validate_evidence(row, root_dir=tmp_path)
+    assert ok_after is True, reason_after
+
+
+def test_hd_fire_protect_d151_manifest_revision_passes_validate_evidence():
+    """D-151: Real HD Fire Protect Limited (2026-10-21) master row validates via the superseding manifest revision."""
+    repo_root = Path(__file__).resolve().parents[1]
+    master_df = pd.read_csv(repo_root / "data" / "ipo_master.csv", dtype=str, keep_default_na=False)
+    hd_rows = master_df[
+        (master_df["company"] == "HD Fire Protect Limited")
+        & (master_df["listing_date"] == "2026-10-21")
+    ]
+    assert len(hd_rows) == 1
+
+    ok, reason = validate_evidence(hd_rows.iloc[0], root_dir=repo_root)
+    assert ok is True, reason
+
+    actuals_dir = repo_root / "data" / "evidence" / "actuals"
+    manifest = latest_manifest(actuals_dir, "2026-10-21_hd-fire-protect-limited")
+    assert manifest is not None
+    assert manifest["legacy"] is False
+    assert manifest["verification_status"] == "VERIFIED_IN_SNAPSHOT"
+    assert manifest["supersedes"] == "2026-10-21_hd-fire-protect-limited_1995cac2f37d.json"
+    assert manifest["snapshot_file"] == "2026-10-21_hd-fire-protect-limited_1995cac2f37d.html"
+
+    snap_bytes = (actuals_dir / manifest["snapshot_file"]).read_bytes()
+    actual_lf_sha = hashlib.sha256(snap_bytes).hexdigest()
+    assert manifest["snapshot_sha256"] == actual_lf_sha
+
+    restored_crlf_sha = hashlib.sha256(
+        snap_bytes.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    ).hexdigest()
+    assert manifest["original_recorded_sha256"] == restored_crlf_sha
+
+    legacy_manifest = json.loads((actuals_dir / manifest["supersedes"]).read_text(encoding="utf-8"))
+    assert legacy_manifest["snapshot_sha256"] == manifest["original_recorded_sha256"]
