@@ -216,7 +216,7 @@ Propose and verify fields for an upcoming or recent IPO:
 python -m opi.research_agent --company "HD Fire Protect Limited"
 
 # Hermetic mock run (offline, 0 tokens)
-python -m opi.research_agent --company "HD Fire Protect Limited" --mock
+OPI_ENV=test python -m opi.research_agent --company "HD Fire Protect Limited" --mock
 ```
 
 ### 4. Governed Learning Loop & Promotion Audit

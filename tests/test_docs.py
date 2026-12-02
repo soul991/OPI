@@ -42,3 +42,16 @@ def test_readme_links_to_runbook():
     assert readme_path.exists(), "README.md must exist"
     readme_text = readme_path.read_text(encoding="utf-8")
     assert "docs/RUNBOOK.md" in readme_text, "README.md must contain a link to docs/RUNBOOK.md"
+
+
+def test_readme_research_provider_configuration():
+    readme = (ROOT_DIR / "README.md").read_text()
+    assert "| `OPI_LLM_PROVIDER` | `openrouter` |" in readme
+    workflows = list((ROOT_DIR / ".github" / "workflows").glob("*.yml"))
+    for variable in ("OPENROUTER_API_KEY", "GEMINI_API_KEY"):
+        row = next(line for line in readme.splitlines() if line.startswith(f"| `{variable}` |"))
+        documented = {wf.name for wf in workflows if f"`{wf.name}`" in row}
+        configured = {wf.name for wf in workflows if f"secrets.{variable}" in wf.read_text()}
+        assert documented == configured
+    mock_command = next(line for line in readme.splitlines() if "opi.research_agent" in line and "--mock" in line)
+    assert mock_command.startswith("OPI_ENV=test ")
