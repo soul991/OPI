@@ -34,3 +34,10 @@ def test_operational_workflows_fail_closed_on_missing_champion():
         assert "load_champion_model()" in workflow
     source = (ROOT / "model/train.py").read_text()
     assert 'holdout.to_csv(' not in source
+
+
+def test_notify_commits_outcome_and_evidence_together():
+    workflow = (ROOT / ".github/workflows/notify.yml").read_text()
+    for path in ("predictions/prediction_log.csv", "predictions/run_log.csv"):
+        assert f"git add -- {path}" in workflow
+    assert "steps.run_notify_stage.outcome == 'failure'" in workflow
