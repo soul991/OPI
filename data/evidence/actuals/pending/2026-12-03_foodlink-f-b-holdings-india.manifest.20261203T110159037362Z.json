@@ -1,0 +1,23 @@
+{
+  "company": "Foodlink F&B Holdings (India)",
+  "listing_date": "2026-12-03",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (FOODLINK.NS) failed: yfinance returned empty price history for FOODLINK.NS; Tier 2b fallback failed: Tier 2b Source A (Chittorgarh) unavailable: Could not extract listing opening price from second source; Tier 2b independent second source unavailable or unparseable",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-03",
+      "value": null,
+      "url": "https://www.chittorgarh.com/ipo/foodlink-fb-ipo/2493/",
+      "accessed_at": "2026-12-03T11:01:59.036118+00:00",
+      "sha256": "a1f6ddb3cbb6608e964ab84babac2046cb1bc6a3e0cb61ea19d8bfdd80fefd00",
+      "file": "data/evidence/actuals/pending/2026-12-03_foodlink-f-b-holdings-india_chittorgarh.a1f6ddb3cbb6608e.html"
+    }
+  ],
+  "snapshot_file": "2026-12-03_foodlink-f-b-holdings-india_chittorgarh.a1f6ddb3cbb6608e.html",
+  "snapshot_sha256": "a1f6ddb3cbb6608e964ab84babac2046cb1bc6a3e0cb61ea19d8bfdd80fefd00",
+  "supersedes": null,
+  "written_at": "2026-12-03T11:01:59.037362+00:00"
+}
