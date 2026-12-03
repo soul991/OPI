@@ -1,0 +1,11 @@
+claim,source,observed,expected,result
+Separate listed forward outcomes,predictions/prediction_log.csv,13,13,PASS
+HD Fire snapshot hash,data/evidence/actuals/2026-10-21_hd-fire-protect-limited.manifest.20261202T083618061192Z.json,f15bd45e63b8dfdb36c294b311a8111a7d62c2e96c32a89a3bf77416fc183188,f15bd45e63b8dfdb36c294b311a8111a7d62c2e96c32a89a3bf77416fc183188,PASS
+Legacy row count,data/ipo_master.csv,731,731,PASS
+Last verified correction index,data/master_corrections.csv,742,742,PASS
+HD Fire status,data/evidence/actuals/2026-10-21_hd-fire-protect-limited.manifest.20261202T083618061192Z.json,VERIFIED_IN_SNAPSHOT,VERIFIED_IN_SNAPSHOT,PASS
+Final issuer,data/ipo_master.csv,Bombay Coated & Special Steels,Bombay Coated & Special Steels,PASS
+Paras historical master price,data/ipo_master.csv,720.03,720.03,PASS
+Frozen holdout size,data/ipo_holdout_test.csv,149,149,PASS
+Master price corrections,data/master_corrections.csv,9,9,PASS
+Master count,data/ipo_master.csv,744,744,PASS
