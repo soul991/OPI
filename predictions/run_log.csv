@@ -1609,3 +1609,20 @@ issue_price.value
 2026-12-02T08:32:12.220040+05:30,run_20261202_030207,DISCOVERY,Zetwerk Manufacturing Business,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
 2026-12-02T08:32:12.262975+05:30,run_20261202_030207,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
 2026-12-02T08:32:15.889176+05:30,run_20261202_030207,FINISH,ALL,SUCCESS,
+2026-12-03T13:21:55.979680+05:30,run_20261203_075155,START,ALL,STARTED,dry_run=False
+2026-12-03T13:22:00.290139+05:30,run_20261203_075155,DISCOVERY,Encube Ethicals,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-07; score only post-close
+2026-12-03T13:22:00.331862+05:30,run_20261203_075155,DISCOVERY,Swara Baby Products,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-04; score only post-close
+2026-12-03T13:22:00.373594+05:30,run_20261203_075155,DISCOVERY,Monomark Engineering (India),SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-04; score only post-close
+2026-12-03T13:22:00.415811+05:30,run_20261203_075155,DISCOVERY,Matangi Rubber,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-03; score only post-close
+2026-12-03T13:22:00.457809+05:30,run_20261203_075155,DISCOVERY,Foodlink F&B Holdings (India),SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-03T13:22:00.500482+05:30,run_20261203_075155,DISCOVERY,Mahanadi Coalfields,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-03T13:22:00.542306+05:30,run_20261203_075155,DISCOVERY,Crystal Crop Protection,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-03T13:22:00.584228+05:30,run_20261203_075155,DISCOVERY,Bombay Coated & Special Steels,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-03T13:22:00.626240+05:30,run_20261203_075155,DISCOVERY,M.K.Sons Fine Jewels,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-03T13:22:00.668325+05:30,run_20261203_075155,DISCOVERY,BLS Polymers,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-03T13:22:00.709838+05:30,run_20261203_075155,DISCOVERY,SFC Environmental Technologies,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-03T13:22:00.752908+05:30,run_20261203_075155,DISCOVERY,EAAA India Alternatives,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-03T13:22:00.794683+05:30,run_20261203_075155,DISCOVERY,Jio Platforms,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-03T13:22:00.836533+05:30,run_20261203_075155,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-03T13:22:01.516276+05:30,run_20261203_075155,MARKET_EVIDENCE,2026-12-03,SKIPPED_UNAVAILABLE,Market data unavailable for 2026-12-03
+2026-12-03T13:22:04.717877+05:30,run_20261203_075155,FINISH,ALL,SUCCESS,
