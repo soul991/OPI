@@ -166,7 +166,7 @@ def test_secret_regex_detection():
     gemini_regex = re.compile(r"AIzaSy[A-Za-z0-9_-]{33}")
 
     sample_tg = f"bot{SAMPLE_TOKEN}"
-    sample_gemini = "AIza" + "Sy" + "a" * 33
+    sample_gemini = "".join(("AIza", "Sy", "a" * 33))
 
     assert tg_regex.search(sample_tg) is not None
     assert gemini_regex.search(sample_gemini) is not None

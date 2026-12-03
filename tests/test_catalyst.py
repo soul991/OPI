@@ -64,7 +64,7 @@ def test_determine_stage_by_ist_clock():
 
 def test_sanitize_text_redacts_tokens():
     raw_token = SAMPLE_TOKEN
-    pat = "ghp_" + "a" * 40
+    pat = "".join(("ghp_", "a" * 40))
     text = f"Error connecting with token {raw_token} and PAT {pat} to server"
     sanitized = sanitize_text(text, [raw_token, pat])
     assert raw_token not in sanitized
