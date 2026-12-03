@@ -9,6 +9,8 @@ Tests:
 6. handler execution with mocked Catalyst Cron details and Context objects.
 7. handler execution with mocked Catalyst Basic I/O objects.
 """
+from telegram_samples import SAMPLE_TOKEN
+
 from datetime import datetime, timezone, timedelta
 import json
 import os
@@ -61,8 +63,8 @@ def test_determine_stage_by_ist_clock():
 
 
 def test_sanitize_text_redacts_tokens():
-    raw_token = "1234567890:AAGM8X-6T_FakeDummyTokenForTesting12345"
-    pat = "ghp_FakeTokenForUnitTestingPurposesOnly12345"
+    raw_token = SAMPLE_TOKEN
+    pat = "ghp_" + "a" * 40
     text = f"Error connecting with token {raw_token} and PAT {pat} to server"
     sanitized = sanitize_text(text, [raw_token, pat])
     assert raw_token not in sanitized
@@ -72,9 +74,9 @@ def test_sanitize_text_redacts_tokens():
 
 def test_catalyst_sanitize_url_token_without_explicit_token():
     """H-5: Verify regex matches tokens inside URLs like /bot<token>/ without explicit list."""
-    url = "https://api.telegram.org/bot987654321:AAFakeTestToken1234567890abcdefghijkl/sendMessage?chat_id=123"
+    url = f"https://api.telegram.org/bot{SAMPLE_TOKEN}/sendMessage?chat_id=123"
     sanitized = sanitize_text(url)
-    assert "987654321:AAFakeTestToken1234567890abcdefghijkl" not in sanitized
+    assert SAMPLE_TOKEN not in sanitized
     assert "bot[REDACTED_TOKEN]/sendMessage" in sanitized
 
 
@@ -145,8 +147,8 @@ def test_send_telegram_fallback():
     mock_resp = _make_mock_response(200)
 
     env = {
-        "TELEGRAM_BOT_TOKEN": "1234567890:AAGM8X-6T_FakeDummyTokenForTesting12345",
-        "TELEGRAM_CHAT_ID": "2006803662"
+        "TELEGRAM_BOT_TOKEN": SAMPLE_TOKEN,
+        "TELEGRAM_CHAT_ID": "123456789"
     }
     with patch.dict(os.environ, env, clear=True), \
          patch("urllib.request.urlopen", return_value=mock_resp) as mock_urlopen:
@@ -156,7 +158,7 @@ def test_send_telegram_fallback():
         req = mock_urlopen.call_args[0][0]
         assert "api.telegram.org" in req.full_url
         body = json.loads(req.data.decode("utf-8"))
-        assert body["chat_id"] == "2006803662"
+        assert body["chat_id"] == "123456789"
         assert "preview" in body["text"]
         assert "503" in body["text"]
 

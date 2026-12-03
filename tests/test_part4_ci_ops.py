@@ -19,6 +19,8 @@ Covers:
 
 from __future__ import annotations
 
+from telegram_samples import SAMPLE_TOKEN
+
 import json
 import re
 import subprocess
@@ -163,8 +165,8 @@ def test_secret_regex_detection():
     tg_regex = re.compile(r"(?:bot)?[0-9]{9,10}:[A-Za-z0-9_-]{35}")
     gemini_regex = re.compile(r"AIzaSy[A-Za-z0-9_-]{33}")
 
-    sample_tg = "bot1234567890:ABCdefGHIjklMNOpqrsTUVwxyz123456789"
-    sample_gemini = "AIzaSyDa-1234567890abcdefghijklmnopqrst"
+    sample_tg = f"bot{SAMPLE_TOKEN}"
+    sample_gemini = "AIza" + "Sy" + "a" * 33
 
     assert tg_regex.search(sample_tg) is not None
     assert gemini_regex.search(sample_gemini) is not None
@@ -212,7 +214,7 @@ def test_notify_exponential_backoff_and_retry_after():
     # 1. Test 429 response with parameters.retry_after = 12.0
     err_body = json.dumps({"ok": False, "error_code": 429, "parameters": {"retry_after": 12.0}}).encode("utf-8")
     mock_http_err_429 = urllib.error.HTTPError(
-        url="https://api.telegram.org/bot123456789:test/sendMessage",
+        url=f"https://api.telegram.org/bot{SAMPLE_TOKEN}/sendMessage",
         code=429,
         msg="Too Many Requests",
         hdrs={"Retry-After": "12.0"},
@@ -222,7 +224,7 @@ def test_notify_exponential_backoff_and_retry_after():
     with patch("urllib.request.urlopen", side_effect=[mock_http_err_429, mock_success]):
         ok = send_telegram(
             "Test message",
-            token="1234567890:AAFakeTelegramTokenForUnitTestingPurposesOnly123",
+            token=SAMPLE_TOKEN,
             chat_id="12345",
             max_retries=2,
             sleep_fn=mock_sleep,
@@ -234,7 +236,7 @@ def test_notify_exponential_backoff_and_retry_after():
     # 2. Test standard 500 error exponential backoff
     sleep_calls.clear()
     mock_http_err_500 = urllib.error.HTTPError(
-        url="https://api.telegram.org/bot123456789:test/sendMessage",
+        url=f"https://api.telegram.org/bot{SAMPLE_TOKEN}/sendMessage",
         code=500,
         msg="Internal Server Error",
         hdrs={},
@@ -243,7 +245,7 @@ def test_notify_exponential_backoff_and_retry_after():
     with patch("urllib.request.urlopen", side_effect=[mock_http_err_500, mock_success]):
         ok = send_telegram(
             "Test message 2",
-            token="1234567890:AAFakeTelegramTokenForUnitTestingPurposesOnly123",
+            token=SAMPLE_TOKEN,
             chat_id="12345",
             max_retries=2,
             sleep_fn=mock_sleep,
@@ -254,8 +256,25 @@ def test_notify_exponential_backoff_and_retry_after():
         assert sleep_calls[0] == 2.0
 
 
+def assert_no_hardcoded_chat_id(path):
+    context = re.compile(r"chat[_ -]?id", re.IGNORECASE)
+    numeric_id = re.compile(r"(?<![\w-])-?\d{8,12}(?!\w)")
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if context.search(line):
+            for value in numeric_id.findall(line):
+                assert value in {"1111111111", "123456789"}, f"Hardcoded chat ID at {path.name}:{number}"
+
+
 def test_catalyst_env_setup_sanitized():
-    """catalyst/ENV_SETUP.md must not contain hardcoded chat ID 2006803662 and recommend fine-grained PAT."""
-    content = (ROOT / "catalyst" / "ENV_SETUP.md").read_text(encoding="utf-8")
-    assert "2006803662" not in content
-    assert "fine-grained" in content.lower()
+    path = ROOT / "catalyst" / "ENV_SETUP.md"
+    assert_no_hardcoded_chat_id(path)
+    assert "fine-grained" in path.read_text(encoding="utf-8").lower()
+
+
+@pytest.mark.parametrize("field", ["TELEGRAM_CHAT_ID", "chat_id", "chat id"])
+@pytest.mark.parametrize("sign", ["", "-"])
+def test_catalyst_env_setup_rejects_numeric_chat_id(tmp_path, field, sign):
+    path = tmp_path / "ENV_SETUP.md"
+    path.write_text(f"{field} = {sign}{'8' * 10}\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="Hardcoded chat ID"):
+        assert_no_hardcoded_chat_id(path)

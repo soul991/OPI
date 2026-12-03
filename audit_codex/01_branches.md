@@ -5,41 +5,41 @@ Compared with `origin/main` at `9bb4e6d9d8b32e3dc7e0a4870b3cc562076c0dfc`. Autho
 | Ref | Head | Author date | Author | Ahead | Behind | Ancestor | Merge simulation |
 |---|---|---|---|---:|---:|---|---|
 | `refs/heads/codex/audit` | `1e19ca4d8ffb50101aadcdbfc827984da9e60fa3` | 2026-11-30T15:17:16Z | github-actions[bot] | 0 | 5 | yes | already included |
-| `refs/heads/codex/ipo-accuracy-tracking` | `2d3375096b5bdfb23bdafb1e1b538822cb302fcc` | 2026-10-17T15:10:20+05:30 | shadoww | 1 | 324 | no | conflicts |
-| `refs/heads/feat/phase17-workstreams` | `5154a7fd35a6947b1c7dc24e54377349b56b5524` | 2026-11-04T19:22:57+05:30 | Nihal Sarin | 0 | 196 | yes | already included |
+| `refs/heads/codex/ipo-accuracy-tracking` | `2d3375096b5bdfb23bdafb1e1b538822cb302fcc` | 2026-10-17T15:10:20+05:30 | contributor-1 | 1 | 324 | no | conflicts |
+| `refs/heads/feat/phase17-workstreams` | `5154a7fd35a6947b1c7dc24e54377349b56b5524` | 2026-11-04T19:22:57+05:30 | contributor-2 | 0 | 196 | yes | already included |
 | `refs/heads/main` | `1e19ca4d8ffb50101aadcdbfc827984da9e60fa3` | 2026-11-30T15:17:16Z | github-actions[bot] | 0 | 5 | yes | already included |
-| `refs/heads/phase-27-remediation-1` | `f09e7bb2d441b2a929e587a24dbef30f18e5c4a4` | 2026-12-01T13:55:27+05:30 | shadoww | 24 | 5 | no | clean |
-| `refs/heads/phase-28-remediation-2` | `994bceeb50892022abd16b25498e87230b82af4d` | 2026-12-01T14:29:48+05:30 | shadoww | 33 | 5 | no | clean |
-| `refs/heads/phase-29-remediation-3` | `e2f347aa1496fe1f651c2511414266a40287dd28` | 2026-12-01T23:27:42+05:30 | shadoww | 47 | 5 | no | clean |
-| `refs/heads/phase-30-remediation-4` | `525f64bf6212c961e96202d0ea685dc781d5990e` | 2026-12-02T00:48:08+05:30 | shadoww | 60 | 5 | no | clean |
-| `refs/heads/phase-31-merge-prep` | `2e7beea64ca03b6409f19309c953dbf12af95685` | 2026-12-02T01:32:18+05:30 | shadoww | 69 | 5 | no | clean |
-| `refs/heads/phase-32-remediation-5` | `9d38b63b567091aa00bb9ff3f8a286800e24b8a8` | 2026-12-02T02:42:47+05:30 | shadoww | 76 | 5 | no | clean |
-| `refs/heads/phase-33-remediation-6` | `59e3015838c0c8a4bcc37564d5e81bb7e97b6e8f` | 2026-12-02T12:51:18+05:30 | shadoww | 87 | 5 | no | clean |
-| `refs/heads/phase-34-integration` | `bccde24ecc51d8b6565356e8af3907aedc4e1411` | 2026-12-02T15:05:12+05:30 | shadoww | 97 | 0 | no | clean |
+| `refs/heads/phase-27-remediation-1` | `f09e7bb2d441b2a929e587a24dbef30f18e5c4a4` | 2026-12-01T13:55:27+05:30 | contributor-1 | 24 | 5 | no | clean |
+| `refs/heads/phase-28-remediation-2` | `994bceeb50892022abd16b25498e87230b82af4d` | 2026-12-01T14:29:48+05:30 | contributor-1 | 33 | 5 | no | clean |
+| `refs/heads/phase-29-remediation-3` | `e2f347aa1496fe1f651c2511414266a40287dd28` | 2026-12-01T23:27:42+05:30 | contributor-1 | 47 | 5 | no | clean |
+| `refs/heads/phase-30-remediation-4` | `525f64bf6212c961e96202d0ea685dc781d5990e` | 2026-12-02T00:48:08+05:30 | contributor-1 | 60 | 5 | no | clean |
+| `refs/heads/phase-31-merge-prep` | `2e7beea64ca03b6409f19309c953dbf12af95685` | 2026-12-02T01:32:18+05:30 | contributor-1 | 69 | 5 | no | clean |
+| `refs/heads/phase-32-remediation-5` | `9d38b63b567091aa00bb9ff3f8a286800e24b8a8` | 2026-12-02T02:42:47+05:30 | contributor-1 | 76 | 5 | no | clean |
+| `refs/heads/phase-33-remediation-6` | `59e3015838c0c8a4bcc37564d5e81bb7e97b6e8f` | 2026-12-02T12:51:18+05:30 | contributor-1 | 87 | 5 | no | clean |
+| `refs/heads/phase-34-integration` | `bccde24ecc51d8b6565356e8af3907aedc4e1411` | 2026-12-02T15:05:12+05:30 | contributor-1 | 97 | 0 | no | clean |
 | `refs/remotes/origin/HEAD` | `9bb4e6d9d8b32e3dc7e0a4870b3cc562076c0dfc` | 2026-12-02T03:32:32Z | github-actions[bot] | 0 | 0 | yes | already included |
-| `refs/remotes/origin/codex/ipo-accuracy-tracking` | `2d3375096b5bdfb23bdafb1e1b538822cb302fcc` | 2026-10-17T15:10:20+05:30 | shadoww | 1 | 324 | no | conflicts |
-| `refs/remotes/origin/feat/phase15-workstreams` | `79869f68ce971388c73cd58b9676441f296b956e` | 2026-10-31T02:44:19+05:30 | Nihal Sarin | 0 | 230 | yes | already included |
-| `refs/remotes/origin/feat/phase16-workstreams` | `5a1e9f03f4021f82d3a7ed7282ee30f15a685e9f` | 2026-11-02T18:54:49+05:30 | Nihal Sarin | 0 | 210 | yes | already included |
-| `refs/remotes/origin/feat/phase17-hotfix` | `3295f2d40d2b12c50bfb96cc4ab6fa90794be2e4` | 2026-11-05T03:48:36+05:30 | Nihal Sarin | 0 | 194 | yes | already included |
-| `refs/remotes/origin/feat/phase17-workstreams` | `5154a7fd35a6947b1c7dc24e54377349b56b5524` | 2026-11-04T19:22:57+05:30 | Nihal Sarin | 0 | 196 | yes | already included |
-| `refs/remotes/origin/feat/phase20-part1` | `c694b99bda14e4e30d72bf7e770b8ecd8f565e0a` | 2026-11-07T13:51:35+05:30 | Nihal Sarin | 0 | 155 | yes | already included |
-| `refs/remotes/origin/feat/phase20-part1-defect-update` | `ae307238d0e618ceb7879001b7183aa0f10cc217` | 2026-11-07T14:07:25+05:30 | Nihal Sarin | 0 | 152 | yes | already included |
-| `refs/remotes/origin/feat/phase20-part2-autopilot` | `18af7981ceb4a2c554fd51e321bf673dec752f8c` | 2026-11-07T20:14:01+05:30 | Nihal Sarin | 0 | 146 | yes | already included |
+| `refs/remotes/origin/codex/ipo-accuracy-tracking` | `2d3375096b5bdfb23bdafb1e1b538822cb302fcc` | 2026-10-17T15:10:20+05:30 | contributor-1 | 1 | 324 | no | conflicts |
+| `refs/remotes/origin/feat/phase15-workstreams` | `79869f68ce971388c73cd58b9676441f296b956e` | 2026-10-31T02:44:19+05:30 | contributor-2 | 0 | 230 | yes | already included |
+| `refs/remotes/origin/feat/phase16-workstreams` | `5a1e9f03f4021f82d3a7ed7282ee30f15a685e9f` | 2026-11-02T18:54:49+05:30 | contributor-2 | 0 | 210 | yes | already included |
+| `refs/remotes/origin/feat/phase17-hotfix` | `3295f2d40d2b12c50bfb96cc4ab6fa90794be2e4` | 2026-11-05T03:48:36+05:30 | contributor-2 | 0 | 194 | yes | already included |
+| `refs/remotes/origin/feat/phase17-workstreams` | `5154a7fd35a6947b1c7dc24e54377349b56b5524` | 2026-11-04T19:22:57+05:30 | contributor-2 | 0 | 196 | yes | already included |
+| `refs/remotes/origin/feat/phase20-part1` | `c694b99bda14e4e30d72bf7e770b8ecd8f565e0a` | 2026-11-07T13:51:35+05:30 | contributor-2 | 0 | 155 | yes | already included |
+| `refs/remotes/origin/feat/phase20-part1-defect-update` | `ae307238d0e618ceb7879001b7183aa0f10cc217` | 2026-11-07T14:07:25+05:30 | contributor-2 | 0 | 152 | yes | already included |
+| `refs/remotes/origin/feat/phase20-part2-autopilot` | `18af7981ceb4a2c554fd51e321bf673dec752f8c` | 2026-11-07T20:14:01+05:30 | contributor-2 | 0 | 146 | yes | already included |
 | `refs/remotes/origin/fix/ci-hardening` | `86739597349af05b4ba797b5609cb2cb58600cd2` | 2026-10-24T21:41:36Z | Claude | 0 | 267 | yes | already included |
-| `refs/remotes/origin/fix/dashboard-freshness-and-publish` | `5ca8fa85bba7f0cf8923121676140fdc8bd2232a` | 2026-11-08T03:12:33+05:30 | Nihal Sarin | 0 | 131 | yes | already included |
-| `refs/remotes/origin/fix/gitignore-challengers-joblib` | `c7671b27d75be47d8d3838cc1a66b6a6798dfef5` | 2026-11-07T22:02:57+05:30 | Nihal Sarin | 0 | 139 | yes | already included |
-| `refs/remotes/origin/fix/phase20-part2-corrections` | `3b5c2fdf4b0ec9dda03b8ee484942a54e9ae84c6` | 2026-11-07T21:47:59+05:30 | Nihal Sarin | 0 | 144 | yes | already included |
-| `refs/remotes/origin/fix/phase20-part2-final-verifications` | `b9d31b193ba3dd325887781c0d2727785678403c` | 2026-11-07T22:52:23+05:30 | Nihal Sarin | 0 | 136 | yes | already included |
-| `refs/remotes/origin/fix/phase20-step0-d112` | `22d2ad40c6a7d085f85f2664bcfe28d3a5238bbb` | 2026-11-07T18:11:26+05:30 | Nihal Sarin | 1 | 151 | no | conflicts |
-| `refs/remotes/origin/fix/retrain-workflow-and-tests` | `31102c3cd15f3e2dd80ceee89698008b670684da` | 2026-11-07T21:54:24+05:30 | Nihal Sarin | 0 | 142 | yes | already included |
-| `refs/remotes/origin/fix/test-dashboard-pending-empty-case` | `b2abb9aba9022ba86789a506a10a71d420f59cdb` | 2026-11-07T18:18:18+05:30 | Nihal Sarin | 1 | 149 | no | conflicts |
+| `refs/remotes/origin/fix/dashboard-freshness-and-publish` | `5ca8fa85bba7f0cf8923121676140fdc8bd2232a` | 2026-11-08T03:12:33+05:30 | contributor-2 | 0 | 131 | yes | already included |
+| `refs/remotes/origin/fix/gitignore-challengers-joblib` | `c7671b27d75be47d8d3838cc1a66b6a6798dfef5` | 2026-11-07T22:02:57+05:30 | contributor-2 | 0 | 139 | yes | already included |
+| `refs/remotes/origin/fix/phase20-part2-corrections` | `3b5c2fdf4b0ec9dda03b8ee484942a54e9ae84c6` | 2026-11-07T21:47:59+05:30 | contributor-2 | 0 | 144 | yes | already included |
+| `refs/remotes/origin/fix/phase20-part2-final-verifications` | `b9d31b193ba3dd325887781c0d2727785678403c` | 2026-11-07T22:52:23+05:30 | contributor-2 | 0 | 136 | yes | already included |
+| `refs/remotes/origin/fix/phase20-step0-d112` | `22d2ad40c6a7d085f85f2664bcfe28d3a5238bbb` | 2026-11-07T18:11:26+05:30 | contributor-2 | 1 | 151 | no | conflicts |
+| `refs/remotes/origin/fix/retrain-workflow-and-tests` | `31102c3cd15f3e2dd80ceee89698008b670684da` | 2026-11-07T21:54:24+05:30 | contributor-2 | 0 | 142 | yes | already included |
+| `refs/remotes/origin/fix/test-dashboard-pending-empty-case` | `b2abb9aba9022ba86789a506a10a71d420f59cdb` | 2026-11-07T18:18:18+05:30 | contributor-2 | 1 | 149 | no | conflicts |
 | `refs/remotes/origin/fix/watchdog-token-and-fallback` | `f923c2fe519aa4a5bf2836a3ab08064a624f02a8` | 2026-10-26T22:00:38Z | Claude | 0 | 260 | yes | already included |
-| `refs/remotes/origin/local-work-2026-10-20` | `4e3fa7863414aad7e56d79d1000873e101d19a59` | 2026-10-20T10:59:55+05:30 | Nihal Sarin | 1 | 324 | no | conflicts |
+| `refs/remotes/origin/local-work-2026-10-20` | `4e3fa7863414aad7e56d79d1000873e101d19a59` | 2026-10-20T10:59:55+05:30 | contributor-2 | 1 | 324 | no | conflicts |
 | `refs/remotes/origin/main` | `9bb4e6d9d8b32e3dc7e0a4870b3cc562076c0dfc` | 2026-12-02T03:32:32Z | github-actions[bot] | 0 | 0 | yes | already included |
-| `refs/remotes/origin/phase19-workstreams` | `463ce32bd0017412f1071843d013c5d0bd755644` | 2026-11-07T02:54:23+05:30 | Nihal Sarin | 0 | 163 | yes | already included |
+| `refs/remotes/origin/phase19-workstreams` | `463ce32bd0017412f1071843d013c5d0bd755644` | 2026-11-07T02:54:23+05:30 | contributor-2 | 0 | 163 | yes | already included |
 | `refs/remotes/origin/retrain/challenger-20261103-214459` | `e08460347defa68c8454f95ff2cdc395054248fb` | 2026-11-03T21:44:59Z | github-actions[bot] | 1 | 205 | no | conflicts |
 | `refs/remotes/origin/retrain/challenger-20261104-224119` | `6376a27b52fc941360d00aa6d154e688dbefef92` | 2026-11-04T22:41:19Z | github-actions[bot] | 0 | 192 | yes | already included |
-| `refs/remotes/origin/workstream-a` | `5ad6b65597315d8e536f5f1ba236e7f7409ed545` | 2026-11-06T16:04:51+05:30 | Nihal Sarin | 0 | 186 | yes | already included |
+| `refs/remotes/origin/workstream-a` | `5ad6b65597315d8e536f5f1ba236e7f7409ed545` | 2026-11-06T16:04:51+05:30 | contributor-2 | 0 | 186 | yes | already included |
 
 ## refs/heads/codex/ipo-accuracy-tracking
 

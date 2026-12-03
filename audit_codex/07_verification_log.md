@@ -32,7 +32,7 @@ The analysis programs below give the exact queries, input paths, seeds and calcu
 import ast, collections, functools, os, re, subprocess
 from pathlib import Path
 M='/tmp/opi_audit/mirror.git'
-W=Path('/Users/istakahamed06/Documents/OPI')
+W=Path('<repo>')
 def git(*args, check=True):
     return subprocess.run(['git','--git-dir='+M,*args],capture_output=True,check=check,text=True,errors='replace')
 def out(*args): return git(*args).stdout.strip()
@@ -94,7 +94,7 @@ print('```')
 ```python
 from pathlib import Path
 import subprocess as sp,re,json,collections
-repo='/Users/istakahamed06/Documents/OPI'
+repo='<repo>'
 def git(*args):return sp.run(['git','-C',repo,*args],capture_output=True,text=True,errors='replace')
 pat=r'(gh[pousr]_[[:alnum:]]{30,}|github_pat_[[:alnum:]_]{60,}|AIza[[:alnum:]_-]{35}|[0-9]{8,12}:[[:alnum:]_-]{30,}|-----BEGIN (RSA |OPENSSH |EC )?PRIVATE KEY-----|https?://[^ /:@]+:[^ /@]+@|CHAT_ID[[:space:]]*=[[:space:]]*["\x27]?-?[0-9]{6,})'
 commits=git('rev-list','--all').stdout.split(); found={}
@@ -155,7 +155,7 @@ for path in sorted(root.rglob('*.json')):
  if not isinstance(md,dict):continue
  sha=md.get('snapshot_sha256') or md.get('raw_sha256');name=md.get('snapshot_path') or md.get('snapshot_file') or md.get('raw_file')
  if not isinstance(name,str) or not sha:continue
- target=Path(name);target=target if target.exists() else path.parent/target.name;used.update([path,target]);raw=target.read_bytes() if target.is_file() else b'';sha256=lambda v:hashlib.sha256(v).hexdigest();gitdate=lambda f: subprocess.check_output(['git','-C','/Users/istakahamed06/Documents/OPI','log','-1','--format=%ct','HEAD','--',str(f)],text=True).strip()
+ target=Path(name);target=target if target.exists() else path.parent/target.name;used.update([path,target]);raw=target.read_bytes() if target.is_file() else b'';sha256=lambda v:hashlib.sha256(v).hexdigest();gitdate=lambda f: subprocess.check_output(['git','-C','<repo>','log','-1','--format=%ct','HEAD','--',str(f)],text=True).strip()
  lines.append([path.name,target.name,'match' if sha256(raw)==sha else 'CRLF matches' if sha256(raw.replace(b'\n',b'\r\n'))==sha else 'missing/mismatch',gitdate(target)>gitdate(path)])
 table(pd.DataFrame(lines,columns=['Metadata','Snapshot','Digest','Later snapshot commit']))
 for sub in sorted(root.iterdir()):print('\n-',sub.name,':',sum(p.is_file() and p not in used for p in sub.rglob('*')),'outside this single-pair schema.')
@@ -282,7 +282,7 @@ with patch.object(n.urllib.request,'urlopen',side_effect=[err,resp,resp]) as tra
 ```python
 import re,subprocess as s,ast
 from pathlib import Path
-repo='/Users/istakahamed06/Documents/OPI'
+repo='<repo>'
 rows=[]
 for line in Path('DEFECTS.md').read_text().splitlines():
  if '| FIXED |' not in line: continue

@@ -11,6 +11,8 @@ Covers:
 - catalyst/opi_trigger/main.py: Schedule window alignment and Telegram fallback with ok:true verification.
 """
 
+from telegram_samples import SAMPLE_TOKEN
+
 from datetime import date, datetime, time, timezone
 from decimal import Decimal
 import hashlib
@@ -409,8 +411,8 @@ def test_catalyst_trigger_stage_window_and_fallback_retries():
     mock_fail_resp.__enter__.return_value = mock_fail_resp
 
     env = {
-        "TELEGRAM_BOT_TOKEN": "1234567890:AAGM8X-6T_FakeDummyTokenForTesting12345",
-        "TELEGRAM_CHAT_ID": "2006803662",
+        "TELEGRAM_BOT_TOKEN": SAMPLE_TOKEN,
+        "TELEGRAM_CHAT_ID": "123456789",
     }
     with patch.dict(os.environ, env, clear=True), patch("urllib.request.urlopen", return_value=mock_fail_resp):
         ok = send_telegram_fallback("preview", "Testing failure payload", max_retries=0)

@@ -1,3 +1,5 @@
+from telegram_samples import SAMPLE_TOKEN
+
 from pathlib import Path
 """Unit tests for automated GitHub issue alerts and deduplication (D-057)."""
 
@@ -36,8 +38,8 @@ def test_sanitize_text_redacts_keys():
 
 def test_sanitize_text_redacts_telegram_secrets(monkeypatch):
     """H-2: Telegram bot token and chat ID must be redacted from alert text and issue comments."""
-    fake_token = "1234567890:AAFakeTelegramTokenForUnitTestingPurposesOnly123"
-    fake_chat = "2006803662"
+    fake_token = SAMPLE_TOKEN
+    fake_chat = "123456789"
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", fake_token)
     monkeypatch.setenv("TELEGRAM_CHAT_ID", fake_chat)
 

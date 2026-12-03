@@ -2,6 +2,8 @@
 Unit tests for opi.notify module (WS-A: Telegram Sender).
 """
 
+from telegram_samples import SAMPLE_TOKEN
+
 import io
 import json
 import logging
@@ -17,8 +19,7 @@ from opi.notify import (
     split_message,
 )
 
-SAMPLE_TOKEN = "9196287140:TEST_TOKEN_1234567890abcdefghijklmnopqrstuvwxyz"
-SAMPLE_CHAT_ID = "2006803662"
+SAMPLE_CHAT_ID = "123456789"
 
 
 def test_sanitize_text():
@@ -30,17 +31,17 @@ def test_sanitize_text():
 
 def test_sanitize_text_pattern_match():
     # Detects Telegram token structure even if not explicitly passed in secrets list
-    text = "Error in token 1234567890:AAGM8X-6T_FakeDummyTokenForTesting12345 during request"
+    text = f"Error in token {SAMPLE_TOKEN} during request"
     sanitized = sanitize_text(text)
-    assert "1234567890:AAGM8X-6T_FakeDummyTokenForTesting12345" not in sanitized
+    assert SAMPLE_TOKEN not in sanitized
     assert "***REDACTED_BOT_TOKEN***" in sanitized
 
 
 def test_sanitize_telegram_url_without_explicit_token():
     """H-5: Redaction pattern must match tokens inside URLs like /bot<digits>:<token>/ without explicit list."""
-    url = "https://api.telegram.org/bot987654321:AAFakeTestToken1234567890abcdefghijkl/sendMessage?chat_id=123"
+    url = f"https://api.telegram.org/bot{SAMPLE_TOKEN}/sendMessage?chat_id=123"
     sanitized = sanitize_text(url)
-    assert "987654321:AAFakeTestToken1234567890abcdefghijkl" not in sanitized
+    assert SAMPLE_TOKEN not in sanitized
     assert "bot***REDACTED_BOT_TOKEN***/sendMessage" in sanitized
 
 
