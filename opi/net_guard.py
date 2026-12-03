@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import copy
 import inspect
 import ipaddress
 import socket
@@ -163,6 +164,44 @@ def resolve_and_validate_host(host: str, port: int = 443) -> frozenset[str]:
         validated_ips.append(str(addr))
 
     return frozenset(validated_ips)
+
+
+class _PinnedHTTPSAdapter(requests.adapters.HTTPAdapter):
+    """Use a numeric pool destination while authenticating the original DNS name."""
+
+    def __init__(self, address: str):
+        self.address = address
+        super().__init__()
+
+    def get_connection_with_tls_context(self, request, verify, proxies=None, cert=None):
+        host_params, tls = self.build_connection_pool_key_attributes(request, verify, cert)
+        hostname = urlsplit(request.url).hostname
+        tls.update(server_hostname=hostname, assert_hostname=hostname)
+        request.headers["Host"] = hostname
+        host_params["host"] = self.address
+        return self.poolmanager.connection_from_host(**host_params, pool_kwargs=tls)
+
+
+def _request_to_validated_ip(method, url, addresses, session, fetch, kwargs):
+    # Injectable transports are used by offline collectors and fixtures. All real
+    # requests entry points use a dedicated pool for this hop (including POST).
+    if fetch not in (requests.api.get, requests.api.post) and getattr(
+        fetch, "__func__", None
+    ) not in (requests.Session.get, requests.Session.post):
+        return fetch(url, **kwargs)
+    with requests.Session() as pinned:
+        pinned.trust_env = False
+        if session is not None:
+            pinned.headers.update(session.headers)
+            pinned.cookies.update(session.cookies)
+            pinned.auth, pinned.cert, pinned.verify = session.auth, session.cert, session.verify
+            pinned.params = copy(session.params)
+        address = min(addresses, key=lambda ip: (ipaddress.ip_address(ip).version, ip))
+        pinned.mount("https://", _PinnedHTTPSAdapter(address))
+        response = pinned.request(method, url, **kwargs)
+        if session is not None:
+            session.cookies.update(pinned.cookies)
+        return response
 
 
 def _safe_close(resp: Any) -> None:
@@ -341,7 +380,7 @@ def guarded_get(
             extra_kwargs=kwargs,
             want_stream=True,
         )
-        resp = fetch_fn(validated_url, **call_kwargs)
+        resp = _request_to_validated_ip("GET", validated_url, initial_ips, session, fetch_fn, call_kwargs)
         _verify_post_connect_dns(host, port, initial_ips, resp)
 
         status_code = getattr(resp, "status_code", None)
@@ -390,7 +429,7 @@ def guarded_post(
         extra_kwargs=kwargs,
         want_stream=True,
     )
-    resp = post_fn(validated_url, **call_kwargs)
+    resp = _request_to_validated_ip("POST", validated_url, initial_ips, session, post_fn, call_kwargs)
     _verify_post_connect_dns(host, port, initial_ips, resp)
 
     status_code = getattr(resp, "status_code", None)
