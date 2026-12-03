@@ -54,7 +54,7 @@ def lifecycle_env(tmp_path: Path):
     }
 
 
-def test_crystal_crop_protection_lifecycle_simulation(lifecycle_env):
+def test_crystal_crop_protection_lifecycle_simulation(lifecycle_env, listing_evidence):
     """End-to-end lifecycle simulation for Crystal Crop Protection Limited."""
     alerts_csv = lifecycle_env["alerts_csv"]
     preview_csv = lifecycle_env["preview_csv"]
@@ -204,6 +204,7 @@ def test_crystal_crop_protection_lifecycle_simulation(lifecycle_env):
         forward_row["notes"] = "Verified official NSE outcome"
         pd.DataFrame([forward_row]).to_csv(pred_csv, index=False)
 
+        listing_evidence(company, listing_date, 900)
         # Run 2: Listing stage with verified outcome delivers exactly 1 alert
         sent_post = run_listing_stage(
             today_ist=listing_date,
@@ -235,7 +236,7 @@ def test_crystal_crop_protection_lifecycle_simulation(lifecycle_env):
     assert alert_types == {"announce", "preview", "listing"}
 
 
-def test_mahanadi_coalfields_lifecycle_simulation(lifecycle_env):
+def test_mahanadi_coalfields_lifecycle_simulation(lifecycle_env, listing_evidence):
     """End-to-end lifecycle simulation for Mahanadi Coalfields Limited."""
     alerts_csv = lifecycle_env["alerts_csv"]
     preview_csv = lifecycle_env["preview_csv"]
@@ -364,6 +365,7 @@ def test_mahanadi_coalfields_lifecycle_simulation(lifecycle_env):
         forward_row["notes"] = "Verified official NSE outcome"
         pd.DataFrame([forward_row]).to_csv(pred_csv, index=False)
 
+        listing_evidence(company, listing_date, 510)
         # Listing alert delivered
         sent_post = run_listing_stage(
             today_ist=listing_date,

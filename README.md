@@ -26,7 +26,8 @@ The model was evaluated using a strict expanding walk-forward protocol across 20
 
 ### 4. Forward Test Status
 - Genuine FORWARD predictions logged: **13** (`HD Fire Protect Limited`, `Fusion CX Limited`, `Zetwerk Manufacturing Business Limited`, `Sahajanand Medical Technologies Limited`, `Tonbo Imaging India Limited`, `Bonfiglioli Transmissions Limited`, `Jio Platforms Limited`, `Paras Healthcare Limited`, `M.K.Sons Fine Jewels`, `BLS Polymers`, `SFC Environmental Technologies`, `EAAA India Alternatives`, `Bombay Coated & Special Steels`).
-- Genuine FORWARD listings completed: **13 of 30** listed with verified outcomes recorded. Cumulative forward MAE: **5.2962 percentage points** (reproducible via `scripts/forward_mae.py`).
+- **Verified forward headline** (2 December 2026): 12 eligible IPOs, MAE **5.1992 percentage points**. See the [generated accuracy summary](predictions/accuracy_summary.md).
+- **Historical comparison**: 13 outcomes including the grandfathered Paras correction, MAE **5.2962 percentage points**.
 - Status: **Provisional (n = 13 of 30), descriptive only, no performance claims permitted below n = 30** (per pre-registered rules).
 
 ### 4a. Champion Replay and Live Accuracy Dashboard
@@ -34,8 +35,8 @@ The model was evaluated using a strict expanding walk-forward protocol across 20
 - **Autopilot Operations Guide**: [docs/AUTOPILOT.md](docs/AUTOPILOT.md) (autonomous cloud operations, scheduled pipelines, alert explanations, and human intervention points).
 - **Operational Runbook**: [docs/RUNBOOK.md](docs/RUNBOOK.md) (maintainer operational manual, alerting guide, key rotation, and monthly handover checklist).
 - **Data Provenance Policy**: [docs/data_provenance.md](docs/data_provenance.md) (legacy vs evidenced master tiers, `Paras Healthcare Limited` exception, `data/master_corrections.csv` audit trail, and frozen holdout rules).
-- The registered champion remains `v4.0.0-champion`, with a training window ending 2021-12-31; its artifact hash matches the registry. The master contains 333 IPOs through 2021 and 398 later rows. No training or model promotion was performed for this replay.
-- `predictions/champion_replay_v4.0.0-champion.csv` records inference-only comparisons across the 396 eligible Mainboard rows in `data/ipo_master.csv` dated 2022 onward. The two InvIT/REIT rows are excluded by the model's Mainboard eligibility rule. Replay MAE is 7.98 percentage points and positive/non-positive direction matched 84.3% of the time.
+- The registered champion remains `v4.0.0-champion`, with a training window ending 2025-05-28; its artifact hash matches the registry. The replay beginning in 2022 overlaps the training window. Its aggregate includes in-sample predictions. No training or model promotion was performed for this replay.
+- `predictions/champion_replay_v4.0.0-champion.csv` records inference-only comparisons across the 396 replayed Mainboard rows in `data/ipo_master.csv` dated 2022 onward. The two InvIT/REIT rows are excluded by the model's Mainboard eligibility rule. Replay MAE is 7.98 percentage points and positive/non-positive direction matched 84.3% of the time.
 - This is a retrospective replay using stored historical feature values; it is not a prospectively recorded prediction series, and not every historical feature has a verified pre-listing snapshot. The replay is shown separately from genuine FORWARD predictions and must not be presented as the live track record.
 - Newly completed listings after the master data cutoff were checked; R.K. Fashion Accessories listed on NSE SME on 2026-10-12 and is outside this Mainboard model's scope, so it was not added or scored.
 - `dashboard/index.html` compares replay predictions with actual listing gains and separately tracks the champion's genuine FORWARD predictions. `opi.run_daily` refreshes it during the daily run, and `scripts/update_actuals.py` refreshes it immediately after an official exchange outcome is recorded.
@@ -215,7 +216,7 @@ Propose and verify fields for an upcoming or recent IPO:
 python -m opi.research_agent --company "HD Fire Protect Limited"
 
 # Hermetic mock run (offline, 0 tokens)
-python -m opi.research_agent --company "HD Fire Protect Limited" --mock
+OPI_ENV=test python -m opi.research_agent --company "HD Fire Protect Limited" --mock
 ```
 
 ### 4. Governed Learning Loop & Promotion Audit

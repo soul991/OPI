@@ -624,3 +624,24 @@ def test_promotion_gate_and_manual_only_workflows():
                         f"{manual_wf}:{job_name} step #{idx} must not contain '{forbidden}'"
                     )
 
+
+
+def test_daily_tracker_publishes_with_other_writers_serialized():
+    workflows = ROOT_DIR / ".github" / "workflows"
+    daily = _load_workflow_yaml(workflows / "daily.yml")
+    steps = {step["id"]: step for step in daily["jobs"]["run-forward-test"]["steps"] if "id" in step}
+    assert "accuracy_tracker" in steps
+    ids = list(steps)
+    assert ids.index("run_daily") < ids.index("accuracy_tracker") < ids.index("commit_and_push")
+    outputs = "git add -- predictions/accuracy_tracker.csv predictions/accuracy_summary.md"
+    generator = "python scripts/build_accuracy_tracker.py"
+    assert generator in steps["accuracy_tracker"]["run"] and outputs in steps["accuracy_tracker"]["run"]
+    assert "steps.accuracy_tracker.outcome == 'success'" in steps["commit_and_push"]["if"]
+    for name in ("daily", "notify", "probe_sources", "monthly_retrain", "watchdog"):
+        concurrency = _load_workflow_yaml(workflows / f"{name}.yml")["concurrency"]
+        assert concurrency == {"group": "opi-predictions-writer", "cancel-in-progress": False}
+    publish = steps["commit_and_push"]["run"]
+    assert publish.index("for attempt in 1 2 3") < publish.index("git fetch origin main")
+    assert publish.index("git rebase origin/main") < publish.index(generator) < publish.index("git push")
+    assert "git rebase --abort" in publish and "exit 1" in publish
+    assert "--force" not in publish

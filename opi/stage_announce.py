@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 
 import requests
 
-from opi.alert_state import already_sent, record_alert_sent
+from opi.alert_state import already_sent, claim_alert, record_alert_sent
 from opi.discover import discover_ipos
 from opi.ingest import DEFAULT_HEADERS, parse_chittorgarh_overview
 from opi.net_guard import NetworkGuardError, SAFE_UI_NET_ERROR, guarded_get
@@ -243,6 +243,8 @@ def run_announce_stage(
         enriched_cand = _enrich_candidate_from_overview(cand, company)
         message_text = format_announce_message(enriched_cand)
 
+        if not dry_run and not claim_alert(company, "announce", alerts_csv):
+            continue
         success = send_telegram(message_text, dry_run=dry_run)
         if success:
             if not dry_run:
@@ -262,6 +264,6 @@ def run_announce_stage(
                 sent_alerts.append({"company": company, "close_date": close_date, "status": "DRY_RUN"})
                 logger.info(f"[DRY RUN] Announce alert simulated for {company}.")
         else:
-            logger.error(f"Failed to deliver announce alert for {company}.")
+            raise RuntimeError(f"Failed to deliver announce alert for {company}.")
 
     return sent_alerts

@@ -138,3 +138,25 @@ def record_alert_sent(
 
     # Append safely
     new_row.to_csv(target_path, mode="a", header=not target_path.exists(), index=False)
+
+
+def claim_alert(company: str, stage: str, csv_path: Optional[Path] = None) -> bool:
+    """Reserve a delivery before contacting Telegram. Existing claims require reconciliation."""
+    from opi.discover import normalize_company_name
+
+    target = Path(csv_path) if csv_path else DEFAULT_ALERTS_CSV
+    normalized = normalize_company_name(company)
+    if not normalized or stage not in VALID_ALERT_TYPES:
+        raise ValueError("A delivery claim requires a known issuer and stage")
+    if any(name == normalized and kind == stage for name, _, kind in load_sent_keys(target)):
+        return False
+
+    directory = target.parent / ("." + target.stem + "_claims")
+    directory.mkdir(parents=True, exist_ok=True)
+    key = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+    try:
+        with (directory / f"{stage}-{key}").open("x", encoding="utf-8") as stream:
+            stream.write(f"{get_current_ist_str()} {company} {stage}\n")
+    except FileExistsError:
+        return False
+    return True

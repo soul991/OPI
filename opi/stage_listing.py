@@ -6,6 +6,7 @@ final model prediction, and 12 PM preview estimate. Suppresses delivery if
 outcome is unverified/pending.
 """
 
+from decimal import Decimal
 from datetime import datetime, date, timezone, timedelta
 import json
 import logging
@@ -17,10 +18,11 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 
 from opi.actuals import execute_two_tier_outcome_chain
-from opi.alert_state import already_sent, record_alert_sent
+from opi.alert_state import already_sent, claim_alert, record_alert_sent
 from opi.discover import get_today_ist
 from opi.log import append_run_log, RUN_LOG_PATH
 from opi.notify import send_telegram
+from scripts.promote_forward_rows import _resolve_and_validate_manifest
 
 logger = logging.getLogger(__name__)
 
@@ -184,7 +186,7 @@ def run_listing_stage(
             if st == "RECORDED":
                 try:
                     reloaded_df = pd.read_csv(pred_path)
-                    m = reloaded_df[(reloaded_df["company"].str.casefold() == comp.casefold()) & (reloaded_df["status"] == "FORWARD")]
+                    m = reloaded_df[(reloaded_df["company"].str.casefold() == comp.casefold()) & (reloaded_df["status"] == "FORWARD") & (reloaded_df["listing_date"] == listing_date)]
                     if not m.empty:
                         row = m.iloc[0]
                         act_val = row.get("actual_gain_pct")
@@ -253,7 +255,7 @@ def run_listing_stage(
             pass
 
         # If issue_price or lot_size are missing, do not send alert (data missing/unverified)
-        if issue_price is None or issue_price <= 0 or lot_size is None or lot_size <= 0:
+        if issue_price is None or not math.isfinite(issue_price) or issue_price <= 0 or lot_size is None or lot_size <= 0:
             logger.warning(f"Missing issue_price ({issue_price}) or lot_size ({lot_size}) for {comp}; suppressing alert.")
             append_run_log(
                 run_id or "stage_listing",
@@ -269,37 +271,24 @@ def run_listing_stage(
         if raw_gmp is None:
             raw_gmp = _safe_finite_float(row.get("gmp_pct_at_scoring"))
 
-        # Check evidence files for exact official opening price and provenance
-        listing_open = round(issue_price * (1.0 + actual_gain / 100.0), 2)
-        provenance_digest = "Verified"
-        provenance_tier = "1"
+        verified, reason, manifest = _resolve_and_validate_manifest(row, root_dir=ROOT_DIR)
+        if not verified:
+            logger.warning("Skipping listing for %s: %s", comp, reason)
+            append_run_log(run_id or "stage_listing", "STAGE_LISTING", comp,
+                           "SKIPPED_UNVERIFIED_OUTCOME", reason, run_log_path=actual_run_log_path)
+            continue
 
-        try:
-            from opi.actuals import latest_manifest
-
-            slug = re.sub(r"[^a-z0-9]+", "-", comp.lower()).strip("-")
-            ev_data = latest_manifest(ROOT_DIR / "data" / "evidence" / "actuals", f"{listing_date}_{slug}")
-            if ev_data is not None:
-                if "official_opening_price" in ev_data and ev_data["official_opening_price"] is not None:
-                    listing_open = float(ev_data["official_opening_price"])
-                if "source_host" in ev_data and ev_data["source_host"]:
-                    h = str(ev_data["source_host"]).lower()
-                    if "bse" in h:
-                        exchange = "BSE"
-                    elif "nse" in h:
-                        exchange = "NSE"
-                if "snapshot_sha256" in ev_data and ev_data["snapshot_sha256"]:
-                    provenance_digest = f"SHA256:{ev_data['snapshot_sha256'][:12]}"
-                if "verification_status" in ev_data and ev_data["verification_status"]:
-                    provenance_digest = ev_data["verification_status"]
-                outcome_src = str(ev_data.get("outcome_source", ""))
-                provenance_tier = (
-                    "2"
-                    if ("tier2" in str(ev_data.get("_manifest_path", "")) or outcome_src.startswith("tier2"))
-                    else "1"
-                )
-        except Exception:
-            pass
+        listing_open = float(manifest["official_opening_price"])
+        issue = Decimal(str(issue_price))
+        actual_gain = float(((Decimal(str(listing_open)) - issue) * 100 / issue).quantize(Decimal("0.01")))
+        provenance_digest = manifest["verification_status"]
+        provenance_tier = str(manifest.get("outcome_source") or "tier1").removeprefix("tier")
+        host = str(manifest.get("source_host", "")).lower()
+        exchange = manifest.get("exchange_used") or manifest.get("exchange") or exchange
+        if host.endswith(".bseindia.com"):
+            exchange = "BSE"
+        elif host.endswith(".nseindia.com"):
+            exchange = "NSE"
 
         model_final = _safe_finite_float(row.get("pred_gain_pct"))
         norm_comp = normalize_company_name(comp)
@@ -319,6 +308,8 @@ def run_listing_stage(
             provenance_digest=provenance_digest,
         )
 
+        if not dry_run and not claim_alert(comp, "listing", alerts_csv):
+            continue
         success = send_telegram(message_text, dry_run=dry_run)
         if success:
             if not dry_run:
@@ -342,6 +333,6 @@ def run_listing_stage(
                 )
                 logger.info(f"[DRY RUN] Listing alert simulated for {comp}.")
         else:
-            logger.error(f"Failed to deliver listing alert for {comp}.")
+            raise RuntimeError(f"Failed to deliver listing alert for {comp}.")
 
     return sent_listing_alerts

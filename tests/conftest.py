@@ -141,3 +141,30 @@ def enforce_test_env_and_network_quarantine(monkeypatch):
     monkeypatch.setattr(subprocess, "call", safe_subprocess_call)
     monkeypatch.setattr(subprocess, "check_call", safe_subprocess_check_call)
     monkeypatch.setattr(subprocess, "check_output", safe_subprocess_check_output)
+
+
+@pytest.fixture
+def listing_evidence(tmp_path, monkeypatch):
+    """Create an actual locally verifiable opening in an isolated evidence root."""
+    import hashlib
+    import re
+    from opi import stage_listing
+    from opi.actuals import write_immutable, write_manifest_revision
+
+    monkeypatch.setattr(stage_listing, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(stage_listing, "RUN_LOG_PATH", tmp_path / "run_log.csv")
+
+    def write(company, listing_date, opening):
+        directory = tmp_path / "data/evidence/actuals"
+        directory.mkdir(parents=True, exist_ok=True)
+        stem = listing_date + "_" + re.sub("[^a-z0-9]+", "-", company.lower()).strip("-")
+        raw = f"{company} {listing_date} NSE opening price {opening}".encode()
+        snapshot = write_immutable(directory, stem, ".txt", raw)
+        write_manifest_revision(directory, stem, {
+            "company": company, "listing_date": listing_date, "official_opening_price": opening,
+            "verification_status": "VERIFIED_IN_SNAPSHOT", "exchange_used": "NSE",
+            "snapshot_file": snapshot.name, "snapshot_sha256": hashlib.sha256(raw).hexdigest(),
+        })
+        return snapshot
+
+    return write

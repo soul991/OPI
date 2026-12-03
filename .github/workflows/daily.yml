@@ -56,14 +56,11 @@ jobs:
           echo "Forced failure requested via workflow_dispatch input." | tee step_output.txt
           exit 1
 
-      - name: Verify or Retrain Model Binary
-        id: verify_or_retrain_model
+      - name: Verify registered champion
+        id: verify_champion
         run: |
           set -o pipefail
-          if [ ! -f "model/ipo_model_phase4.joblib" ] && [ ! -f "model/ipo_model.joblib" ]; then
-            echo "Model binary missing, running deterministic build..." | tee step_output.txt
-            python model/train.py 2>&1 | tee -a step_output.txt
-          fi
+          python -c "from opi.score import load_champion_model; load_champion_model()"
 
       - name: Run Test Suite
         id: run_tests
@@ -83,9 +80,16 @@ jobs:
           set -o pipefail
           python -m opi.run_daily 2>&1 | tee step_output.txt
 
+      - name: Rebuild prediction accuracy tracker
+        id: accuracy_tracker
+        run: |
+          set -o pipefail
+          python scripts/build_accuracy_tracker.py 2>&1 | tee step_output.txt
+          git add -- predictions/accuracy_tracker.csv predictions/accuracy_summary.md
+
       - name: Commit and Push Updated Predictions & Dashboard
         id: commit_and_push
-        if: steps.run_tests.outcome == 'success' && steps.verify_all.outcome == 'success' && steps.run_daily.outcome == 'success'
+        if: steps.run_tests.outcome == 'success' && steps.verify_all.outcome == 'success' && steps.run_daily.outcome == 'success' && steps.accuracy_tracker.outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -98,9 +102,25 @@ jobs:
             echo "No new forward predictions or actuals to commit."
           else
             git commit -m "chore(auto): daily forward test predictions and dashboard update" 2>&1 | tee step_output.txt
-            git pull --rebase origin main 2>&1 | tee -a step_output.txt
-            git push 2>&1 | tee -a step_output.txt
-            if git diff-tree --no-commit-id --name-only -r HEAD | grep -q "^dashboard/"; then
+            for attempt in 1 2 3; do
+              git fetch origin main 2>&1 | tee -a step_output.txt
+              if ! git rebase origin/main 2>&1 | tee -a step_output.txt; then
+                git rebase --abort
+                exit 1
+              fi
+              python scripts/build_accuracy_tracker.py 2>&1 | tee -a step_output.txt
+              git add -- predictions/accuracy_tracker.csv predictions/accuracy_summary.md
+              if ! git diff --cached --quiet; then
+                git commit -m "chore(auto): refresh tracker after updating main"
+              fi
+              publish_base=$(git rev-parse origin/main)
+              if git push origin HEAD:main 2>&1 | tee -a step_output.txt; then
+                break
+              fi
+              if [ "$attempt" -eq 3 ]; then exit 1; fi
+              sleep "$((attempt * 2))"
+            done
+            if ! git diff --quiet "$publish_base" HEAD -- dashboard/; then
               if gh api "/repos/${{ github.repository }}/pages" >/dev/null 2>&1; then
                 echo "Dashboard modified in push; requesting GitHub Pages deployment..."
                 gh api --method POST /repos/${{ github.repository }}/pages/builds || echo "Pages build request returned non-zero, continuing."
@@ -127,14 +147,16 @@ jobs:
             FAILED_STEP="Check Forced Failure Flag"
           elif [ "${{ steps.install_deps.outcome }}" = "failure" ]; then
             FAILED_STEP="Install dependencies from lockfile"
-          elif [ "${{ steps.verify_or_retrain_model.outcome }}" = "failure" ]; then
-            FAILED_STEP="Verify or Retrain Model Binary"
+          elif [ "${{ steps.verify_champion.outcome }}" = "failure" ]; then
+            FAILED_STEP="Verify registered champion"
           elif [ "${{ steps.run_tests.outcome }}" = "failure" ]; then
             FAILED_STEP="Run Test Suite"
           elif [ "${{ steps.verify_all.outcome }}" = "failure" ]; then
             FAILED_STEP="Run Independent Repository Verification"
           elif [ "${{ steps.run_daily.outcome }}" = "failure" ]; then
             FAILED_STEP="Execute Daily Forward Test Runner"
+          elif [ "${{ steps.accuracy_tracker.outcome }}" = "failure" ]; then
+            FAILED_STEP="Rebuild prediction accuracy tracker"
           elif [ "${{ steps.commit_and_push.outcome }}" = "failure" ]; then
             FAILED_STEP="Commit and Push Updated Predictions & Dashboard"
           elif [ "${{ steps.check_overdue_outcomes_and_coverage.outcome }}" = "failure" ]; then

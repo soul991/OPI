@@ -36,6 +36,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from opi.actuals import latest_manifest
+from opi.outcomes import compute_listing_gain_pct
 from scripts.promote_forward_rows import (
     ALLOWED_VERIFICATION_STATUSES,
     _clean_val,
@@ -66,11 +67,6 @@ MASTER_CORRECTIONS_COLUMNS = [
     "reason",
     "applied_at",
 ]
-
-
-def compute_listing_gain_pct(open_price: Decimal, issue_price: Decimal) -> Decimal:
-    """Compute listing gain (%) using the project Decimal formula (opi/actuals.py, opi/log.py)."""
-    return ((open_price - issue_price) / issue_price * Decimal("100")).quantize(Decimal("0.01"))
 
 
 def compute_label_good(gain_pct: Decimal) -> int:

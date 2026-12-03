@@ -72,9 +72,7 @@ jobs:
       - name: Verify Model Binary Exists
         id: verify_model
         run: |
-          if [ ! -f "model/ipo_model_phase4.joblib" ] && [ ! -f "model/ipo_model.joblib" ]; then
-            python model/train.py
-          fi
+          python -c "from opi.score import load_champion_model; load_champion_model()"
 
       - name: Run Pytest
         id: run_pytest
@@ -98,15 +96,18 @@ jobs:
 
       - name: Commit and Push State Updates
         id: commit_push
-        if: ${{ github.event.inputs.dry_run != 'true' && github.event.inputs.dry_run != true }}
+        if: ${{ !cancelled() && (steps.run_notify_stage.outcome == 'success' || steps.run_notify_stage.outcome == 'failure') && github.event.inputs.dry_run != 'true' && github.event.inputs.dry_run != true }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           
           # Stage data files only
+          if [ -d predictions/.alerts_sent_claims ]; then git add -- predictions/.alerts_sent_claims/; fi
           git add predictions/alerts_sent.csv
           git add predictions/preview_log.csv
-          git add data/evidence/ 2>/dev/null || true
+          git add -- predictions/prediction_log.csv
+          git add -- predictions/run_log.csv
+          git add -- data/evidence/
 
           if git diff --staged --quiet; then
             echo "No state updates to commit."

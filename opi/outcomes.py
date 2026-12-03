@@ -54,6 +54,11 @@ DEFAULT_HEADERS = {
 }
 
 
+def compute_listing_gain_pct(open_price: Decimal, issue_price: Decimal) -> Decimal:
+    """Compute listing gain (%) using the project Decimal formula (opi/actuals.py, opi/log.py)."""
+    return ((open_price - issue_price) / issue_price * Decimal("100")).quantize(Decimal("0.01"))
+
+
 def get_corrections_path(custom_path: Optional[Path] = None) -> Path:
     """Return the active outcome corrections file path."""
     return custom_path or DEFAULT_CORRECTIONS_PATH
