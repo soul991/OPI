@@ -413,3 +413,16 @@ def test_share_counts_rejected_as_subscription_multiples():
         assert parser(html).get("sub_qib") is None
     ok, issues = validate_ipo_features(dict(sub_total=18804290))
     assert not ok and any("Implausible subscription" in issue for issue in issues)
+
+
+def test_real_missed_forecast_gmp_timestamps():
+    from opi.ingest import parse_investorgain_gmp
+    from opi.validate import validate_timing_and_leakage
+    from pathlib import Path
+    directory = Path(__file__).resolve().parents[1] / "data/evidence/gmp"
+    for filename, close, raw, expected in [
+        ("2026-11-26_crystal-crop-protection.html", "2026-11-20", "20-Nov 23:37Sub: 17.68xC", (5.33, "2026-11-20 23:37")),
+        ("2026-11-27_mahanadi-coalfields.html", "2026-11-23", "23-Nov 22:37Sub: 1.52xC", (0.0, "2026-11-23 22:37")),
+    ]:
+        assert parse_investorgain_gmp((directory / filename).read_text(), close) == expected
+        assert validate_timing_and_leakage(close, filename[:10], "2026-11-25T23:05:00+05:30", gmp_as_of_date_str=raw)[0]

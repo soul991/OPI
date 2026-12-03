@@ -182,5 +182,6 @@
 | D-176 | 35 | Vidya Wires used the BSE open in a dual listing. Reconciled the master target to the NSE EQ open. | Medium | FIXED | 35 | tests/test_data_provenance.py::test_phase35_legacy_corrections_have_independent_snapshots |
 | D-177 | 35 | HTTP GET and POST now connect to the validated numeric destination with original TLS identity and Host. | Medium | FIXED | 35 | tests/test_net_guard.py::test_transport_pins_address_after_validation |
 | D-178 | 35 | Refreshed hashed certifi, Pillow, soupsieve and urllib3 pins. Streamlit 1.68 accepts Pillow 13. | Medium | FIXED | 35 | tests/test_ci.py::test_audited_packages_meet_phase35_patch_floors |
+| D-179 | 35 | Closing-day scoring failures were only logged. Alert once per unscored listing on delivery, retry failures, and replay both real InvestorGain timestamp cells. | Medium | FIXED | 35 | tests/test_opi_pipeline.py::test_daily_closing_alert_retries_and_deduplicates |
 
 * Note on D-107: D-107 had an orphan registry entry (v4.1.0-202611), found in the Part 2 audit and fixed here.

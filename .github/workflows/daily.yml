@@ -33,6 +33,7 @@ jobs:
         id: checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: ${{ github.ref }}
           fetch-depth: 0
 
       - name: Set up Python 3.11
@@ -76,6 +77,9 @@ jobs:
 
       - name: Execute Daily Forward Test Runner
         id: run_daily
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           set -o pipefail
           python -m opi.run_daily 2>&1 | tee step_output.txt

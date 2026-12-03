@@ -262,3 +262,21 @@ def test_scoring_error_is_logged_and_pipeline_continues(tmp_path, monkeypatch):
     assert dash_mock.called, "Pipeline must continue to Step 3 (dashboard generation)"
 
 
+
+
+def test_daily_closing_alert_retries_and_deduplicates(tmp_path, monkeypatch):
+    from opi import run_daily
+    monkeypatch.setattr(run_daily, "get_write_timestamp", lambda: "2026-11-23T21:00:00+05:30")
+    outcomes = iter([False, True])
+    messages = []
+    def deliver(msg):
+        messages.append(msg)
+        return next(outcomes)
+    monkeypatch.setattr(run_daily, "send_telegram", deliver)
+    log = tmp_path / "pred.csv"
+    log.write_text("company,status,pred_gain_pct,close_date,listing_date,scored_at\n"
+                   "Scored,FORWARD,0,2026-11-23,2026-11-27,2026-11-23T19:00:00+05:30\n")
+    candidates = [(c, "2026-11-23", "2026-11-27") for c in ["Scored", "Mahanadi Coalfields"]]
+    for _ in range(3):
+        run_daily._alert_unscored_closings(candidates, log, tmp_path / "run.csv", "run")
+    assert len(messages) == 2 and all("Mahanadi" in m for m in messages)
