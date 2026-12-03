@@ -89,6 +89,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
+          retention-days: 14
           name: monthly-shadow-audit-artifacts
           path: |
             /tmp/forward_row_audit.txt
@@ -228,6 +229,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
+          retention-days: 14
           name: model-promotion-artifacts
           path: |
             docs/monthly_challenger_comparison.md

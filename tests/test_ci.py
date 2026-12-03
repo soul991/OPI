@@ -645,3 +645,13 @@ def test_daily_tracker_publishes_with_other_writers_serialized():
     assert publish.index("git rebase origin/main") < publish.index(generator) < publish.index("git push")
     assert "git rebase --abort" in publish and "exit 1" in publish
     assert "--force" not in publish
+
+
+def test_monthly_artifact_retention():
+    workflow = _load_workflow_yaml(ROOT_DIR / ".github/workflows/monthly_retrain.yml")
+    uploads = [
+        step for job in workflow["jobs"].values() for step in job["steps"]
+        if step.get("uses", "").startswith("actions/upload-artifact@")
+    ]
+    assert uploads
+    assert all(step["with"]["retention-days"] == 14 for step in uploads)
