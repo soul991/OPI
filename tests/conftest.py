@@ -10,6 +10,8 @@ Guarantees:
 
 from __future__ import annotations
 
+from telegram_samples import SAMPLE_TOKEN
+
 import os
 import socket
 import subprocess
@@ -33,7 +35,7 @@ def _is_blocked_cmd(cmd) -> str | None:
 def enforce_test_env_and_network_quarantine(monkeypatch):
     """Enforce OPI_ENV='test' and guard against unmocked outbound network requests."""
     monkeypatch.setenv("OPI_ENV", "test")
-    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "1234567890:AAFakeTelegramTokenForUnitTestingPurposesOnly123")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", SAMPLE_TOKEN)
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "123456789")
 
     # 1. Guard requests

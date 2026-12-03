@@ -176,14 +176,18 @@ def test_canary_sole_require_hashes_exemption_and_python_311():
         jobs = data["jobs"]
 
         # Every setup-python step across all workflows must target Python 3.11
-        assert "python-version: '3.11'" in text, f"{wf.name} must pin python-version: '3.11'"
         for job_name, job in jobs.items():
             for step in job["steps"]:
                 uses = str(step.get("uses", ""))
                 if "actions/setup-python" in uses:
-                    assert str((step.get("with") or {}).get("python-version")) == "3.11", (
-                        f"{wf.name}:{job_name} setup-python must use '3.11'"
-                    )
+                    config = step.get("with") or {}
+                    if "python-version-file" in config:
+                        assert config["python-version-file"] == ".python-version"
+                        assert "python-version" not in config
+                        version = (ROOT_DIR / ".python-version").read_text().strip()
+                    else:
+                        version = str(config.get("python-version"))
+                    assert version == "3.11", f"{wf.name}:{job_name} must use Python 3.11"
 
         if wf.name == "canary.yml":
             exempt_wfs.append(wf.name)
@@ -483,6 +487,7 @@ def test_all_workflow_yamls_parse_validly_with_pyyaml():
     wf_files = sorted(wf_dir.glob("*.yml"))
     expected = {
         "canary.yml",
+        "ci.yml",
         "daily.yml",
         "monthly_retrain.yml",
         "notify.yml",
@@ -645,3 +650,37 @@ def test_daily_tracker_publishes_with_other_writers_serialized():
     assert publish.index("git rebase origin/main") < publish.index(generator) < publish.index("git push")
     assert "git rebase --abort" in publish and "exit 1" in publish
     assert "--force" not in publish
+
+
+def test_monthly_artifact_retention():
+    workflow = _load_workflow_yaml(ROOT_DIR / ".github/workflows/monthly_retrain.yml")
+    uploads = [
+        step for job in workflow["jobs"].values() for step in job["steps"]
+        if step.get("uses", "").startswith("actions/upload-artifact@")
+    ]
+    assert uploads
+    assert all(step["with"]["retention-days"] == 14 for step in uploads)
+
+
+def test_pr_ci_is_read_only_and_runs_the_locked_suite():
+    path = ROOT_DIR / ".github/workflows/ci.yml"
+    workflow = _load_workflow_yaml(path)
+    assert set(_workflow_on_block(workflow, path.name)) == {"pull_request", "workflow_dispatch"}
+    assert workflow["permissions"] == {"contents": "read"}
+    assert "secrets." not in path.read_text().lower()
+    assert set(workflow["jobs"]) == {"verify"}
+    job = workflow["jobs"]["verify"]
+    assert 0 < job["timeout-minutes"] <= 60
+    assert "permissions" not in job and "env" not in job
+    checkout, setup, *commands = job["steps"]
+    assert checkout["with"]["persist-credentials"] is False
+    assert checkout["with"]["fetch-depth"] == 0
+    assert setup["with"] == {"python-version-file": ".python-version"}
+    for step, action in [(checkout, "actions/checkout"), (setup, "actions/setup-python")]:
+        assert re.fullmatch(action + r"@[0-9a-f]{40}", step["uses"])
+        assert re.search(re.escape(step["uses"]) + r"\s+# v\d+\.\d+\.\d+", path.read_text())
+    assert [step["run"] for step in commands] == [
+        "python -m pip install --require-hashes -r requirements.lock",
+        "python -m pytest -q",
+        "python scripts/verify_all.py",
+    ]

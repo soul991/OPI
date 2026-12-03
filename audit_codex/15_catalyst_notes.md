@@ -1,0 +1,13 @@
+# Catalyst notification dispatch
+
+Both committed Python handlers target `POST https://api.github.com/repos/soul991/OPI/actions/workflows/notify.yml/dispatches`. The `opi_job_trigger` configuration declares a job function for Job Scheduling. The legacy `opi_trigger` configuration declares a cron function. The code accepts an explicit stage or maps IST windows to announce, preview or listing. It sends a JSON body with `ref` set to `main` and string inputs for `stage` and `dry_run`. A dry-run input still dispatches the workflow. [Job handler](../catalyst/opi_job_trigger/main.py) · [Cron handler](../catalyst/opi_trigger/main.py) · [Workflow](../.github/workflows/notify.yml)
+
+## Permission to verify
+
+The documented credential is a **fine-grained GitHub personal access token** with **repository access to soul991/OPI** and **Actions → Read and write**. Metadata read is implicit. This endpoint requires no Contents write, Administration, Secrets, Environments or workflow-file editing permission. GitHub documents the broader `repo` scope for classic PATs. The code reads the bearer token from `GITHUB_DISPATCH_TOKEN`, with a legacy fallback to `GITHUB_PAT`. The variable name alone does not establish the token type or grants. [GitHub dispatch endpoint](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event) · [Repository setup](../catalyst/ENV_SETUP.md)
+
+In Catalyst Production, inspect the selected schedule’s target, its function configuration and the presence of the expected environment variable name. Check token type, expiration, repository selection and Actions permission on the issuing GitHub account’s fine-grained token details. Catalyst’s environment settings alone cannot prove GitHub-side permissions. Keep the token value concealed. The workflow issues its own runner token with its declared permissions after a dispatch.
+
+## What the logs establish
+
+The handlers retry a dispatch up to three times and classify HTTP 204 as success. After exhaustion they attempt a separate Telegram fallback. The current GitHub endpoint reference also documents HTTP 200 with run details. A different success status could therefore be logged as unexpected and retried. Check the existing production HTTP status, stage and timestamp against the corresponding Actions run before interpreting a dispatch failure or duplicate. Production settings, deliveries and token grants were outside this read-only code review. [Handler](../catalyst/opi_job_trigger/main.py) · [Operations runbook](../docs/RUNBOOK.md) · [GitHub response codes](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)

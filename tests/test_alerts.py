@@ -1,3 +1,5 @@
+from telegram_samples import SAMPLE_TOKEN
+
 from pathlib import Path
 """Unit tests for automated GitHub issue alerts and deduplication (D-057)."""
 
@@ -23,7 +25,7 @@ def test_sanitize_text_redacts_keys():
     """Verify secret keys and tokens are strictly redacted and cannot leak into issues."""
     prefix = "".join(["s", "k", "-", "o", "r", "-"])
     fake_openrouter_key = prefix + "v1-" + "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0"
-    fake_gh_token = "ghp_" + "1234567890abcdef1234567890abcdef123456"
+    fake_gh_token = "".join(("ghp_", "1234567890abcdef1234567890abcdef123456"))
     raw_text = f"Error communicating with OpenRouter using key {fake_openrouter_key} and token {fake_gh_token}"
 
     sanitized = sanitize_text(raw_text)
@@ -36,8 +38,8 @@ def test_sanitize_text_redacts_keys():
 
 def test_sanitize_text_redacts_telegram_secrets(monkeypatch):
     """H-2: Telegram bot token and chat ID must be redacted from alert text and issue comments."""
-    fake_token = "1234567890:AAFakeTelegramTokenForUnitTestingPurposesOnly123"
-    fake_chat = "2006803662"
+    fake_token = SAMPLE_TOKEN
+    fake_chat = "123456789"
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", fake_token)
     monkeypatch.setenv("TELEGRAM_CHAT_ID", fake_chat)
 
