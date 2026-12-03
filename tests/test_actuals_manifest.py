@@ -325,3 +325,24 @@ def test_chittorgarh_exchange_column_headers_real_saved_fixture():
     )
     assert meta_unk["exchange"] == "UNKNOWN"
     assert meta_unk["value"] == 244.10
+
+
+def test_foodlink_retry_uses_independent_listing_article_and_exchange_table():
+    from datetime import date
+    from opi import actuals
+    root = Path(__file__).resolve().parents[1]
+    evidence = root / "data/evidence/actuals"
+    stem = "2026-12-03_foodlink-f-b-holdings-india"
+    company = "Foodlink F&B Holdings (India)"
+    pending = next((evidence / "pending").glob(f"{stem}_chittorgarh.*.html"))
+    assert not actuals._extract_exchange_column_table_open(pending.read_text())
+    primary = json.loads(next(evidence.glob(f"{stem}_chittorgarh_tier2b.manifest.*")).read_text())
+    secondary = json.loads(next(evidence.glob(f"{stem}_groww_tier2b.manifest.*")).read_text())
+    assert primary["verification_status"] == "VERIFIED_TIER2B_DUAL_SOURCE"
+    assert actuals._extract_exchange_column_table_open((evidence / primary["snapshot_file"]).read_text()) == {"NSE": 192.0, "BSE": 192.15}
+    url = secondary["source_url"]
+    assert url in actuals._build_groww_candidate_urls(company)
+    metadata = actuals._extract_source_b_metadata(
+        (evidence / secondary["snapshot_file"]).read_bytes(), listing_date=date(2026, 12, 3),
+        url=url, preferred_exchange="NSE", nse_symbol="FOODLINK", bse_code="545033")
+    assert (metadata["exchange"], metadata["value"]) == ("NSE", 192.0)
