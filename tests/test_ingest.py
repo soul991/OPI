@@ -403,3 +403,13 @@ def test_collect_evidence_writers_use_immutable_storage(tmp_path, monkeypatch):
     assert p2.read_text(encoding="utf-8") == "sub 2"
 
 
+
+
+def test_share_counts_rejected_as_subscription_multiples():
+    from opi import collect, ingest
+    from opi.validate import validate_ipo_features
+    html = "<table><tr><th>Category</th><th>Subscription (x)</th></tr><tr><td>QIB</td><td>4435511</td></tr></table>"
+    for parser in (ingest.parse_chittorgarh_subscription, collect.parse_chittorgarh_subscription):
+        assert parser(html).get("sub_qib") is None
+    ok, issues = validate_ipo_features(dict(sub_total=18804290))
+    assert not ok and any("Implausible subscription" in issue for issue in issues)

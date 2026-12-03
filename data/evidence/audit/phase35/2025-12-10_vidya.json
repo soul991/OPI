@@ -1,0 +1,35 @@
+{
+  "company": "Vidya Wires",
+  "listing_date": "2025-12-10",
+  "reason": "OPI-19: NSE EQ series opening price under the NSE-first listing policy",
+  "sources": [
+    {
+      "url": "https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20251210_F_0000.csv.zip",
+      "file": "vidya-nse.zip",
+      "sha256": "d11039d9c3fad475f92ea83a13bf7b28298892c3f0894872ee59afc20c001646",
+      "page_date": "2025-12-10",
+      "accessed_at": "2026-12-03T20:32:50.911979+00:00"
+    },
+    {
+      "url": "https://www.bseindices.com/AsiaIndexAPI/api/NoticesAsiaDownload/w?NoticeId=20251210-30",
+      "file": "vidya-bse.pdf",
+      "sha256": "09cab2210a943b146a3dde2884ae10b9cbc9c3c030262e44560421a3477f50ad",
+      "page_date": "2025-12-10",
+      "accessed_at": "2026-12-03T20:32:13.224454+00:00"
+    },
+    {
+      "url": "https://archives.nseindia.com/corporate/ADV_INE14UN01029_09DEC2025.pdf",
+      "file": "vidya-basis.pdf",
+      "sha256": "ab34ef2cb16b7d790e050381690f2b7fdfe67121589305b5481a6cf52a5e5610",
+      "page_date": "2025-12-09",
+      "accessed_at": "2026-12-03T20:32:13.521122+00:00"
+    },
+    {
+      "url": "https://theipoatlas.com/ipo/01M2TMJWJRYADKKMMJKN8NB5GS",
+      "file": "vidya-atlas.html",
+      "sha256": "69b96de4bc8136fcba8fb137a49382070691381a12ece9bef51bb27d2896affd",
+      "page_date": "2025-12-10",
+      "accessed_at": "2026-12-03T20:32:52.881669+00:00"
+    }
+  ]
+}

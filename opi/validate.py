@@ -7,6 +7,9 @@ import pandas as pd
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
+MAX_SUBSCRIPTION_MULTIPLE = 10_000
+
+
 REQUIRED_NUMERIC_FIELDS = [
     "issue_size_cr", "lot_size", "sub_qib", "sub_nii", "sub_retail", "sub_total"
 ]
@@ -143,6 +146,8 @@ def validate_ipo_features(features: Dict[str, Any]) -> Tuple[bool, List[str]]:
                     issues.append(f"Field '{field}' must be positive, got {num}")
                 elif "sub_" in field and num < 0:
                     issues.append(f"Field '{field}' cannot be negative, got {num}")
+                elif field.startswith("sub_") and not 0 <= num <= MAX_SUBSCRIPTION_MULTIPLE:
+                    issues.append(f"Implausible subscription multiple for '{field}': {num}")
             except (ValueError, TypeError):
                 issues.append(f"Field '{field}' could not be converted to float: {val}")
 

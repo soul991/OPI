@@ -42,3 +42,11 @@ This document defines the provenance classes, verification ratchets, correction 
 
 - [data/ipo_holdout_test.csv](../data/ipo_holdout_test.csv) (`149` rows) is **strictly frozen out-of-sample evaluation data** and is **never** used for model training, conformal calibration, hyperparameter tuning, or threshold fitting.
 - All shadow retraining (`opi/retrain.py`) and challenger comparison (`scripts/retrain_challenger.py`) pipelines enforce strict exclusion of every `(company, listing_date)` present in `data/ipo_holdout_test.csv` from training/calibration windows and require `holdout_path` to exist fail-closed.
+
+## Phase 35 legacy decisions
+
+The master correction ledger records explicitly reviewed exceptions to the historical freeze. HDFC AMC's three mislabelled fields held the number of shares offered. Final QIB, NII and total demand were 192.26×, 195.15× and 82.99×. Retail was already 6.57×. Ingest rejects nonfinite, negative or above-10,000× multiples. The largest other category value in the review was 958.07×. [HDFC evidence](../data/evidence/audit/phase35/2018-08-06_hdfc.json)
+
+Vidya Wires listed on both exchanges. BSE was the designated exchange for allotment. The project uses the NSE opening trade for dual listings. The NSE EQ bhavcopy records ₹52.00 and the exchange comparison reports ₹52.13 on BSE. The master gain is 0.00%. The frozen holdout and historical split files preserve the inputs used in published runs. [Venue evidence](../data/evidence/audit/phase35/2025-12-10_vidya.json)
+
+OPI-15 is accepted. Ortel's historical listing gain is −19.97%. The project's Decimal calculation yields −19.98%. The binary label is identical. OPI-16 remains WONTFIX. Consumers requiring chronological order must sort by listing date.
