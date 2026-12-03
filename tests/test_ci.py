@@ -725,3 +725,12 @@ def test_queued_announce_observes_previous_runners_published_claim(tmp_path, mon
     candidate.update(close_date="2026-12-08", listing_date="2026-12-11")
     run_announce_stage(candidates=[candidate], alerts_csv=queued / ledger)
     assert send.call_count == 1, "The queued runner resent the already published announcement"
+
+
+def test_audited_packages_meet_phase35_patch_floors():
+    from packaging.version import Version
+    import re
+    lock = (Path(__file__).resolve().parents[1] / "requirements.lock").read_text()
+    pins = dict(re.findall(r"^([\w-]+)==([^\s]+)", lock, re.M))
+    for name, floor in {"certifi": "2026.11.20", "pillow": "13.0", "soupsieve": "4.1.4", "urllib3": "2.8"}.items():
+        assert Version(pins[name]) >= Version(floor)

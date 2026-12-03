@@ -181,5 +181,6 @@
 | D-175 | 35 | HDFC AMC inherited offered share counts in three multiple fields. Corrected master, captured two publishers and bounded ingest. | Medium | FIXED | 35 | tests/test_ingest.py::test_share_counts_rejected_as_subscription_multiples |
 | D-176 | 35 | Vidya Wires used the BSE open in a dual listing. Reconciled the master target to the NSE EQ open. | Medium | FIXED | 35 | tests/test_data_provenance.py::test_phase35_legacy_corrections_have_independent_snapshots |
 | D-177 | 35 | HTTP GET and POST now connect to the validated numeric destination with original TLS identity and Host. | Medium | FIXED | 35 | tests/test_net_guard.py::test_transport_pins_address_after_validation |
+| D-178 | 35 | Refreshed hashed certifi, Pillow, soupsieve and urllib3 pins. Streamlit 1.68 accepts Pillow 13. | Medium | FIXED | 35 | tests/test_ci.py::test_audited_packages_meet_phase35_patch_floors |
 
 * Note on D-107: D-107 had an orphan registry entry (v4.1.0-202611), found in the Part 2 audit and fixed here.
