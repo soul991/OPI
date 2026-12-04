@@ -18,3 +18,15 @@
 | Foodlink F&B Holdings (India) | 2026-12-03 | ₹191.00 | ₹192.00 | +0.52% | +2.54% | +0.52% |
 
 The regenerated tracker recorded 13 verified forecasts and a historical MAE of 4.9546 percentage points. [Recomputed figures](prior_phase_recheck.csv)
+
+## Verification
+
+| Check | Fresh main at ab75ae2 | Phase 35B |
+|---|---|---|
+| Python 3.11.18 full suite | 868 passed, 0 failed, 22 warnings | **872 passed, 0 failed, 22 warnings** |
+| Independent verifier | 118 passed, 1 warning, 0 failed | **120 passed, 1 warning, 0 failed** |
+| Fresh-clone pytest inside the verifier | 868 passed | 872 passed |
+
+The verifier warning on both revisions is the empty historical GMP backfill. Its final ledger check recognizes one item pending confirmation. [Full baseline output](verify_start.txt) · [Full final output](verify_end.txt)
+
+Isolated local CI passed the workflow entry-point smoke test, full suite, independent verifier, daily runner and all seven extra checks. The final tracker and summary still matched main byte-for-byte.
