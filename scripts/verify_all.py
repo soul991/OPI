@@ -239,8 +239,9 @@ def check_phases_and_defects():
     rows = parse_defects()
     if rows is None:
         return
-    openish = [r for r in rows if r["status"] in ("OPEN", "PARTIAL", "NOT FIXED")]
-    add("PASS", "defect register parsed", f"{len(rows)} defects, {len(openish)} open/partial")
+    openish = [r for r in rows if r["status"] in ("OPEN", "PARTIAL", "NOT FIXED")
+               or r["status"].startswith("FIXED PENDING ")]
+    add("PASS", "defect register parsed", f"{len(rows)} defects, {len(openish)} open/partial or pending confirmation")
     bad = []
     for r in rows:
         if r["status"] == "FIXED":
@@ -257,7 +258,7 @@ def check_phases_and_defects():
             head = v.read_text(errors="ignore")[:4000]
             claims_none = re.search(r"unfixed items[^\n]{0,40}\bNone\b", head, re.I) and "is **not true**" not in head
             add("FAIL" if (claims_none and openish) else "PASS", f"{phases[-1].name} verdict 'None unfixed' consistent with defect register",
-                f"{len(openish)} defects still open/partial" if claims_none and openish else "")
+                f"Unresolved defects: {len(openish)}" if claims_none and openish else "")
 
 # ---------- 7. git order ----------
 def check_git():

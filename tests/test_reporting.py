@@ -491,3 +491,19 @@ def test_lettered_phase_keeps_order_and_report_checks(tmp_path, monkeypatch):
     verifier.check_phases_and_defects()
     checks = [(status, name) for status, name, _ in verifier.R if "three required files" in name]
     assert checks == [("FAIL", f"Phase {phase}: three required files") for phase in ("9", "35", "35B", "36")]
+
+
+def test_unconfirmed_fix_blocks_none_unfixed_verdict(tmp_path, monkeypatch):
+    from scripts import verify_all as verifier
+
+    phase = tmp_path / "phases" / "Phase 35B"
+    phase.mkdir(parents=True)
+    (phase / "3_outcome_and_verdict.md").write_text("## Unfixed items — None")
+    (tmp_path / "DEFECTS.md").write_text(
+        "| D-001 | 35B | Grant rotation | High | fixed pending Antigravity confirmation | 35B | audit |"
+    )
+    monkeypatch.setattr(verifier, "ROOT", tmp_path)
+    monkeypatch.setattr(verifier, "R", [])
+    verifier.check_phases_and_defects()
+    assert verifier.R[-1][0] == "FAIL"
+    assert verifier.R[-1][2] == "Unresolved defects: 1"
