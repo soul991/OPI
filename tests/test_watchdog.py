@@ -3,6 +3,7 @@ import pandas as pd
 
 import datetime as dt
 import json
+import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pytest
@@ -1000,3 +1001,35 @@ def test_watchdog_flags_unresolved_blank_listing_date_closed_ipo(tmp_path):
     assert "[WARN]" not in msg_open
 
 
+
+
+@pytest.mark.parametrize("dispatch_age,expected", [(None, 1), (48, 1), (2, 0)])
+def test_watchdog_detects_missing_notification_dispatch(tmp_path, monkeypatch, dispatch_age, expected):
+    from scripts import watchdog
+
+    def gh_run(args, **kwargs):
+        workflow = args[args.index("--workflow") + 1]
+        if workflow == "daily.yml":
+            age = 1  # A healthy daily workflow cannot mask a silent dispatcher.
+        else:
+            assert workflow == "notify.yml"
+            assert args[args.index("--branch") + 1] == "main"
+            assert args[args.index("--event") + 1] == "workflow_dispatch"
+            assert args[args.index("--user") + 1] == "soul991"
+            assert "--status" not in args
+            age = dispatch_age
+        now = dt.datetime.now(dt.timezone.utc)
+        rows = [] if age is None else [{"createdAt": (now - dt.timedelta(hours=age)).isoformat()}]
+        return subprocess.CompletedProcess(args, 0, json.dumps(rows), "")
+
+    monkeypatch.setattr(watchdog, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(watchdog.shutil, "which", lambda name: "gh")
+    monkeypatch.setattr(watchdog.subprocess, "run", gh_run)
+    for name in ("check_dashboard_freshness", "check_openrouter_free_models", "execute_keepalive_if_needed"):
+        monkeypatch.setattr(watchdog, name, lambda **kwargs: (True, "OK"))
+    for name in ("check_missing_outcomes", "check_unlogged_closing_ipos", "check_verify_extra"):
+        monkeypatch.setattr(watchdog, name, lambda: (True, "OK", []))
+
+    assert watchdog.run_watchdog() == expected
+    if expected:
+        assert (tmp_path / "watchdog_failed_step.txt").read_text().strip() == "notification dispatch freshness"

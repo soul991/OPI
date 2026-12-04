@@ -5,6 +5,7 @@ Monitors:
 (a) Last successful scheduled daily.yml run freshness (<36 hours).
 (b) Live GitHub Pages dashboard freshness (<36 hours, via scripts/verify_pages.py; NOT_CHECKED is never PASS).
 (c) OpenRouter free models availability (at least one configured model available in API).
+(d) Recent notify.yml dispatch activity on main from the Catalyst credential owner.
 Keepalive:
 Touches predictions/heartbeat.txt and commits at most once every 30 days if no commits occurred.
 """
@@ -40,6 +41,15 @@ KEEPALIVE_DAYS_THRESHOLD = 30.0
 
 def check_scheduled_run_freshness(max_hours: float = MAX_STALENESS_HOURS) -> Tuple[bool, str]:
     """Check (a): last successful scheduled daily.yml run is younger than max_hours."""
+    return _check_run_freshness("daily.yml", "schedule", ["--status", "success"], max_hours)
+
+
+def check_notification_dispatch_freshness(max_hours: float = MAX_STALENESS_HOURS) -> Tuple[bool, str]:
+    # A run is created when GitHub accepts a dispatch, even if a later job fails.
+    return _check_run_freshness("notify.yml", "workflow_dispatch", ["--branch", "main", "--user", "soul991"], max_hours)
+
+
+def _check_run_freshness(workflow: str, event: str, filters: List[str], max_hours: float) -> Tuple[bool, str]:
     gh_bin = shutil.which("gh")
     run_time: Optional[dt.datetime] = None
     problem = ""
@@ -51,9 +61,9 @@ def check_scheduled_run_freshness(max_hours: float = MAX_STALENESS_HOURS) -> Tup
             res = subprocess.run(
                 [
                     gh_bin, "run", "list",
-                    "--workflow", "daily.yml",
-                    "--event", "schedule",
-                    "--status", "success",
+                    "--workflow", workflow,
+                    "--event", event,
+                    *filters,
                     "--limit", "1",
                     "--json", "createdAt",
                 ],
@@ -69,7 +79,7 @@ def check_scheduled_run_freshness(max_hours: float = MAX_STALENESS_HOURS) -> Tup
                     ts_str = data[0]["createdAt"].replace("Z", "+00:00")
                     run_time = dt.datetime.fromisoformat(ts_str)
                 else:
-                    problem = "GitHub returned no successful scheduled daily.yml run."
+                    problem = f"GitHub returned no matching {workflow} run."
             else:
                 problem = f"gh exited with code {res.returncode}: {(res.stderr or '').strip()[:300]}"
         except Exception as e:
@@ -79,7 +89,7 @@ def check_scheduled_run_freshness(max_hours: float = MAX_STALENESS_HOURS) -> Tup
     # (while the stored date is recent) and later a false FAIL. If GitHub cannot be queried, say so.
     if run_time is None:
         return False, (
-            f"Could not determine last successful scheduled run time ({problem}) "
+            f"Could not determine last {workflow} run time ({problem}) "
             "Check that the workflow sets GH_TOKEN and 'permissions: actions: read'."
         )
 
@@ -88,11 +98,11 @@ def check_scheduled_run_freshness(max_hours: float = MAX_STALENESS_HOURS) -> Tup
 
     if delta_hours > max_hours:
         return False, (
-            f"Last successful scheduled daily run is STALE: {delta_hours:.1f}h ago "
+            f"Last matching {workflow} run is STALE: {delta_hours:.1f}h ago "
             f"(threshold is {max_hours:.1f}h, run time was {run_time.isoformat()})"
         )
 
-    return True, f"Last successful scheduled run is FRESH: {delta_hours:.1f}h ago (run: {run_time.isoformat()})"
+    return True, f"Last matching {workflow} run is FRESH: {delta_hours:.1f}h ago (run: {run_time.isoformat()})"
 
 
 def check_dashboard_freshness() -> Tuple[bool, str]:
@@ -583,6 +593,13 @@ def run_watchdog(
     if not ok_a:
         failures.append(f"Scheduled Run Staleness: {msg_a}")
         failing_check_names.append("check (a) scheduled run freshness")
+
+    if not skip_network_for_testing:
+        dispatch_ok, dispatch_message = check_notification_dispatch_freshness(max_hours=max_hours)
+        print(f"Notification dispatch freshness: {dispatch_message}")
+        if not dispatch_ok:
+            failures.append(f"Notification dispatch freshness: {dispatch_message}")
+            failing_check_names.append("notification dispatch freshness")
 
     # Check (b): Dashboard freshness
     if skip_network_for_testing:

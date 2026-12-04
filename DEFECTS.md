@@ -188,5 +188,6 @@
 | D-182 | 35 | The pre-listing report silently displayed zero missed forecasts because its data dictionary omitted the missed ledger. | Medium | FIXED | 35 | tests/test_pre_listing.py::test_pre_listing_counts_recorded_misses |
 | D-183 | 35B | The verifier and report tests parsed the whole phase label as an integer and crashed on a lettered phase. Sort by number and suffix and retain the report, gate and history checks. | Medium | FIXED | 35B | tests/test_reporting.py::test_lettered_phase_keeps_order_and_report_checks |
 | D-184 | 35B | OPI-18. The former dispatch credential had excessive scopes and repository access. Rotation was reported on 4 December 2026. Antigravity must confirm the replacement grant before closure. | High | fixed pending Antigravity confirmation | 35B | tests/test_part4_ci_ops.py::test_catalyst_dispatch_docs_require_scoped_pat and [operational evidence](audit_codex/15_catalyst_notes.md) |
+| D-185 | 35B | The watchdog could pass with a fresh daily run while Catalyst notification dispatches had stopped. Check notify.yml dispatch activity on main independently. | High | FIXED | 35B | tests/test_watchdog.py::test_watchdog_detects_missing_notification_dispatch |
 
 * Note on D-107: D-107 had an orphan registry entry (v4.1.0-202611), found in the Part 2 audit and fixed here.
