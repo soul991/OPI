@@ -27,6 +27,12 @@ The regenerated tracker recorded 13 verified forecasts and a historical MAE of 4
 | Independent verifier | 118 passed, 1 warning, 0 failed | **120 passed, 1 warning, 0 failed** |
 | Fresh-clone pytest inside the verifier | 868 passed | 872 passed |
 
-The verifier warning on both revisions is the empty historical GMP backfill. At the original PR head the ledger listed one item pending confirmation. The 5 December decision above supersedes that disposition. [Full baseline output](verify_start.txt) · [Full final output](verify_end.txt)
+The verifier warning on both revisions is the empty historical GMP backfill. At the original PR head the ledger listed one item pending confirmation. The 5 December decision above supersedes that disposition. [Full baseline output](verify_start.txt) · [Original PR-head output](https://github.com/soul991/OPI/blob/2e911ed9db84c70399bece023003cdbb994d54e2/phases/Phase%2035B/verify_end.txt)
 
 Isolated local CI passed the workflow entry-point smoke test, full suite, independent verifier, daily runner and all seven extra checks. The final tracker and summary still matched main byte-for-byte.
+
+## 5 December policy revision checks
+
+The pre-change PR head passed 872 tests. The revised branch passed **875 tests**, including all three notification-dispatch scenarios. Both runs had 22 pytest warnings and zero failures. The independent verifier passed **120 checks** before and after the revision, with the same historical GMP warning and zero failures. Its fresh clone also passed all 875 tests. [Final verifier output](verify_end.txt)
+
+The revised branch also passed isolated local CI, including the daily runner and all seven extra checks.

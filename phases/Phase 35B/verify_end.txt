@@ -1,6 +1,6 @@
 [PASS] no absolute/local paths in docs or code                                                 
 [PASS] no secret key material (OpenRouter, Gemini, Telegram) in code or docs                   
-[PASS] pytest suite passes                                                                     872 passed, 22 warnings in 64.46s (0:01:04)
+[PASS] pytest suite passes                                                                     875 passed, 22 warnings in 64.64s (0:01:04)
 [PASS] no duplicate (company, listing_date)                                                    0 duplicates
 [PASS] listing_gain_pct matches prices                                                         0 mismatches
 [PASS] label_good matches gain                                                                 0 mismatches
@@ -57,7 +57,7 @@
 [PASS] Phase 34: three required files                                                          
 [PASS] Phase 35: three required files                                                          
 [PASS] Phase 35B: three required files                                                         
-[PASS] defect register parsed                                                                  184 defects, 1 open/partial or pending confirmation
+[PASS] defect register parsed                                                                  185 defects, 0 open/partial or pending confirmation
 [PASS] every FIXED defect has an existing regression test                                      
 [PASS] Phase 35B verdict 'None unfixed' consistent with defect register                        
 [PASS] Phase 6: gate + preregistration committed before other work                             
@@ -118,6 +118,6 @@
 [PASS] no unguarded evidence writes in opi/ or scripts/                                        
 [PASS] requirements.lock entries all carry sha256 hashes                                       59 entries verified
 [PASS] workflows enforce --require-hashes on requirements install (canary.yml sole exemption)  6 non-canary workflows verified
-[PASS] pytest passes on a fresh clone (no untracked/ignored files)                             872 passed, 22 warnings in 64.38s (0:01:04)
+[PASS] pytest passes on a fresh clone (no untracked/ignored files)                             875 passed, 22 warnings in 64.49s (0:01:04)
 
 SUMMARY: 120 pass, 1 warn, 0 fail
