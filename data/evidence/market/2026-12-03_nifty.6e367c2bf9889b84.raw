@@ -1,0 +1,14 @@
+{
+  "close": 25648.5,
+  "date": "2026-12-03",
+  "day_return_pct": -0.08,
+  "fetched_at": "2026-12-04T08:49:13.071083+00:00",
+  "high": 25820.0,
+  "low": 25480.75,
+  "open": 25779.849609375,
+  "prev_close": 25670.0,
+  "source": "^NSEI / ^INDIAVIX via yfinance (public exchange data)",
+  "symbol": "^NSEI",
+  "vix_close": 15.31,
+  "volume": 302900
+}
