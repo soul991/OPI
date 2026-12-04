@@ -188,3 +188,4 @@ def synthetic_verified_cohort(monkeypatch):
                     if r["status"] == "FORWARD" and r["actual_gain_pct"]}
 
     monkeypatch.setattr(retrain, "require_verified_cohort", verified)
+    monkeypatch.setattr("scripts.retrain_challenger.require_verified_cohort", verified)

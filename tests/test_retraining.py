@@ -147,6 +147,7 @@ def _build_synthetic_challenger_fixture(tmp_path: Path) -> dict:
     }
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_retrain_challenger_returns_governance_metrics(tmp_path: Path):
     """Verify that run_challenger_comparison returns all leak-free policy checklist metrics."""
     from scripts.retrain_challenger import run_challenger_comparison
@@ -195,6 +196,7 @@ def test_refactored_scripts_run_cleanly():
         assert "usage:" in res.stdout.lower()
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_retrain_challenger_generates_markdown_report(tmp_path):
     """D-083 / D-140: Verify retrain_challenger.py writes leak-free comparison markdown report."""
     from scripts.retrain_challenger import run_challenger_comparison

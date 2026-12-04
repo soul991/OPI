@@ -38,6 +38,7 @@ if str(ROOT_DIR) not in sys.path:
 
 from model.train import CAT, PlattCalibrator, prep
 from opi.discover import normalize_company_name
+from opi.evaluation_policy import CohortIncomplete, require_verified_cohort
 from opi.retrain import (
     HOLDOUT_PATH,
     MASTER_PATH,
@@ -355,6 +356,7 @@ def run_challenger_comparison(
     if not d_path.exists():
         raise FileNotFoundError(f"Master dataset not found at {d_path}")
 
+    reserved = require_verified_cohort()
     champ_art, champ_version, champ_half_width, champ_train_end_ts = _load_champion_for_eval(r_path)
     champ_reg = champ_art["reg"]
     champ_clf = champ_art.get("cal_clf", champ_art.get("clf"))
@@ -367,6 +369,10 @@ def run_challenger_comparison(
     df_valid = df_raw.dropna(subset=["listing_date", "listing_gain_pct"]).sort_values("listing_date").reset_index(drop=True)
 
     df_nh, holdout_excluded_count = _exclude_holdout_rows(df_valid, h_path)
+
+    if reserved:
+        dates_and_names = zip(df_nh["listing_date"].dt.date, df_nh["company"].map(normalize_company_name))
+        df_nh = df_nh.loc[[key not in reserved for key in dates_and_names]]
 
     explicit_chall_end_ts = (
         pd.Timestamp(challenger_train_end) if challenger_train_end is not None else None
@@ -642,16 +648,14 @@ def main() -> None:
     parser.add_argument("--report", type=str, default=None, help="Output markdown report path")
     args = parser.parse_args()
 
-    from opi.evaluation_policy import CohortIncomplete, require_verified_cohort
+    report_p = Path(args.report) if args.report else None
     try:
-        require_verified_cohort()
+        run_challenger_comparison(Path(args.data), rolling=not args.no_rolling, report_path=report_p)
     except CohortIncomplete as exc:
         print(exc)
-        if args.report:
-            Path(args.report).write_text(f"# Monthly challenger comparison\n\n{exc} Training deferred.\n")
-        return
-    report_p = Path(args.report) if args.report else None
-    run_challenger_comparison(Path(args.data), rolling=not args.no_rolling, report_path=report_p)
+        if report_p:
+            report_p.write_text(f"# Monthly challenger comparison\n\n{exc} Training deferred.\n")
+
 
 
 if __name__ == "__main__":

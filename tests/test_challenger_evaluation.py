@@ -187,6 +187,7 @@ def _build_synthetic_challenger_fixture(tmp_path: Path) -> dict:
 
 
 @pytest.mark.parametrize("rolling", [False, True])
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_challenger_eval_no_window_leakage_strictly_past_cutoffs(tmp_path: Path, rolling: bool):
     """D-140 leakage check: Champion and Challenger are never evaluated on or before their own training end dates."""
     fx = _build_synthetic_challenger_fixture(tmp_path)
@@ -227,6 +228,7 @@ def test_challenger_eval_no_window_leakage_strictly_past_cutoffs(tmp_path: Path,
         assert fold["train_max_date"] < fold["eval_min_date"]
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_challenger_eval_fails_closed_on_missing_champion_training_window(tmp_path: Path):
     """If active champion lacks a parseable training_window, fail closed rather than leaking."""
     reg_path = _write_temp_registry(tmp_path, training_window="invalid-window")
@@ -235,6 +237,7 @@ def test_challenger_eval_fails_closed_on_missing_champion_training_window(tmp_pa
 
 
 @pytest.mark.parametrize("rolling", [False, True])
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_holdout_isolation_invariant_to_poisoned_holdout_targets(tmp_path: Path, rolling: bool):
     """D-140 holdout isolation: corrupting every holdout row in master must leave metrics unchanged."""
     clean_res = run_challenger_comparison(MASTER_PATH, rolling=rolling)
@@ -275,6 +278,7 @@ def test_holdout_isolation_invariant_to_poisoned_holdout_targets(tmp_path: Path,
         assert poison_res[key] == clean_res[key], f"Holdout poison altered '{key}'"
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_holdout_isolation_requires_existing_holdout_file(tmp_path: Path):
     """Missing holdout file must fail closed (FileNotFoundError), never silently evaluate holdout."""
     with pytest.raises(FileNotFoundError, match="Holdout"):
@@ -285,6 +289,7 @@ def test_holdout_isolation_requires_existing_holdout_file(tmp_path: Path):
         )
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_challenger_uses_own_conformal_half_width_not_champion(tmp_path: Path):
     """D-140: Challenger computes its own calibration conformal width, completely independent of Champion's."""
     (tmp_path / "tiny").mkdir(exist_ok=True)
@@ -306,6 +311,7 @@ def test_challenger_uses_own_conformal_half_width_not_champion(tmp_path: Path):
     assert res_tiny["chall_cov"] == pytest.approx(res_huge["chall_cov"])
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_challenger_conformal_reports_not_computed_when_uncalibrated(tmp_path: Path):
     """When Challenger cannot calibrate a conformal half-width, report 'not computed' and fail closed."""
     res = run_challenger_comparison(MASTER_PATH, rolling=False, calibrate_conformal=False)
@@ -314,6 +320,7 @@ def test_challenger_conformal_reports_not_computed_when_uncalibrated(tmp_path: P
     assert res["eligible_for_review"] is False
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_same_rows_intersection_reported_when_cutoffs_differ(tmp_path: Path):
     """When Challenger trains later than Champion, both are compared strictly on the intersected post-cutoff rows."""
     fx = _build_synthetic_challenger_fixture(tmp_path)
@@ -345,6 +352,7 @@ def test_same_rows_intersection_reported_when_cutoffs_differ(tmp_path: Path):
     assert f"n={res['n_eval']}" in md
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_same_rows_intersection_drops_nan_prediction_from_both(tmp_path: Path, monkeypatch):
     """If either Champion or Challenger fails/returns NaN on rows, both compare on the strict intersection."""
     import scripts.retrain_challenger as rc
@@ -388,6 +396,7 @@ def test_same_rows_intersection_drops_nan_prediction_from_both(tmp_path: Path, m
         ("2026-11-04", 0),
     ],
 )
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_insufficient_post_cutoff_data_fails_closed(tmp_path: Path, cutoff: str, expected_n: int):
     """D-140: Cohorts smaller than 20 rows must fail closed with 'insufficient data (n=...)' and never lower thresholds."""
     fx = _build_synthetic_challenger_fixture(tmp_path)
