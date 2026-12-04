@@ -1,5 +1,9 @@
 # Phase 35 verdict
 
+## ERRATA — OPI-18, 4 December 2026
+
+**Current disposition: fixed pending Antigravity confirmation.** This update supersedes the OPI-18 row and the earlier unverified assessment below. Antigravity confirmed Development on the free tier, Production undeployed, and 38/38 scheduled jobs matched to successful workflow runs. Its inspection identified a GitHub CLI OAuth credential with `repo`, `workflow`, `read:org` and `gist` scopes and administrative access across the owner's repositories. The rotation was reported on 4 December. Mark OPI-18 **FIXED** when Antigravity confirms the replacement is a one-year fine-grained PAT for `soul991/OPI` alone, with Actions read/write and Metadata read-only. [Updated audit and closure record](../../audit_codex/15_catalyst_notes.md)
+
 ## Targets missed and unfixed items
 
 OPI-18 remains **UNVERIFIED**. GitHub records successful workflow dispatches, including runs 47259635301, 47277939965 and 47279852689 on 4 December. The repository and those run conclusions do not establish Catalyst’s effective grants or production job invocation history. The original Mahanadi and Crystal forecast opportunities have passed. The independent evaluation has 0 of 30 verified listings. [Deployment evidence limits](../../audit_codex/15_catalyst_notes.md)

@@ -24,6 +24,7 @@ When checking system health, look at these three sources:
 1. **GitHub Actions Tab** (`https://github.com/soul991/OPI/actions`):
    - Shows the status of the twice-daily automated runs (`Daily Forward Test & Verification`, 06:00 & 14:00 UTC), the daily watchdog health check (10:00 UTC), and weekly canary builds.
    - *Operational Note*: GitHub Actions `schedule` events experience inherent platform queue lag (mean 4.66 hours, measured in `phases/Phase 12/actions_schedule_lag.md`). Scheduled runs at 06:00 UTC (11:30 IST) will typically execute hours later; real-time operations requiring precise timing (e.g. 12 PM close-day previews) use external scheduler triggers via `workflow_dispatch`.
+   - For notification timing, match the Development job in `opipool` (`opi_job_trigger`) to the stage and time of the `notify.yml` run. The free-tier Production environment is undeployed. The next dispatch-token rotation is due by 4 November 2027. [Dispatch schedules and rotation procedure](../catalyst/ENV_SETUP.md)
 2. **The Audit Dashboard** (`dashboard/index.html`; GitHub Pages URL `https://soul991.github.io/OPI/dashboard/`):
    - Visualizes live running model MAE, GMP MAE, conformal prediction bounds, recent IPO outcomes, and cloud run timestamps. While the repository is private (`has_pages: false`), GitHub Pages is disabled and returns HTTP 404, so inspect the committed `dashboard/index.html` directly (verified by `scripts/verify_pages.py`'s local fallback on HTTP 404).
 3. **The Defect Ledger** (`DEFECTS.md`):

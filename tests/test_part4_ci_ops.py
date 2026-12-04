@@ -278,3 +278,24 @@ def test_catalyst_env_setup_rejects_numeric_chat_id(tmp_path, field, sign):
     path.write_text(f"{field} = {sign}{'8' * 10}\n", encoding="utf-8")
     with pytest.raises(AssertionError, match="Hardcoded chat ID"):
         assert_no_hardcoded_chat_id(path)
+
+
+def test_repository_contains_no_github_credentials():
+    # Match a prefix and its body together. Redactors and split test fixtures
+    # can safely name a prefix. Report only filenames, including for binary hits.
+    pattern = r"(gh[po]_|github_pat_)[A-Za-z0-9_]+"
+    scan = subprocess.run(
+        ["git", "grep", "--untracked", "-a", "-l", "-z", "-E", "-e", pattern, "--"],
+        cwd=ROOT, capture_output=True,
+    )
+    assert scan.returncode in (0, 1), scan.stderr.decode(errors="replace")
+    paths = scan.stdout.decode(errors="replace").rstrip("\0").split("\0") if scan.stdout else []
+    assert not paths, f"GitHub credential pattern in {paths}"
+
+
+def test_catalyst_dispatch_docs_require_scoped_pat():
+    for path in (ROOT / "catalyst").rglob("*.md"):
+        assert not re.search(r"\b(classic|oauth)\b", path.read_text(), re.I), path
+    setup = (ROOT / "catalyst/ENV_SETUP.md").read_text().casefold()
+    for requirement in ("fine-grained", "soul991/opi", "actions read/write", "metadata read-only", "one-year expiry"):
+        assert requirement in setup
