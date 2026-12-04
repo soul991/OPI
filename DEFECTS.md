@@ -186,5 +186,6 @@
 | D-180 | 35 | Sparse challenger windows were pooled or failed during fitting. Record window n and exclude windows below 20 before aggregating. | Medium | FIXED | 35 | tests/test_challenger_evaluation.py::test_insufficient_post_cutoff_data_fails_closed |
 | D-181 | 35 | Historical outcomes could unlock promotion and formal evaluation. Reserve the first 30 post-cutoff listings and enforce evidence and timing before training, reporting or promotion. | Medium | FIXED | 35 | tests/test_independent_cohort.py::test_promotion_requires_all_first_30_listings_verified |
 | D-182 | 35 | The pre-listing report silently displayed zero missed forecasts because its data dictionary omitted the missed ledger. | Medium | FIXED | 35 | tests/test_pre_listing.py::test_pre_listing_counts_recorded_misses |
+| D-183 | 35B | The verifier and report tests parsed the whole phase label as an integer and crashed on a lettered phase. Sort by number and suffix and retain the report, gate and history checks. | Medium | FIXED | 35B | tests/test_reporting.py::test_lettered_phase_keeps_order_and_report_checks |
 
 * Note on D-107: D-107 had an orphan registry entry (v4.1.0-202611), found in the Part 2 audit and fixed here.
