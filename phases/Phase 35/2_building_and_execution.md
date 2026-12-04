@@ -46,3 +46,9 @@ python scripts/ci_local.py
 ```
 
 To reproduce the targeted lock solve, seed pip-compile with the committed base lock, use all original package names as inputs, and run `pip-compile --generate-hashes -P certifi -P pillow -P soupsieve -P urllib3 -P streamlit`. Only those five package/hash blocks changed in the cross-platform lock.
+
+## Final verification
+
+The first integrated run exposed a missing per-issuer results table and a UTC-runner test that assumed only the scorer checked timing. The verdict now includes the ledger-generated table. The test exercises both the scoring and closing-alert cutoffs under its fixed clock with mocked delivery. The complete suite and both verifier suites subsequently passed 868 tests. [Complete verifier output](verify_end.txt)
+
+The isolated CI daily run passed. It observed Monomark Engineering awaiting closing-day scoring and the two previously recorded missed listings. The extra verifier passed all seven checks. Telegram credentials were unset for this run.

@@ -82,3 +82,18 @@ Each tip had one commit outside main’s ancestry. `git cherry` identified patch
 ## Defect ledger and self-audit
 
 D-174 through D-182 record the queued checkout, subscription units, listing venue, pinned transport, dependency upgrades, closing alerts, sparse windows, independent cohort gate and missed-counter repair. D-096 is closed by the live dual-source Foodlink capture. The ledger retains its accepted historical exceptions. No champion, registry or frozen holdout was replaced. The tracker, source digests, change scope and working-tree privacy were checked. No model promotion or production configuration change was performed.
+
+## Release checks
+
+| Check | Result |
+|---|---|
+| Initial Python 3.11 clean main baseline | 857 passed, 0 failed, 28 warnings. Verifier 115 passed, 1 warning, 0 failed. |
+| Refreshed clean main with Matangi evidence | 857 passed, 0 failed, 28 warnings. Verifier 116 passed, 1 warning, 0 failed. |
+| Phase 35 full suite, updated hashed lock | **868 passed, 0 failed, 22 warnings** |
+| Independent Phase 35 verifier | **118 passed, 1 warning, 0 failed**. Both working-tree and fresh-clone suites passed all 868 tests. |
+| Isolated local CI | PASS for workflow entry points, full suite, independent verifier and daily runner. Extra verifier passed 7 checks with zero warnings and failures. |
+| Dependency integrity | 59 hash-locked packages, no broken requirements, zero known advisories in the resolved set. |
+| Regenerated accuracy artifacts | Both files byte-identical to the Phase 35 versions on a second build for 4 December. |
+| Formal evaluation entry point | `NOT_READY (n=0 of 30)` |
+
+The verifier warning is the historical empty GMP backfill. [Full final verifier output](verify_end.txt)
