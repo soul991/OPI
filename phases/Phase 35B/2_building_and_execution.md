@@ -8,3 +8,9 @@
 6. Updated the operator guide, runbook and audit and added an append-only erratum to the Phase 35 verdict. D-184 tracks the confirmation. The repository guard checks GitHub token prefixes followed by a credential body in tracked and non-ignored new files, including binary content. Failure output names only matching files. A separate test enforces the supported token policy in Catalyst operator docs.
 
 The verdict check treats a fix awaiting confirmation as unresolved. A regression rejects a verdict that claims there are no unfixed items while that status is in the ledger. In an isolated Git fixture the credential scan detected all three synthetic token families inside a binary file, reported only its filename and accepted bare prefixes used by redactors. Both disallowed credential descriptions failed the operator-guide check.
+
+## 5 December 2026 policy revision
+
+Reverified PR #55 at `2e911ed9db84c70399bece023003cdbb994d54e2`. Python 3.11.18 passed 872 tests with 22 warnings. The independent verifier passed 120 checks, with one historical empty GMP-backfill warning and zero failures.
+
+The watchdog queried successful scheduled runs of `daily.yml` only. With a fresh daily run, the old code incorrectly passed both an empty notification history and a 48-hour gap. D-185 adds an independent read-only check for owner dispatches of `notify.yml` on main. Its regression verifies that both outages fail the watchdog and a recent dispatch passes. A live read-only query also found a matching dispatch. The owner’s 5 December verification and no-expiry decision supersede the earlier pending disposition of D-184.

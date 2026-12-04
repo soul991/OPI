@@ -18,16 +18,16 @@ Configure these values under **Development → Functions → opi_job_trigger →
 
 | Variable | Purpose |
 |---|---|
-| `GITHUB_DISPATCH_TOKEN` | Fine-grained GitHub personal access token (PAT). Select only the repository `soul991/OPI`. Grant **Actions read/write** and **Metadata read-only**. Leave other permissions unset. Set a **one-year expiry**. |
+| `GITHUB_DISPATCH_TOKEN` | Fine-grained GitHub personal access token (PAT). Select only the repository `soul991/OPI`. Grant **Actions read/write** and **Metadata read-only**. Leave other permissions unset. Select **No expiry** by owner decision. |
 | `TELEGRAM_BOT_TOKEN` | Bot credential for the emergency dispatch-failure notification. |
 | `TELEGRAM_CHAT_ID` | Destination for the emergency notification. |
 
-## Rotate the dispatch token
+## Review and incident rotation
 
-The dispatch token was rotated on **4 December 2026**. The next rotation is due **by 4 November 2027**, 30 days before its one-year expiry.
+The token was rotated on 4 December 2026. On 5 December the owner accepted the risk of no expiry for this single public repository. The verified grant permits Actions read/write and Metadata read-only. It grants no access to Secrets, Contents or other repositories.
 
-1. In GitHub personal settings, create a fine-grained PAT with resource owner `soul991`. Choose **Only select repositories → OPI**, apply the two repository permissions above and set the expiry one year from issuance. [GitHub token creation guide](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token)
-2. Replace `GITHUB_DISPATCH_TOKEN` on the Development Job function `opi_job_trigger` through the Catalyst Console and save. Keep the legacy function’s dispatch credential empty.
-3. Check the next scheduled job in `opipool`. Match the handler’s HTTP 204, stage and timestamp to the corresponding successful `notify.yml` run on `main`.
-4. Revoke the superseded credential on GitHub. Record the replacement’s repository selection, permissions, expiry, rotation date, matched job/run IDs and retirement of the prior credential. Omit credential values. Set the next rotation date 30 days before expiry.
-5. Antigravity checks the replacement grant and records dated confirmation in the audit. That confirmation closes OPI-18. [Finding and closure record](../audit_codex/15_catalyst_notes.md)
+Review every 6 months. The next review is **5 June 2027**. Check the repository selection, permissions, continued need and recent dispatch history. Record the review date and findings without recording the credential value.
+
+**Rotate immediately on any suspected leak.** Revoke the suspect token at once. Create a replacement fine-grained PAT for the same repository with the permissions above and no expiry. Save it as `GITHUB_DISPATCH_TOKEN` on the Development Job function. Keep the legacy function’s token empty. Match the next scheduled job’s stage and time to its GitHub Actions run, then record both IDs. [GitHub token management](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) · [Job and grant audit](../audit_codex/15_catalyst_notes.md)
+
+**Dead-token detector.** `watchdog.yml` uses its own workflow credential to check for a recent `notify.yml` dispatch on `main` by `soul991`. On its daily run it raises an alert if no matching run has been created in 36 hours or it cannot read the run history. An owner-initiated manual dispatch also resets this clock. Check the Catalyst job log against the matching Actions run to diagnose an alert. [Watchdog workflow](../.github/workflows/watchdog.yml)

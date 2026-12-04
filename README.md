@@ -43,6 +43,8 @@ The model was evaluated using a strict expanding walk-forward protocol across 20
 - Fusion CX completed its listing on 2026-10-22 (Issue: INR 289.00, Listing Open: INR 305.00, Gain: +5.54%, Model: +4.33%, Abs Err: 1.21 pp). Live forward predictions and verified actuals are audited continuously by `scripts/forward_mae.py`.
 
 ### 5. Known Limitations
+
+- **D-184, accepted.** The notification dispatcher’s fine-grained PAT has no expiry by owner decision. Its grant covers Actions read/write and Metadata read-only on public `soul991/OPI` alone. Review every 6 months, next on 5 June 2027, and rotate immediately on any suspected leak. [Dispatch policy and watchdog](catalyst/ENV_SETUP.md)
 - Ortel’s legacy gain differs from the Decimal recomputation by 0.01 percentage points. Historical master rows retain their original order. [Data provenance](docs/data_provenance.md)
 - **D-006 (Accounting Fundamentals Completeness)**: Fundamentals columns `roce` and `revenue_growth_pct` are 0% filled; `pe_ratio`/`peer_median_pe` are ~61-62% filled. All fundamental ratios are aggregator-sourced (medium confidence). Pre-IPO accounting fundamentals showed no demonstrated effect in Phase 6/7 evaluations ($\Delta\text{MAE} = +0.08\%$, 95% CI: [-0.16%, +0.33%]); line closed as `ACCEPTED`.
 - **D-007 (Tail Pop Under-prediction)**: Large pops are under-predicted; empirical 80% conformal coverage for the top 10% largest listing gains is 55.0% for the Champion. Tested in Phase 11 walk-forward experiment against Candidate 1 (Mondrian Conformal, 57.5% tail coverage) and Candidate 2 (Quantile CQR, 67.5% tail coverage). Neither candidate met the pre-registered adoption criteria (Target 2 >= 70% and width reduction >= 5 pp); line closed as ACCEPTED limitation.

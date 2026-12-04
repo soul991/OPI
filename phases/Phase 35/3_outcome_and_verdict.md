@@ -1,8 +1,8 @@
 # Phase 35 verdict
 
-## ERRATA — OPI-18, 4 December 2026
+## ERRATA — OPI-18, 5 December 2026
 
-**Current disposition: fixed pending Antigravity confirmation.** This update supersedes the OPI-18 row and the earlier unverified assessment below. Antigravity confirmed Development on the free tier, Production undeployed, and 38/38 scheduled jobs matched to successful workflow runs. Its inspection identified a GitHub CLI OAuth credential with `repo`, `workflow`, `read:org` and `gist` scopes and administrative access across the owner's repositories. The rotation was reported on 4 December. Mark OPI-18 **FIXED** when Antigravity confirms the replacement is a one-year fine-grained PAT for `soul991/OPI` alone, with Actions read/write and Metadata read-only. [Updated audit and closure record](../../audit_codex/15_catalyst_notes.md)
+**Current disposition — ACCEPTED (D-184).** Antigravity confirmed Development on the free tier, Production undeployed, and 38/38 scheduled jobs matched to successful workflow runs. The over-privileged credential was rotated on 4 December. The owner accepts no expiry for the fine-grained PAT on the single public repository, with Actions read/write and Metadata read-only. Rotate immediately on any suspected leak and review every 6 months, next on 5 June 2027. `watchdog.yml` monitors notification dispatch freshness. [Updated audit](../../audit_codex/15_catalyst_notes.md)
 
 ## Targets missed and unfixed items
 

@@ -297,5 +297,9 @@ def test_catalyst_dispatch_docs_require_scoped_pat():
     for path in (ROOT / "catalyst").rglob("*.md"):
         assert not re.search(r"\b(classic|oauth)\b", path.read_text(), re.I), path
     setup = (ROOT / "catalyst/ENV_SETUP.md").read_text().casefold()
-    for requirement in ("fine-grained", "soul991/opi", "actions read/write", "metadata read-only", "one-year expiry"):
+    for requirement in (
+        "fine-grained", "soul991/opi", "actions read/write", "metadata read-only",
+        "no expiry", "no access to secrets, contents or other repositories",
+        "review every 6 months", "5 june 2027", "rotate immediately on any suspected leak", "watchdog.yml",
+    ):
         assert requirement in setup
