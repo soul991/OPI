@@ -302,6 +302,7 @@ def test_all_workflows_concurrency_and_rebase():
             assert "cancel-in-progress: false" in content, f"{wf.name} must queue instead of canceling"
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_challenger_retrain_no_window_leakage():
     """H-21 / D-140: Verify scripts/retrain_challenger.py enforces holdout isolation and zero window leakage."""
     import pandas as pd

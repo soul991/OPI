@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Dict, Any, Optional, Tuple
 import pandas as pd
 import requests
+from opi.validate import MAX_SUBSCRIPTION_MULTIPLE
 from bs4 import BeautifulSoup
 
 from opi.net_guard import NetworkGuardError, SAFE_UI_NET_ERROR, guarded_get
@@ -200,6 +201,8 @@ def parse_chittorgarh_subscription(html_text: str) -> Dict[str, Optional[float]]
                     val_str = cells[-1].replace("x", "").replace(",", "").strip()
                     try:
                         val = float(val_str)
+                        if not 0 <= val <= MAX_SUBSCRIPTION_MULTIPLE:
+                            continue
                         if "qualified institutional" in label or "qib" in label:
                             subs["sub_qib"] = val
                         elif "non-institutional" in label or "nii" in label or "hni" in label:

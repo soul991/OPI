@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Optional, Dict, Tuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import requests
+from opi.validate import MAX_SUBSCRIPTION_MULTIPLE
 from bs4 import BeautifulSoup
 
 from opi.actuals import latest_manifest, write_immutable, write_manifest_revision
@@ -95,6 +96,8 @@ def parse_chittorgarh_subscription(html_text: str) -> Dict[str, float]:
             except ValueError:
                 continue
 
+            if not 0 <= val <= MAX_SUBSCRIPTION_MULTIPLE:
+                continue
             if "qualified institutional" in label or ("qib" in label and "anchor" in label):
                 results["sub_qib"] = val
             elif label == "qib":

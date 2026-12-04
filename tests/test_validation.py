@@ -420,6 +420,7 @@ def test_utc_runner_evening_scoring_uses_ist_cutoff(tmp_path, monkeypatch):
 
     monkeypatch.setattr("opi.validate.validate_timing_and_leakage", spy_validate_timing)
     monkeypatch.setattr("opi.run_daily.validate_timing_and_leakage", spy_run_daily_timing)
+    monkeypatch.setattr("opi.run_daily.send_telegram", lambda message: True)
 
     # 1. validate_candidate_for_forward_logging without explicit scored_at
     cand_features = {
@@ -486,7 +487,9 @@ def test_utc_runner_evening_scoring_uses_ist_cutoff(tmp_path, monkeypatch):
         missed_path=missed_log,
     )
 
-    assert len(run_daily_calls) == 1
+    # The stub scorer leaves the ledger empty, so the closing alert also checks the cutoff.
+    assert len(run_daily_calls) == 2
+    assert run_daily_calls[1]["scored_at_str"] == run_daily_calls[0]["scored_at_str"]
     assert run_daily_calls[0]["scored_at_str"].endswith("+05:30"), (
         f"Expected IST +05:30 timestamp from run_daily, got {run_daily_calls[0]['scored_at_str']!r}"
     )

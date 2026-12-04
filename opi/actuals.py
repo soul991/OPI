@@ -1860,6 +1860,7 @@ def _build_groww_candidate_urls(company: str) -> list[str]:
     """Build candidate Groww URLs across normalized, shortened, and raw legal slugs."""
     slugs = _company_slug_variants(company)
     patterns = (
+        "https://groww.in/blog/{slug}-shares-list-at-a-premium-on-nse-and-bse",
         "https://groww.in/blog/{slug}-shares-list-at-nse-bse",
         "https://groww.in/blog/{slug}-ipo-listing-news",
         "https://groww.in/blog/{slug}-ipo-listing",

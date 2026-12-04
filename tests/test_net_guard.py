@@ -379,3 +379,32 @@ def test_conftest_getaddrinfo_quarantine_behavior():
 
     with pytest.raises(RuntimeError, match="NETWORK QUARANTINE VIOLATION"):
         socket.getaddrinfo("unmocked-host.example.com", 443, type=socket.SOCK_STREAM)
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_transport_pins_address_after_validation(monkeypatch, method):
+    from requests import Response
+    from opi import net_guard
+
+    host = "openrouter.ai"
+    approved = "93.184.216.34"
+    answers = iter([frozenset({approved}), frozenset({"1.1.1.1"})])
+    monkeypatch.setattr(net_guard, "resolve_and_validate_host", lambda *a, **k: next(answers))
+    destinations = []
+
+    def inspect_transport(adapter, request, **kwargs):
+        pool = adapter.get_connection_with_tls_context(request, verify=True)
+        destinations.append((pool.host, pool.conn_kw["server_hostname"], pool.assert_hostname,
+                             request.headers["Host"]))
+        response = Response()
+        response.status_code = 200
+        response._content = b""
+        response._content_consumed = True
+        return response
+
+    monkeypatch.setattr(net_guard._PinnedHTTPSAdapter, "send", inspect_transport)
+    monkeypatch.setattr(requests, method.lower(), getattr(requests.api, method.lower()))
+    call = net_guard.guarded_post if method == "POST" else net_guard.guarded_get
+    with pytest.raises(net_guard.NetworkGuardError, match="rebinding"):
+        call(f"https://{host}/", allowed_hosts={host})
+    assert destinations == [(approved, host, host, host)]

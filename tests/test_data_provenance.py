@@ -169,3 +169,27 @@ def test_provenance_ratchet_fails_when_unverified_row_appended(tmp_path: Path):
     df_bad = _build_synthetic_master(unverified_post)
     with pytest.raises(AssertionError, match="Unverified Appended IPO"):
         verify_post_legacy_provenance(df_bad, root_dir=tmp_path)
+
+
+def test_phase35_legacy_corrections_have_independent_snapshots():
+    import csv
+    root = ROOT_DIR / "data"
+    with (root / "master_corrections.csv").open() as f:
+        ledger = list(csv.DictReader(f))
+    with (root / "ipo_master.csv").open() as f:
+        master = list(csv.DictReader(f))
+    for company, expected in [
+        ("Hdfc Asset Management Company", {"sub_qib": "192.26", "sub_nii": "195.15", "sub_total": "82.99"}),
+        ("Vidya Wires", {"listing_price": "52.0", "listing_gain_pct": "0.0"}),
+    ]:
+        changes = [r for r in ledger if r["company"] == company]
+        assert {r["column"]: r["new_value"] for r in changes} == expected
+        for r in changes:
+            row = master[int(r["row_index"])]
+            assert (row["company"], row["listing_date"], row[r["column"]]) == (company, r["listing_date"], r["new_value"])
+            manifest = root / "evidence" / r["manifest_filename"]
+            assert hashlib.sha256(manifest.read_bytes()).hexdigest() == r["manifest_sha256"]
+            sources = json.loads(manifest.read_text())["sources"]
+            assert len(sources) >= 2
+            for source in sources:
+                assert hashlib.sha256((manifest.parent / source["file"]).read_bytes()).hexdigest() == source["sha256"]

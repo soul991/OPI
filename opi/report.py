@@ -514,7 +514,10 @@ def get_pre_listing_data(
                 "notes": f"Bidding open: scored after close on {cdate}",
             })
 
+    missed_path = log_path.parent / "missed_forward.csv"
+    missed_n = len(pd.read_csv(missed_path)) if missed_path.exists() else 0
     return {
+        "missed_forward_count": missed_n,
         "pending_predictions": pending_items,
         "listed_outcome_pending": listed_outcome_pending_items,
         "bidding_open_ipos": bidding_open_items,
@@ -548,7 +551,7 @@ def render_pre_listing_markdown(
     lines = [
         "# Pre-Listing Predictions (Awaiting Listing)",
         "",
-        f"> ⚠️ **PROVISIONAL STATUS: n listed = {n_listed} of 30**. Decision aid only, not financial advice.",
+        f"> ⚠️ **PROVISIONAL STATUS: n listed = {n_listed} lifetime outcomes**. Decision aid only, not financial advice.",
         "> Per pre-registered protocol, all model outputs are descriptive estimates, never guarantees.",
         f"> **Coverage Ledger**: Active logged forward predictions: {len(pending)} | Missed forward rows: {data.get('missed_forward_count', 0)}",
         "",
@@ -688,7 +691,7 @@ def generate_dashboard_data(research_models_path: Optional[Path] = None) -> Dict
         pending = f_df[f_df["_act_num"].isna()]
         data["listed_forward_count"] = len(listed)
         data["pending_forward_count"] = len(pending)
-        data["provisional"] = len(listed) < 30
+
 
         today_val = date.today()
         listed_pending_names = []
@@ -832,6 +835,14 @@ def generate_dashboard_data(research_models_path: Optional[Path] = None) -> Dict
         "llm_provider_color": llm_info["color"],
     }
 
+    from opi.evaluation_policy import independent_predictions
+    from scripts.build_accuracy_tracker import collect_accuracy
+    _, verified, _ = collect_accuracy(ROOT_DIR, datetime.now(IST).date())
+    data["verified_n"] = len(verified)
+    data["verified_mae"] = (f"{sum(r['abs_error_pct'] for r in verified) / len(verified):.4f} pp"
+                            if verified else "—")
+    data["independent_n"] = len(independent_predictions(ROOT_DIR))
+    data["provisional"] = data["independent_n"] < 30
     return data
 
 
@@ -998,7 +1009,7 @@ def render_dashboard_html(
             f"<td style='padding:8px;font-size:12px;color:#4b5563;'>{html_lib.escape(str(pr.get('reason', '')))}</td>"
             "</tr>"
         )
-    promotions_rows_html = "".join(prom_rows) or '<tr><td colspan="8" style="padding:16px;text-align:center;color:#6b7280;">No automatic promotions evaluated yet. Pre-registered rule requires &ge; 20 paired prospective predictions before candidate evaluation.</td></tr>'
+    promotions_rows_html = "".join(prom_rows) or '<tr><td colspan="8" style="padding:16px;text-align:center;color:#6b7280;">No automatic promotions evaluated yet. Pre-registered rule requires 30 verified paired prospective predictions before candidate evaluation.</td></tr>'
 
 
     # Render Pre-Listing Predictions section (D-079)
@@ -1108,7 +1119,7 @@ def render_dashboard_html(
         </div>
 
         <div class="banner">
-            ⚠️ <strong>PROVISIONAL STATUS: n listed = {n_listed} of 30</strong>. Decision aid only, not financial advice. Per pre-registered protocol, no performance claims or statistical generalization are permitted below n = 30. Results are strictly descriptive.
+            ⚠️ <strong>Independent cohort after 4 December 2026: {d["independent_n"]} of 30 verified</strong>. Decision aid only, not financial advice. Per pre-registered protocol, no performance claims or statistical generalization are permitted below n = 30. Results are strictly descriptive.
         </div>
 
         <div class="cards">
@@ -1125,7 +1136,7 @@ def render_dashboard_html(
             </div>
             <div class="card">
                 <div class="card-label">Completed Listings</div>
-                <div class="card-num">{n_listed} of 30</div>
+                <div class="card-num">{n_listed}</div>
                 <div style="font-size: 13px; color: {'#d97706' if d.get('listed_outcome_pending_count', 0) > 0 else '#6b7280'}; margin-top: 6px;">
                     listed, outcome pending: {d.get('listed_outcome_pending_count', 0)}{f" ({', '.join(d.get('listed_outcome_pending_names', []))})" if d.get('listed_outcome_pending_count', 0) > 0 else ""}
                 </div>
@@ -1207,7 +1218,7 @@ def render_dashboard_html(
 
         <div class="section">
             <h2 style="margin-top: 0; font-size: 18px;">Current Champion Forward Track Record (Prospective Evaluation)</h2>
-            <p class="stats">Only genuine post-close, pre-listing champion predictions are counted. Banners and statistics are provisional below n = 30.</p>
+            <p class="stats">Verified forward headline: <strong>n={d["verified_n"]}, MAE {d["verified_mae"]}</strong>. The table includes the separate historical comparison with the grandfathered Paras outcome.</p>
             <div style="overflow-x:auto;">{d['forward_chart'] if d['forward_chart'] else '<p>No forward predictions are available yet.</p>'}</div>
             <div class="legend"><span><i style="background:#2563eb"></i>Champion prediction</span><span><i style="background:#f97316"></i>Actual listing gain</span></div>
             <div style="overflow-x: auto; margin-top: 16px;">
@@ -1229,9 +1240,9 @@ def render_dashboard_html(
                 </tbody></table>
             </div>
             <p class="stats" style="margin-top: 14px;">
-                Completed outcomes: <strong>{n_listed} of 30</strong> · listed, outcome pending: <strong>{d.get('listed_outcome_pending_count', 0)}</strong>{f" ({', '.join(d.get('listed_outcome_pending_names', []))})" if d.get('listed_outcome_pending_count', 0) > 0 else ""} · Total pending: <strong>{d['pending_forward_count']}</strong> · 
+                Historical comparison: <strong>{n_listed} completed outcomes</strong> · listed, outcome pending: <strong>{d.get('listed_outcome_pending_count', 0)}</strong>{f" ({', '.join(d.get('listed_outcome_pending_names', []))})" if d.get('listed_outcome_pending_count', 0) > 0 else ""} · Total pending: <strong>{d['pending_forward_count']}</strong> · 
                 Provisional Model Cumulative MAE: <strong>{d.get('mae_model_cumulative_str', f"{d.get('mae_model_cumulative', d.get('mae_model')):.4f} pp") if d.get('mae_model') is not None else "—"}</strong> · 
-                Cumulative MAE ({n_listed} of 30): <strong>{d.get('mae_model_cumulative_str', f"{d.get('mae_model_cumulative', d.get('mae_model')):.4f} pp") if d.get('mae_model') is not None else "—"}</strong> · 
+                Historical comparison MAE (n={n_listed}): <strong>{d.get('mae_model_cumulative_str', f"{d.get('mae_model_cumulative', d.get('mae_model')):.4f} pp") if d.get('mae_model') is not None else "—"}</strong> · 
                 Rolling-5 MAE: <strong>{f"{d.get('mae_model_rolling5'):.2f} pp" if d.get('mae_model_rolling5') is not None else "—"}</strong> · 
                 Provisional GMP MAE: <strong>{f"{d.get('mae_gmp'):.2f} pp" if d.get('mae_gmp') is not None else "—"}</strong>
             </p>
@@ -1352,7 +1363,7 @@ def render_dashboard_html(
         <div class="section">
             <h2 style="margin-top: 0; font-size: 18px;">Calibration & Conformal Reliability</h2>
             <p style="color: #6b7280; font-size: 14px;">
-                {f"Empirical calibration table is deferred until completed listings n >= 30 (currently n = {n_listed} of 30)." if n_listed < 30 else "Displaying 10-bin calibration table."}
+                {f"Empirical calibration table is deferred until completed listings n >= 30 (currently n = {d['independent_n']} of 30)." if d['independent_n'] < 30 else "Displaying 10-bin calibration table."}
             </p>
         </div>
 

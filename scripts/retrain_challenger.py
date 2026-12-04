@@ -38,6 +38,7 @@ if str(ROOT_DIR) not in sys.path:
 
 from model.train import CAT, PlattCalibrator, prep
 from opi.discover import normalize_company_name
+from opi.evaluation_policy import CohortIncomplete, require_verified_cohort
 from opi.retrain import (
     HOLDOUT_PATH,
     MASTER_PATH,
@@ -330,6 +331,10 @@ def _format_markdown_report(summary: Dict[str, Any]) -> str:
     lines.append(
         "- **Champion Artifact**: Model file in `model/` was **NOT modified** (automatic model promotion strictly prohibited)."
     )
+    lines.extend(["", "### Historical windows", "", "| Window | Training n | Window n | Status |",
+                  "|---|---:|---:|---|"])
+    for fold in summary["fold_audit"]:
+        lines.append(f"| {fold['quarter']} | {fold['train_n']} | {fold['n']} | {fold['status']} |")
     return "\n".join(lines) + "\n"
 
 
@@ -351,6 +356,7 @@ def run_challenger_comparison(
     if not d_path.exists():
         raise FileNotFoundError(f"Master dataset not found at {d_path}")
 
+    reserved = require_verified_cohort()
     champ_art, champ_version, champ_half_width, champ_train_end_ts = _load_champion_for_eval(r_path)
     champ_reg = champ_art["reg"]
     champ_clf = champ_art.get("cal_clf", champ_art.get("clf"))
@@ -363,6 +369,10 @@ def run_challenger_comparison(
     df_valid = df_raw.dropna(subset=["listing_date", "listing_gain_pct"]).sort_values("listing_date").reset_index(drop=True)
 
     df_nh, holdout_excluded_count = _exclude_holdout_rows(df_valid, h_path)
+
+    if reserved:
+        dates_and_names = zip(df_nh["listing_date"].dt.date, df_nh["company"].map(normalize_company_name))
+        df_nh = df_nh.loc[[key not in reserved for key in dates_and_names]]
 
     explicit_chall_end_ts = (
         pd.Timestamp(challenger_train_end) if challenger_train_end is not None else None
@@ -395,121 +405,66 @@ def run_challenger_comparison(
         else champ_train_end_str
     )
 
-    if len(chall_post_pool) > 0:
+    windows = (chall_post_pool.groupby(chall_post_pool["listing_date"].dt.to_period("Q"))
+               if rolling else [("static_post_cutoff", chall_post_pool)])
+    for window, test_rows in windows:
+        te_df = test_rows.reset_index(drop=True)
+        train_end = effective_cutoff_ts
         if rolling:
-            chall_post_pool["quarter"] = chall_post_pool["listing_date"].dt.to_period("Q")
-            for q in sorted(chall_post_pool["quarter"].dropna().unique()):
-                te_df = chall_post_pool[chall_post_pool["quarter"] == q].copy().reset_index(drop=True)
-                eval_min_ts = te_df["listing_date"].min()
-                train_upper_ts = (
-                    min(explicit_chall_end_ts, eval_min_ts - pd.Timedelta(nanoseconds=1))
-                    if explicit_chall_end_ts is not None
-                    else eval_min_ts - pd.Timedelta(nanoseconds=1)
-                )
-                tr_df = df_nh[df_nh["listing_date"] <= train_upper_ts].copy().reset_index(drop=True)
-                if len(tr_df) < MIN_TRAIN_ROWS or len(te_df) == 0:
-                    continue
+            train_end = te_df["listing_date"].min() - pd.Timedelta(nanoseconds=1)
+            if explicit_chall_end_ts is not None:
+                train_end = min(train_end, explicit_chall_end_ts)
+        tr_df = df_nh[df_nh["listing_date"] <= train_end].reset_index(drop=True)
+        fold = {
+            "quarter": str(window), "n": len(te_df), "train_n": len(tr_df),
+            "status": "not evaluated", "champ_train_end": champ_train_end_str,
+            "train_max_date": str(tr_df["listing_date"].max())[:10],
+            "eval_min_date": str(te_df["listing_date"].min())[:10],
+            "eval_max_date": str(te_df["listing_date"].max())[:10],
+        }
+        fold_audit.append(fold)
+        if len(tr_df) < MIN_TRAIN_ROWS or len(te_df) < MIN_EVAL_SAMPLES:
+            continue
+        try:
+            bundle = _fit_challenger_bundle(tr_df, calibrate_conformal=calibrate_conformal)
+        except ValueError as exc:
+            if "window shape cannot be larger than input array shape" not in str(exc):
+                raise
+            fold["reason"] = "insufficient data for histogram binning"
+            continue
+        chall_prob_model = bundle["cal_clf"] if bundle["cal_clf"] is not None else bundle["clf"]
 
-                bundle = _fit_challenger_bundle(tr_df, calibrate_conformal=calibrate_conformal)
-                chall_prob_model = bundle["cal_clf"] if bundle["cal_clf"] is not None else bundle["clf"]
+        p_ch, c_ch, v_ch = _predict_bundle(te_df, champ_reg, champ_clf, champ_levels, champ_features)
+        p_cl, c_cl, v_cl = _predict_bundle(te_df, bundle["reg"], chall_prob_model, bundle["levels"], bundle["features"])
 
-                p_ch, c_ch, v_ch = _predict_bundle(te_df, champ_reg, champ_clf, champ_levels, champ_features)
-                p_cl, c_cl, v_cl = _predict_bundle(te_df, bundle["reg"], chall_prob_model, bundle["levels"], bundle["features"])
+        y_te_raw = pd.to_numeric(te_df["listing_gain_pct"], errors="coerce").to_numpy(dtype=float)
+        both_valid = v_ch & v_cl & np.isfinite(y_te_raw)
+        fold["n"] = int(both_valid.sum())
+        if fold["n"] < MIN_EVAL_SAMPLES:
+            continue
 
-                y_te_raw = pd.to_numeric(te_df["listing_gain_pct"], errors="coerce").to_numpy(dtype=float)
-                both_valid = v_ch & v_cl & np.isfinite(y_te_raw)
-                if not np.any(both_valid):
-                    continue
+        te_matched = te_df.loc[both_valid].reset_index(drop=True)
+        y_f = y_te_raw[both_valid]
+        p_ch_f, c_ch_f = p_ch[both_valid], c_ch[both_valid]
+        p_cl_f, c_cl_f = p_cl[both_valid], c_cl[both_valid]
 
-                te_matched = te_df.loc[both_valid].reset_index(drop=True)
-                y_f = y_te_raw[both_valid]
-                p_ch_f, c_ch_f = p_ch[both_valid], c_ch[both_valid]
-                p_cl_f, c_cl_f = p_cl[both_valid], c_cl[both_valid]
+        eval_y_gain.extend(y_f.tolist())
+        eval_y_cls.extend((y_f > 10.0).astype(int).tolist())
+        eval_p_champ.extend(p_ch_f.tolist())
+        eval_c_champ.extend(c_ch_f.tolist())
+        eval_p_chall.extend(p_cl_f.tolist())
+        eval_c_chall.extend(c_cl_f.tolist())
 
-                eval_y_gain.extend(y_f.tolist())
-                eval_y_cls.extend((y_f > 10.0).astype(int).tolist())
-                eval_p_champ.extend(p_ch_f.tolist())
-                eval_c_champ.extend(c_ch_f.tolist())
-                eval_p_chall.extend(p_cl_f.tolist())
-                eval_c_chall.extend(c_cl_f.tolist())
+        hw = bundle["half_width_80"]
+        fold_half_widths.append(hw)
+        if isinstance(hw, float):
+            chall_covered_flags.extend((np.abs(y_f - p_cl_f) <= hw).tolist())
 
-                hw = bundle["half_width_80"]
-                fold_half_widths.append(hw)
-                if isinstance(hw, float):
-                    chall_covered_flags.extend((np.abs(y_f - p_cl_f) <= hw).tolist())
-
-                fold_audit.append(
-                    {
-                        "quarter": str(q),
-                        "champ_train_end": champ_train_end_str,
-                        "train_max_date": bundle["train_max_date"],
-                        "eval_min_date": te_matched["listing_date"].min().strftime("%Y-%m-%d"),
-                        "eval_max_date": te_matched["listing_date"].max().strftime("%Y-%m-%d"),
-                        "n": int(len(te_matched)),
-                        "chall_half_width": hw,
-                    }
-                )
-                for _, row in te_matched.iterrows():
-                    evaluated_rows.append(
-                        {
-                            "company": str(row["company"]),
-                            "listing_date": row["listing_date"].strftime("%Y-%m-%d"),
-                        }
-                    )
-                chall_train_end_display = bundle["train_max_date"]
-        else:
-            tr_df = df_nh[df_nh["listing_date"] <= effective_cutoff_ts].copy().reset_index(drop=True)
-            te_df = chall_post_pool.copy().reset_index(drop=True)
-            if len(tr_df) >= MIN_TRAIN_ROWS and len(te_df) > 0:
-                bundle = _fit_challenger_bundle(tr_df, calibrate_conformal=calibrate_conformal)
-                chall_prob_model = bundle["cal_clf"] if bundle["cal_clf"] is not None else bundle["clf"]
-
-                p_ch, c_ch, v_ch = _predict_bundle(te_df, champ_reg, champ_clf, champ_levels, champ_features)
-                p_cl, c_cl, v_cl = _predict_bundle(te_df, bundle["reg"], chall_prob_model, bundle["levels"], bundle["features"])
-
-                y_te_raw = pd.to_numeric(te_df["listing_gain_pct"], errors="coerce").to_numpy(dtype=float)
-                both_valid = v_ch & v_cl & np.isfinite(y_te_raw)
-                if np.any(both_valid):
-                    te_matched = te_df.loc[both_valid].reset_index(drop=True)
-                    y_f = y_te_raw[both_valid]
-                    p_ch_f, c_ch_f = p_ch[both_valid], c_ch[both_valid]
-                    p_cl_f, c_cl_f = p_cl[both_valid], c_cl[both_valid]
-
-                    eval_y_gain.extend(y_f.tolist())
-                    eval_y_cls.extend((y_f > 10.0).astype(int).tolist())
-                    eval_p_champ.extend(p_ch_f.tolist())
-                    eval_c_champ.extend(c_ch_f.tolist())
-                    eval_p_chall.extend(p_cl_f.tolist())
-                    eval_c_chall.extend(c_cl_f.tolist())
-
-                    hw = bundle["half_width_80"]
-                    fold_half_widths.append(hw)
-                    if isinstance(hw, float):
-                        chall_covered_flags.extend((np.abs(y_f - p_cl_f) <= hw).tolist())
-
-                    fold_audit.append(
-                        {
-                            "quarter": "static_post_cutoff",
-                            "champ_train_end": champ_train_end_str,
-                            "train_max_date": bundle["train_max_date"],
-                            "eval_min_date": te_matched["listing_date"].min().strftime("%Y-%m-%d"),
-                            "eval_max_date": te_matched["listing_date"].max().strftime("%Y-%m-%d"),
-                            "n": int(len(te_matched)),
-                            "chall_half_width": hw,
-                        }
-                    )
-                    for _, row in te_matched.iterrows():
-                        evaluated_rows.append(
-                            {
-                                "company": str(row["company"]),
-                                "listing_date": row["listing_date"].strftime("%Y-%m-%d"),
-                            }
-                        )
-                    chall_train_end_display = (
-                        explicit_chall_end_ts.strftime("%Y-%m-%d")
-                        if explicit_chall_end_ts is not None
-                        else bundle["train_max_date"]
-                    )
+        fold.update(status="evaluated", chall_half_width=hw)
+        for _, row in te_matched.iterrows():
+            evaluated_rows.append({"company": str(row["company"]),
+                                   "listing_date": row["listing_date"].strftime("%Y-%m-%d")})
+        chall_train_end_display = bundle["train_max_date"]
 
     n_eval = len(eval_y_gain)
     has_enough_samples = n_eval >= min_eval_samples
@@ -694,7 +649,13 @@ def main() -> None:
     args = parser.parse_args()
 
     report_p = Path(args.report) if args.report else None
-    run_challenger_comparison(Path(args.data), rolling=not args.no_rolling, report_path=report_p)
+    try:
+        run_challenger_comparison(Path(args.data), rolling=not args.no_rolling, report_path=report_p)
+    except CohortIncomplete as exc:
+        print(exc)
+        if report_p:
+            report_p.write_text(f"# Monthly challenger comparison\n\n{exc} Training deferred.\n")
+
 
 
 if __name__ == "__main__":

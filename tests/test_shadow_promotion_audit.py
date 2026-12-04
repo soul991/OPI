@@ -138,6 +138,7 @@ def _write_registry(
     r_path.write_text(json.dumps(reg, indent=2), encoding="utf-8")
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_champion_training_window_leakage_excluded(tmp_path: Path):
     """Rows <= active champion's training_window end date must be excluded even if candidate trained earlier."""
     r_path = tmp_path / "registry.json"
@@ -172,6 +173,7 @@ def test_champion_training_window_leakage_excluded(tmp_path: Path):
     assert json.loads(r_path.read_text(encoding="utf-8"))["active_champion"] == "v4.0.0-champion"
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_max_cutoff_excludes_only_in_sample_rows_and_evaluates_post_cutoff(tmp_path: Path):
     """Strict max(champ_t_end, cand_t_end) excludes champion-window rows while evaluating post-cutoff pairs."""
     r_path = tmp_path / "registry.json"
@@ -189,9 +191,9 @@ def test_max_cutoff_excludes_only_in_sample_rows_and_evaluates_post_cutoff(tmp_p
 
     mv_rows: list[dict[str, Any]] = []
     pl_rows: list[dict[str, Any]] = []
-    for i in range(25):
+    for i in range(35):
         co = f"MaxCutoffCo_{i}"
-        ld = f"2026-11-{i + 1:02d}"
+        ld = (pd.Timestamp("2026-11-01") + pd.Timedelta(days=i)).date().isoformat()
         sa = "2026-10-31T10:00:00+05:30"
         # First 5 rows (Nov 1..5) are <= champ_t_end (2026-11-05): champion is perfect (20.0), candidate is poisoned (120.0)
         # Next 20 rows (Nov 6..25) are strictly > max cutoff: candidate error 1.0 vs champion error 5.0
@@ -216,7 +218,7 @@ def test_max_cutoff_excludes_only_in_sample_rows_and_evaluates_post_cutoff(tmp_p
     )
 
     assert len(decisions) == 1
-    assert decisions[0]["n_pairs"] == 20
+    assert decisions[0]["n_pairs"] == 30
     assert decisions[0]["mae_candidate"] == pytest.approx(1.0)
     assert decisions[0]["mae_champion"] == pytest.approx(5.0)
     assert decisions[0]["decision"] == "PROMOTE"
@@ -242,6 +244,7 @@ def test_max_cutoff_excludes_only_in_sample_rows_and_evaluates_post_cutoff(tmp_p
         ("2010-01-01 to 2025-05-28", "2010-01-01 to 2026-10-01 to 2026-11-01"),
     ],
 )
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_missing_or_unparseable_training_window_fails_closed(
     tmp_path: Path, champ_window: Any, cand_window: Any
 ):
@@ -286,6 +289,7 @@ def test_missing_or_unparseable_training_window_fails_closed(
         True,
     ],
 )
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_missing_or_invalid_candidate_conformal_half_width_fails_closed_no_champion_fallback(
     tmp_path: Path, cand_hw: Any
 ):
@@ -298,7 +302,7 @@ def test_missing_or_invalid_candidate_conformal_half_width_fails_closed_no_champ
 
     _write_registry(r_path, tmp_path, champ_hw=23.13, cand_hw=cand_hw)
     # Candidate error = 0.0 pp (would achieve 100% coverage under 0.0, True=1.0, or 23.13 fallback!)
-    _seed_pairs(mv_path, pl_path, n_pairs=25, cand_pred=20.0, champ_pred=25.0, actual=20.0)
+    _seed_pairs(mv_path, pl_path, n_pairs=30, cand_pred=20.0, champ_pred=25.0, actual=20.0)
 
     decisions = evaluate_shadow_promotions(
         registry_path=r_path,
@@ -311,12 +315,13 @@ def test_missing_or_invalid_candidate_conformal_half_width_fails_closed_no_champ
     )
 
     assert len(decisions) == 1
-    assert decisions[0]["n_pairs"] == 25
+    assert decisions[0]["n_pairs"] == 30
     assert decisions[0]["decision"] == "KEEP"
     assert "conformal_half_width_80" in decisions[0]["reason"]
     assert json.loads(r_path.read_text(encoding="utf-8"))["active_champion"] == "v4.0.0-champion"
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_candidate_uses_own_conformal_half_width_never_champion_23_13(tmp_path: Path):
     """Candidate with tight valid conformal_half_width_80=0.5 uses its own width (0% cov), not Champion's 23.13."""
     r_path = tmp_path / "registry.json"
@@ -327,7 +332,7 @@ def test_candidate_uses_own_conformal_half_width_never_champion_23_13(tmp_path: 
 
     _write_registry(r_path, tmp_path, champ_hw=23.13, cand_hw=0.5)
     # Candidate error = 1.0 pp (> 0.5 own half-width, <= 23.13 champion half-width)
-    _seed_pairs(mv_path, pl_path, n_pairs=25, cand_pred=21.0, champ_pred=25.0, actual=20.0)
+    _seed_pairs(mv_path, pl_path, n_pairs=30, cand_pred=21.0, champ_pred=25.0, actual=20.0)
 
     decisions = evaluate_shadow_promotions(
         registry_path=r_path,
@@ -340,12 +345,13 @@ def test_candidate_uses_own_conformal_half_width_never_champion_23_13(tmp_path: 
     )
 
     assert len(decisions) == 1
-    assert decisions[0]["n_pairs"] == 25
+    assert decisions[0]["n_pairs"] == 30
     assert decisions[0]["decision"] == "KEEP"
     assert "Conformal coverage 0.0% < 75% policy floor" in decisions[0]["reason"]
     assert json.loads(r_path.read_text(encoding="utf-8"))["active_champion"] == "v4.0.0-champion"
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_missing_holdout_path_raises_file_not_found(tmp_path: Path):
     """Missing holdout_path must fail closed with FileNotFoundError rather than skipping holdout checks."""
     r_path = tmp_path / "registry.json"
@@ -368,6 +374,7 @@ def test_missing_holdout_path_raises_file_not_found(tmp_path: Path):
         )
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_normalized_holdout_date_catches_differently_formatted_dates(tmp_path: Path):
     """Holdout rows with datetime/slash formats (e.g. '2026-11-01 00:00:00') must still exclude matching pairs."""
     r_path = tmp_path / "registry.json"
@@ -404,6 +411,7 @@ def test_normalized_holdout_date_catches_differently_formatted_dates(tmp_path: P
     assert decisions[0]["decision"] == "NOT_ENOUGH_PAIRS"
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_nan_empty_and_timezone_dates_rejected_cleanly(tmp_path: Path):
     """NaN/empty listing_date, empty/UTC-crossed scored_at, and duplicate candidate rows must be rejected."""
     r_path = tmp_path / "registry.json"
@@ -420,7 +428,7 @@ def test_nan_empty_and_timezone_dates_rejected_cleanly(tmp_path: Path):
     # 19 clean valid prospective rows (2026-11-01 .. 2026-11-19)
     for i in range(19):
         co = f"ValidCo_{i}"
-        ld = f"2026-11-{i + 1:02d}"
+        ld = (pd.Timestamp("2026-11-01") + pd.Timedelta(days=i)).date().isoformat()
         sa = "2026-10-31T10:00:00+05:30"
         mv_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "model_version": "v4.0.0-champion", "role": "champion", "pred_gain_pct": 25.0, "pred_prob_gt10": 0.60, "backfilled": False})
         mv_rows.append({"scored_at": sa, "company": co, "listing_date": ld, "model_version": "v4.1.0-202611", "role": "shadow", "pred_gain_pct": 21.0, "pred_prob_gt10": 0.90, "backfilled": False})

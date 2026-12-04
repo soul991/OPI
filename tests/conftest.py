@@ -170,3 +170,22 @@ def listing_evidence(tmp_path, monkeypatch):
         return snapshot
 
     return write
+
+
+@pytest.fixture
+def synthetic_verified_cohort(monkeypatch):
+    """Isolate downstream model tests from real IPO dates and evidence files."""
+    import csv
+    from opi import retrain
+    from opi.discover import normalize_company_name
+
+    def verified(*args, prediction_log=None):
+        if prediction_log is None:
+            return {}
+        with prediction_log.open(newline="") as stream:
+            return {(retrain._parse_iso_date(r["listing_date"]), normalize_company_name(r["company"])):
+                    float(r["actual_gain_pct"]) for r in csv.DictReader(stream)
+                    if r["status"] == "FORWARD" and r["actual_gain_pct"]}
+
+    monkeypatch.setattr(retrain, "require_verified_cohort", verified)
+    monkeypatch.setattr("scripts.retrain_challenger.require_verified_cohort", verified)

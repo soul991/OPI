@@ -546,6 +546,9 @@ def main():
     parser.add_argument("--apply", action="store_true", help="Execute row promotion (modifies ipo_master.csv and promotions.csv)")
     args = parser.parse_args()
 
+    if args.apply:
+        from opi.evaluation_policy import require_verified_cohort
+        require_verified_cohort()
     promote_forward_rows(apply=args.apply)
 
 

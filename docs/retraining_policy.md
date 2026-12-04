@@ -71,6 +71,8 @@ When promotion criteria are satisfied:
 
 ---
 
+The independent cohort defined in [the evaluation policy](evaluation_policy.md) gates every monthly training or promotion run, including temporary model fits. Historical paired-window diagnostics retain their 20-row minimum.
+
 ## 6. Governance Alignment & Controlled Cloud Retraining Addendum (Updated 2026-12-01, D-156)
 
 Following Audit Finding `A08` and Governance Decision `D-156` (`docs/audits/governance_decision_D-156.md`), this section supersedes the 2026-11-07 direct-push autopilot addendum (`Phase 20`) and enforces **Option 2 (Scheduled Read-Only Audit + Manual Environment-Gated PR Promotion)**:
@@ -83,7 +85,7 @@ Following Audit Finding `A08` and Governance Decision `D-156` (`docs/audits/gove
    uploading the dry-run audit and challenger comparison report as workflow artifacts. Scheduled runs NEVER invoke `--apply` or `--execute`, NEVER modify `data/` or `model/registry.json`, and NEVER push to `main`.
 2. **Dual-Scoring**: Every newly discovered IPO continues to be scored prospectively prior to listing by the active champion and by verified registered shadow models (SHA-256 checked before loading). All prospective estimates are recorded in `predictions/model_versions.csv`.
 3. **Prospective Promotion Safeguards**: During an approved promotion evaluation, a shadow model may be elevated to `active_champion` if and only if ALL of the following criteria are met on paired prospective forward predictions:
-   - At least 20 listed IPOs scored by both models prior to listing.
+   - All 30 reserved IPOs verified and scored by both models prior to listing.
    - Models are never evaluated on rows they were trained on or on holdout rows (`data/ipo_holdout_test.csv`).
    - Paired point estimate $\Delta\text{MAE} = \text{MAE}_{\text{candidate}} - \text{MAE}_{\text{champion}} < 0$.
    - 95% paired bootstrap interval (2,000 resamples, seed 42) upper bound $\le +0.5$ percentage points.

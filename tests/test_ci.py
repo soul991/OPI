@@ -684,3 +684,53 @@ def test_pr_ci_is_read_only_and_runs_the_locked_suite():
         "python -m pytest -q",
         "python scripts/verify_all.py",
     ]
+
+
+def test_queued_announce_observes_previous_runners_published_claim(tmp_path, monkeypatch):
+    """Two dispatches share an event SHA. The second starts after the first publishes."""
+    from unittest.mock import Mock
+    from opi.stage_announce import run_announce_stage
+
+    def git(repo, *args):
+        return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+
+    main = tmp_path / "source"
+    main.mkdir()
+    git(main, "init", "-q", "-b", "main")
+    git(main, "config", "user.name", "Fixture")
+    git(main, "config", "user.email", "fixture@example.invalid")
+    git(main, "commit", "-q", "--allow-empty", "-m", "Before both dispatches")
+    dispatch_sha = git(main, "rev-parse", "HEAD")
+
+    send = Mock(return_value=True)
+    monkeypatch.setattr("opi.stage_announce.send_telegram", send)
+    candidate = {"company": "Integris Medtech", "type": "Mainboard", "status": "UPCOMING",
+                 "close_date": "2026-12-01", "listing_date": "2026-12-04"}
+    ledger = Path("predictions/alerts_sent.csv")
+    run_announce_stage(candidates=[candidate], alerts_csv=main / ledger)
+    send.assert_called_once()
+    git(main, "add", "predictions")
+    git(main, "commit", "-qm", "Publish first runner's ledger and claim")
+
+    workflow = _load_workflow_yaml(ROOT_DIR / ".github/workflows/notify.yml")
+    steps = workflow["jobs"]["run-notify"]["steps"]
+    checkout = next(step for step in steps if step.get("id") == "checkout")
+    # actions/checkout uses the workflow event SHA when ref is omitted.
+    ref = checkout.get("with", {}).get("ref", dispatch_sha)
+    if ref in ("${{ github.ref }}", "${{ github.ref_name }}", "refs/heads/main"):
+        ref = "main"
+    queued = tmp_path / "queued"
+    git(tmp_path, "clone", "-q", "--no-checkout", str(main), str(queued))
+    git(queued, "checkout", "-q", ref)
+    candidate.update(close_date="2026-12-08", listing_date="2026-12-11")
+    run_announce_stage(candidates=[candidate], alerts_csv=queued / ledger)
+    assert send.call_count == 1, "The queued runner resent the already published announcement"
+
+
+def test_audited_packages_meet_phase35_patch_floors():
+    from packaging.version import Version
+    import re
+    lock = (Path(__file__).resolve().parents[1] / "requirements.lock").read_text()
+    pins = dict(re.findall(r"^([\w-]+)==([^\s]+)", lock, re.M))
+    for name, floor in {"certifi": "2026.11.20", "pillow": "13.0", "soupsieve": "4.1.4", "urllib3": "2.8"}.items():
+        assert Version(pins[name]) >= Version(floor)

@@ -7,13 +7,16 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
+import math
 import os
 import sys
 from datetime import datetime, date
 from pathlib import Path
 import pandas as pd
 
-from opi.discover import discover_ipos, is_company_in_master, get_today_ist
+from opi.notify import send_telegram
+from opi.discover import normalize_company_name, discover_ipos, is_company_in_master, get_today_ist
 from opi.ingest import ingest_ipo_data, IngestionError
 from opi.validate import validate_timing_and_leakage, validate_ipo_features
 from opi.score import score_ipo
@@ -22,6 +25,46 @@ from opi.actuals import execute_two_tier_outcome_chain
 from opi.report import render_dashboard_html
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
+
+
+def _alert_unscored_closings(candidates, log_path, run_log_path, run_id):
+    if not candidates:
+        return
+    scored = set()
+    if log_path.exists():
+        with log_path.open(newline="", encoding="utf-8-sig") as stream:
+            for row in csv.DictReader(stream):
+                if row.get("status") != "FORWARD":
+                    continue
+                try:
+                    finite = math.isfinite(float(row["pred_gain_pct"]))
+                except (TypeError, ValueError, KeyError):
+                    continue
+                if finite and validate_timing_and_leakage(
+                    row["close_date"], row["listing_date"], row["scored_at"]
+                )[0]:
+                    scored.add((normalize_company_name(row["company"]), row["listing_date"]))
+
+    sent = set()
+    if run_log_path.exists():
+        with run_log_path.open(newline="", encoding="utf-8-sig") as stream:
+            sent.update((normalize_company_name(row["company"]), row["details"])
+                        for row in csv.DictReader(stream) if row["status"] == "CLOSING_ALERT_SENT")
+    for company, closing, listing in candidates:
+        key = (normalize_company_name(company), listing)
+        if key in scored or key in sent:
+            continue
+        if not validate_timing_and_leakage(closing, listing, get_write_timestamp())[0]:
+            continue
+        try:
+            delivered = send_telegram(f"{company} closed on {closing} and lists on {listing}. "
+                                      "No scoreable FORWARD forecast was recorded.")
+        except ValueError:
+            delivered = False  # Missing local credentials. Retry on the next eligible run.
+        status = "CLOSING_ALERT_SENT" if delivered else "CLOSING_ALERT_FAILED"
+        append_run_log(run_id, "ALERT", company, status, listing, run_log_path=run_log_path)
+        if delivered:
+            sent.add(key)
 
 
 def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = None, run_log_path: Optional[Path] = None, missed_path: Optional[Path] = None):
@@ -71,6 +114,7 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
         except Exception:
             pass
 
+    closing_candidates = []
     for cand in discovered:
         company = str(cand.get("company", "UNKNOWN"))
         cand_status = cand.get("status", "UNKNOWN")
@@ -120,6 +164,9 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
                     f"Bidding window open until {close_date}; score only post-close"
                 , run_log_path=target_run_log)
             continue
+
+        if cand_status in ("CLOSED_UNLISTED", "MANUAL_INPUT"):
+            closing_candidates.append((company, close_date, listing_date))
 
         if company in logged_companies:
             print(f"\nCandidate: {company} | Status: ALREADY_LOGGED in prediction_log.csv.")
@@ -182,6 +229,9 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
                 print(f"  Scoring failed for {company}: {score_err}")
                 if not dry_run:
                     append_run_log(run_id, "SCORE", company, "SKIPPED_SCORING_ERROR", str(score_err), run_log_path=target_run_log)
+
+    if not dry_run:
+        _alert_unscored_closings(closing_candidates, target_log, target_run_log, run_id)
 
     # 2. Check for pending forward IPOs needing actuals (D-066, D-068, D-069)
     print("\n[Step 2] Checking pending forward listings for outcome updates...")

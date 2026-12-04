@@ -1,0 +1,21 @@
+{
+  "company": "Hdfc Asset Management Company",
+  "listing_date": "2018-08-06",
+  "reason": "OPI-06: final subscription multiple replaces the shares offered count",
+  "sources": [
+    {
+      "url": "https://marketsguruji.com/hdfc-asset-management-company-ltd/",
+      "file": "marketsguruji.html",
+      "sha256": "335e4529cfa708f7ccd696631dfa5b464405f9337c2bfad0eabd517807443c62",
+      "page_date": "2018-07-27",
+      "accessed_at": "2026-12-03T20:30:58.297516+00:00"
+    },
+    {
+      "url": "https://www.adigitalblogger.com/ipo/hdfc-amc-ipo-subscription-status/",
+      "file": "adigitalblogger.html",
+      "sha256": "069e91fbfa6fe956795fbac6deb5cc42b41e4684bc7c6e1bcd89a137ae1e0daa",
+      "page_date": "2018-07-27",
+      "accessed_at": "2026-12-03T20:30:57.427106+00:00"
+    }
+  ]
+}

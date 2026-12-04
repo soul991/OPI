@@ -163,10 +163,7 @@ def summary(groups, as_of):
     return "\n".join(lines) + "\n"
 
 
-def build(root=ROOT, as_of=None):
-    root = Path(root).resolve()
-    day = as_of or datetime.now(IST).date()
-    cutoff = datetime.combine(day, time.min, IST).astimezone(timezone.utc)
+def collect_accuracy(root, day):
     pred = root / "predictions"
     corrections = load_corrections(pred / "outcome_corrections.csv")
     master = {key(r): r for r in read_rows(root / "data/ipo_master.csv")}
@@ -189,7 +186,15 @@ def build(root=ROOT, as_of=None):
                 r["notes"] += ". Duplicate forward prediction excluded"
             else:
                 eligible[key(r)] = r
-    rows = list(eligible.values())
+    return records, list(eligible.values()), published_errors
+
+
+def build(root=ROOT, as_of=None):
+    root = Path(root).resolve()
+    day = as_of or datetime.now(IST).date()
+    cutoff = datetime.combine(day, time.min, IST).astimezone(timezone.utc)
+    pred = root / "predictions"
+    records, rows, published_errors = collect_accuracy(root, day)
     buf = io.StringIO(newline="")
     writer = csv.DictWriter(buf, fieldnames=COLUMNS, lineterminator="\n")
     writer.writeheader()

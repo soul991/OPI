@@ -247,7 +247,8 @@ def test_dashboard_shows_cumulative_and_rolling_mae(tmp_path):
     assert "<th>Cumulative MAE</th>" in content
     assert "Provisional Model Cumulative MAE:" in content
     assert "Rolling-5 MAE:" in content
-    assert re.search(r"n listed = \d+ of 30", content)
+    assert re.search(r"Independent cohort after 4 December 2026: \d+ of 30 verified", content)
+    assert "Verified forward headline:" in content
 
 
 def test_dashboard_shadow_models_counts_only_valid_existing_artifacts(tmp_path):

@@ -27,6 +27,7 @@ import joblib
 import numpy as np
 import pandas as pd
 from opi.discover import normalize_company_name
+from opi.evaluation_policy import COHORT_SIZE, CohortIncomplete, require_verified_cohort
 from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import mean_absolute_error, brier_score_loss
@@ -37,7 +38,6 @@ if model_dir not in sys.path:
     sys.path.insert(0, model_dir)
 
 from model.train import prep, PlattCalibrator, FEATURES, CAT, NUM
-from opi.outcomes import effective_outcome
 from opi.score import ModelIntegrityError, verified_joblib_load, verify_model_artifact
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -166,6 +166,7 @@ def train_monthly_shadow_model(
     if not h_path.exists():
         raise FileNotFoundError(f"Holdout dataset not found: {h_path}")
 
+    reserved = require_verified_cohort(m_path.parent.parent)
     master_df = pd.read_csv(m_path, parse_dates=["listing_date"]).dropna(subset=["listing_gain_pct"]).reset_index(drop=True)
     holdout_df = pd.read_csv(h_path, parse_dates=["listing_date"])
 
@@ -181,6 +182,7 @@ def train_monthly_shadow_model(
 
     train_mask = [
         (normalize_company_name(r["company"]), r["listing_date"].strftime("%Y-%m-%d")) not in h_keys
+        and (r["listing_date"].date(), normalize_company_name(r["company"])) not in reserved
         for _, r in master_df.iterrows()
     ]
     train_df = master_df[train_mask].copy().sort_values("listing_date").reset_index(drop=True)
@@ -501,7 +503,7 @@ def evaluate_shadow_promotions(
     """Evaluate registered shadow models for promotion against Section 6 (7) rules (D-108).
 
     Rules:
-    - At least 20 listed IPOs scored by both models prior to listing.
+    - At least 30 verified independent IPOs scored by both models prior to listing.
     - Neither model trained on the evaluated rows.
     - Not evaluated on holdout rows.
     - Point estimate Delta(MAE) < 0 (candidate strictly lower error).
@@ -524,6 +526,8 @@ def evaluate_shadow_promotions(
 
     if not r_path.exists() or not mv_path.exists() or not pl_path.exists():
         return []
+
+    verified = require_verified_cohort(pl_path.parent.parent, today, prediction_log=pl_path)
 
     with open(r_path, "r", encoding="utf-8") as f:
         registry = json.load(f)
@@ -548,17 +552,9 @@ def evaluate_shadow_promotions(
         ld_k = _parse_iso_date(a_row.get("listing_date"))
         if co_k is None or ld_k is None:
             continue
-        a_row_norm = a_row.copy()
-        a_row_norm["listing_date"] = ld_k.isoformat()
-        eff = effective_outcome(a_row_norm)
-        eff_gain = eff.get("actual_gain_pct")
-        if eff_gain is not None and pd.notna(eff_gain):
-            try:
-                gain_val = float(eff_gain)
-                if math.isfinite(gain_val):
-                    actual_map[(co_k, ld_k)] = gain_val
-            except (ValueError, TypeError):
-                pass
+        verified_key = (ld_k, normalize_company_name(co_k))
+        if verified_key in verified:
+            actual_map[(co_k, ld_k)] = verified[verified_key]
 
     # Holdout keys to exclude (fail closed above if missing; normalized dates)
     h_df = pd.read_csv(h_path)
@@ -671,7 +667,7 @@ def evaluate_shadow_promotions(
                 "decision": "NOT_ENOUGH_PAIRS",
                 "reason": (
                     "Missing or unparseable training_window on champion or candidate "
-                    "(0 prospective paired predictions available, threshold >= 20)"
+                    "(0 prospective paired predictions available, threshold >= 30)"
                 ),
             }
             decisions.append(dec)
@@ -757,7 +753,7 @@ def evaluate_shadow_promotions(
 
         n_pairs = len(paired_records)
 
-        if n_pairs < 20:
+        if n_pairs < COHORT_SIZE:
             dec = {
                 "decided_at": decided_at,
                 "candidate": mod_name,
@@ -769,7 +765,7 @@ def evaluate_shadow_promotions(
                 "ci_low": "",
                 "ci_high": "",
                 "decision": "NOT_ENOUGH_PAIRS",
-                "reason": f"Only {n_pairs} prospective paired predictions available (threshold >= 20)",
+                "reason": f"Only {n_pairs} prospective paired predictions available (threshold >= 30)",
             }
             decisions.append(dec)
             continue
@@ -923,6 +919,16 @@ def run_monthly_retrain_cli(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--execute", action="store_true", help="Execute retraining and promotion evaluation")
     args = parser.parse_args(argv)
 
+    if args.execute:
+        validate_execute_environment()
+    try:
+        require_verified_cohort()
+    except CohortIncomplete as exc:
+        if args.execute:
+            raise
+        print(exc)
+        return 0
+
     if not args.execute:
         print("=" * 78)
         print("  OPI AUTOMATED MONTHLY RETRAINING & PROMOTION RUNNER (DRY RUN)")
@@ -945,8 +951,6 @@ def run_monthly_retrain_cli(argv: Optional[List[str]] = None) -> int:
 
         print("Dry run complete: model/registry.json, model/challengers/, and model/promotions_log.csv were NOT modified.")
         return 0
-
-    validate_execute_environment()
 
     print("=" * 78)
     print("  OPI AUTOMATED MONTHLY RETRAINING & PROMOTION RUNNER")
