@@ -278,6 +278,7 @@ def test_shadow_scoring_fails_closed_on_missing_sha_and_corrupt_bytes(tmp_path: 
     assert any("integrity" in r.message.lower() or "ModelIntegrityError" in r.message for r in caplog.records)
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_evaluate_shadow_promotions_fails_closed_without_joblib_load(tmp_path: Path, monkeypatch):
     """evaluate_shadow_promotions must reject missing/empty/mismatched sha256 for candidate AND champion."""
     monkeypatch.setattr("opi.retrain.ROOT_DIR", tmp_path)
@@ -289,7 +290,7 @@ def test_evaluate_shadow_promotions_fails_closed_without_joblib_load(tmp_path: P
 
     mv_path = tmp_path / "model_versions.csv"
     pl_path = tmp_path / "prediction_log.csv"
-    _seed_promotion_csvs(mv_path, pl_path, n_pairs=25)
+    _seed_promotion_csvs(mv_path, pl_path, n_pairs=30)
 
     champ_art, champ_sha = _write_dummy_joblib(tmp_path / "model" / "champ.joblib", {"c": 1})
     cand_art, cand_sha = _write_dummy_joblib(tmp_path / "model" / "cand.joblib", {"s": 1})
@@ -640,6 +641,7 @@ def test_log_prediction_cli_help_and_verified_load_model(tmp_path: Path, monkeyp
     assert load_calls == []
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_retired_models_never_loaded_by_any_active_path(tmp_path: Path, monkeypatch):
     """No active path may load a retired registry entry, even when its artifact and SHA-256 exist on disk."""
     import scripts.log_prediction as log_prediction
@@ -745,7 +747,7 @@ def test_retired_models_never_loaded_by_any_active_path(tmp_path: Path, monkeypa
     pl_eval = tmp_path / "prediction_log_eval.csv"
     holdout_eval = tmp_path / "holdout_eval.csv"
     holdout_eval.write_text("company,listing_date\n", encoding="utf-8")
-    _seed_promotion_csvs(mv_eval, pl_eval, n_pairs=25)
+    _seed_promotion_csvs(mv_eval, pl_eval, n_pairs=30)
     decisions = evaluate_shadow_promotions(
         registry_path=model_dir / "registry.json",
         model_versions_path=mv_eval,

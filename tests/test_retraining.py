@@ -30,9 +30,12 @@ def test_retrain_challenger_preserves_champion():
         cwd=ROOT
     )
     assert res.returncode == 0, f"retrain_challenger.py failed with code {res.returncode}:\n{res.stderr}"
-    assert "OPI RETRAINING GOVERNANCE: CHAMPION VS CHALLENGER EVALUATION" in res.stdout
-    assert "Governance Policy Checklist" in res.stdout
-    assert "Champion model remains active in model/registry.json" in res.stdout
+    from opi.evaluation_policy import COHORT_SIZE, independent_predictions
+    n = len(independent_predictions())
+    if n < COHORT_SIZE:
+        assert f"Independent cohort: {n}/{COHORT_SIZE} verified" in res.stdout
+    else:
+        assert "Governance Policy Checklist" in res.stdout
 
     reg_after = REGISTRY_PATH.read_text(encoding="utf-8")
     assert reg_before == reg_after, "retrain_challenger.py illegally modified model/registry.json!"
@@ -337,6 +340,7 @@ def test_get_next_minor_version():
     assert next_ver2 == "v4.2.0-202612"
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_monthly_retrain_trains_and_registers_shadow(tmp_path: Path):
     """D-107: Verifies shadow registration, active champion immutability, and holdout exclusion."""
     test_reg_path = tmp_path / "registry.json"
@@ -394,6 +398,7 @@ def test_monthly_retrain_trains_and_registers_shadow(tmp_path: Path):
     assert new_model_meta["train_rows"] == result["train_rows"]
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_retrain_refuses_registration_when_artifact_is_git_ignored(tmp_path, monkeypatch):
     """Phase 20 final cleanup: refuse to register shadow model when artifact is git-ignored."""
     import opi.retrain
@@ -424,6 +429,7 @@ def test_retrain_refuses_registration_when_artifact_is_git_ignored(tmp_path, mon
     assert list(current_reg["models"].keys()) == ["v4.0.0-champion"]
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_retrain_refuses_registration_when_artifact_is_missing(tmp_path, monkeypatch):
     """Phase 20 final cleanup: refuse to register shadow model when artifact file is missing."""
     import joblib
@@ -476,6 +482,7 @@ def test_conformal_calibration_floor_policy_constant():
     assert POLICY_CONFORMAL_COVERAGE_FLOOR == 0.75
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_train_monthly_shadow_model_coverage_floor_74_75_80(tmp_path: Path, monkeypatch):
     """Part 3: train_monthly_shadow_model rejects 74% calibration coverage and accepts 75% and 80%."""
     import numpy as np
@@ -544,6 +551,7 @@ def test_train_monthly_shadow_model_coverage_floor_74_75_80(tmp_path: Path, monk
 # Phase 29 Part 4 (A08 / D-156): CLI Execution Gate & Dry-Run Isolation Tests
 # ==============================================================================
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_monthly_retrain_cli_dry_run_preserves_registry_and_logs(tmp_path: Path, monkeypatch, capsys):
     """D-156: Default CLI dry-run (no --execute) trains in temp, runs dry-run promotion eval, and mutates zero files."""
     import hashlib
@@ -616,6 +624,7 @@ def test_monthly_retrain_cli_dry_run_preserves_registry_and_logs(tmp_path: Path,
     assert not test_promo_log.exists()
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_monthly_retrain_cli_execute_requires_approval_and_blocks_schedule(monkeypatch):
     """D-156: run_monthly_retrain_cli(['--execute']) refuses without OPI_PROMOTION_APPROVED=1 or on schedule."""
     import opi.retrain
@@ -654,6 +663,7 @@ def test_monthly_retrain_cli_execute_requires_approval_and_blocks_schedule(monke
     assert called == {"train": False, "eval": False}
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_monthly_retrain_cli_execute_allows_approved_non_schedule(monkeypatch):
     """D-156: run_monthly_retrain_cli(['--execute']) proceeds only on non-schedule + OPI_PROMOTION_APPROVED=1."""
     import opi.retrain

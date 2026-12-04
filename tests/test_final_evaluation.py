@@ -86,21 +86,11 @@ def test_full_evaluation_on_synthetic_fixture(tmp_path):
 
     test_out = tmp_path / "final_report.md"
 
-    res = subprocess.run(
-        [
-            sys.executable,
-            str(ROOT_DIR / "scripts" / "final_evaluation.py"),
-            "--log", str(FIXTURE_PATH),
-            "--output", str(test_out),
-        ],
-        cwd=str(ROOT_DIR),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert res.returncode == 0
-    assert "[EVALUATION] Proceeding with formal evaluation" in res.stdout
+    from scripts.final_evaluation import evaluate_cohort, generate_evaluation_report, is_low_confidence_row
+    # This historical fixture exercises report calculations, separately from the
+    # evidence-backed prospective CLI which reserves post-December listings.
+    core = df[~df.apply(is_low_confidence_row, axis=1)]
+    generate_evaluation_report(evaluate_cohort(df), evaluate_cohort(core), test_out)
     assert test_out.exists()
 
     report_text = test_out.read_text(encoding="utf-8")

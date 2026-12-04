@@ -417,19 +417,18 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Prospective n=30 Final Evaluation Runner")
     parser.add_argument("--log", type=Path, default=DEFAULT_LOG, help="Path to prediction log CSV")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="Path to write evaluation report")
-    parser.add_argument("--force", action="store_true", help="Force evaluation even if n < 30 (testing mode)")
     args = parser.parse_args()
 
     if not args.log.exists():
         print(f"[ERROR] Prediction log {args.log} does not exist.", file=sys.stderr)
         return 1
 
-    from opi.outcomes import get_effective_predictions_df
-    df = get_effective_predictions_df(log_path=args.log)
-    listed = df[(df["status"] == "FORWARD") & (df["actual_gain_pct"].notna()) & (df["actual_gain_pct"].astype(str).str.strip() != "")].copy()
+    from opi.evaluation_policy import independent_predictions
+    verified = independent_predictions(args.log.resolve().parent.parent, prediction_log=args.log)
+    listed = pd.DataFrame(verified.values())
     n_listed = len(listed)
 
-    if n_listed < TARGET_SAMPLE_SIZE and not args.force:
+    if n_listed < TARGET_SAMPLE_SIZE:
         print(f"NOT_READY (n={n_listed} of {TARGET_SAMPLE_SIZE})")
         return 0
 

@@ -31,6 +31,7 @@ def _make_test_artifact(tmp_path: Path, model_id: str) -> Dict[str, str]:
     }
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_promotion_not_enough_pairs(tmp_path: Path):
     """D-108: Fewer than 20 paired prospective predictions logs NOT_ENOUGH_PAIRS."""
     r_path = tmp_path / "registry.json"
@@ -95,6 +96,7 @@ def test_promotion_not_enough_pairs(tmp_path: Path):
     assert log_df["decision"].iloc[0] == "NOT_ENOUGH_PAIRS"
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_promotion_promote_when_all_criteria_met(tmp_path: Path):
     """D-108: Candidate satisfying all 4 criteria is promoted and registry updated."""
     r_path = tmp_path / "registry.json"
@@ -127,7 +129,7 @@ def test_promotion_promote_when_all_criteria_met(tmp_path: Path):
     # 25 paired rows where candidate is strictly closer to actual than champion
     mv_rows = []
     pl_rows = []
-    for i in range(25):
+    for i in range(30):
         co = f"Company_{i}"
         ld = f"2026-11-{i+1:02d}"
         sa = "2026-10-31T10:00:00+05:30"
@@ -152,7 +154,7 @@ def test_promotion_promote_when_all_criteria_met(tmp_path: Path):
 
     assert len(decisions) == 1
     assert decisions[0]["decision"] == "PROMOTE"
-    assert decisions[0]["n_pairs"] == 25
+    assert decisions[0]["n_pairs"] == 30
     assert decisions[0]["delta"] < 0
 
     # Verify registry updated
@@ -164,6 +166,7 @@ def test_promotion_promote_when_all_criteria_met(tmp_path: Path):
     assert updated_reg["models"]["v4.0.0-champion"]["role"] == "retired"
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_model_cannot_be_evaluated_on_training_data(tmp_path: Path):
     """D-108: Prospective evaluation strictly excludes rows within the model's training window."""
     r_path = tmp_path / "registry.json"
@@ -221,6 +224,7 @@ def test_model_cannot_be_evaluated_on_training_data(tmp_path: Path):
     assert decisions[0]["n_pairs"] == 7
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_promotion_keep_when_candidate_inferior(tmp_path: Path):
     """H-20: Candidate with higher error than champion results in KEEP."""
     r_path = tmp_path / "registry.json"
@@ -253,7 +257,7 @@ def test_promotion_keep_when_candidate_inferior(tmp_path: Path):
     # 25 pairs where candidate is WORSE than champion
     mv_rows = []
     pl_rows = []
-    for i in range(25):
+    for i in range(30):
         co = f"Company_{i}"
         ld = f"2026-11-{i+1:02d}"
         sa = "2026-10-31T10:00:00+05:30"
@@ -283,6 +287,7 @@ def test_promotion_keep_when_candidate_inferior(tmp_path: Path):
     assert updated_reg["active_champion"] == "v4.0.0-champion"
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_promotion_cooldown_rejection(tmp_path: Path):
     """H-20: Candidate meeting all accuracy criteria is kept on 60-day cooldown."""
     r_path = tmp_path / "registry.json"
@@ -331,7 +336,7 @@ def test_promotion_cooldown_rejection(tmp_path: Path):
     # 25 pairs with candidate superior
     mv_rows = []
     pl_rows = []
-    for i in range(25):
+    for i in range(30):
         co = f"Company_{i}"
         ld = f"2026-11-{i+1:02d}"
         sa = "2026-10-31T10:00:00+05:30"
@@ -358,6 +363,7 @@ def test_promotion_cooldown_rejection(tmp_path: Path):
     assert updated_reg["active_champion"] == "v4.0.0-champion"
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_promotion_cooldown_updated_inside_loop(tmp_path: Path):
     """H-20: When candidate 1 promotes, candidate 2 in same evaluation run is rejected due to cooldown."""
     r_path = tmp_path / "registry.json"
@@ -398,7 +404,7 @@ def test_promotion_cooldown_updated_inside_loop(tmp_path: Path):
     # 25 pairs with both candidate 1 and 2 superior to v4.0.0
     mv_rows = []
     pl_rows = []
-    for i in range(25):
+    for i in range(30):
         co = f"Company_{i}"
         ld = f"2026-11-{i+1:02d}"
         sa = "2026-10-31T10:00:00+05:30"
@@ -437,6 +443,7 @@ def test_promotion_cooldown_updated_inside_loop(tmp_path: Path):
 # Phase 26 Part 3: Promotion Gate Tests & Safeguards
 # ==============================================================================
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_promotion_gate_execute_required(tmp_path: Path):
     """Part 3: --execute flag is required to promote or update registry/promotions_log."""
     r_path = tmp_path / "registry.json"
@@ -470,7 +477,7 @@ def test_promotion_gate_execute_required(tmp_path: Path):
     # 25 paired rows where candidate passes all numeric criteria
     mv_rows = []
     pl_rows = []
-    for i in range(25):
+    for i in range(30):
         co = f"Company_{i}"
         ld = f"2026-11-{i+1:02d}"
         sa = "2026-10-31T10:00:00+05:30"
@@ -502,6 +509,7 @@ def test_promotion_gate_execute_required(tmp_path: Path):
     assert not promo_path.exists()
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_promotion_gate_sha256_mismatch(tmp_path: Path):
     """Part 3: Candidate artifact with SHA-256 mismatch is rejected and touches no files."""
     r_path = tmp_path / "registry.json"
@@ -538,7 +546,7 @@ def test_promotion_gate_sha256_mismatch(tmp_path: Path):
 
     mv_rows = []
     pl_rows = []
-    for i in range(25):
+    for i in range(30):
         co = f"Company_{i}"
         ld = f"2026-11-{i+1:02d}"
         sa = "2026-10-31T10:00:00+05:30"
@@ -569,6 +577,7 @@ def test_promotion_gate_sha256_mismatch(tmp_path: Path):
     assert not promo_path.exists()
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_promotion_gate_coverage_thresholds(tmp_path: Path):
     """Part 3: Calibration coverage gate tests for 74% (fails), 75% (passes), and 80% (passes)."""
     # 100 paired items to allow exact percentage coverage control
@@ -649,6 +658,7 @@ def test_promotion_gate_coverage_thresholds(tmp_path: Path):
     assert res_80["decision"] == "PROMOTE"
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_promotion_gate_ece_delta_exceeded(tmp_path: Path):
     """Part 3: Candidate with ECE delta > 0.01 is rejected even if MAE is lower."""
     r_path = tmp_path / "registry.json"
@@ -714,6 +724,7 @@ def test_promotion_gate_ece_delta_exceeded(tmp_path: Path):
     assert updated_reg["active_champion"] == "v4.0.0-champion"
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_promotion_gate_outcome_corrections_applied(tmp_path: Path):
     """Part 3: Prospective evaluation applies outcome corrections from data/outcome_corrections.csv."""
     r_path = tmp_path / "registry.json"
@@ -748,7 +759,7 @@ def test_promotion_gate_outcome_corrections_applied(tmp_path: Path):
     # But outcome_corrections.csv maps it to 3.90
     mv_rows = []
     pl_rows = []
-    for i in range(25):
+    for i in range(30):
         co = f"Company_{i}" if i > 0 else "Paras Healthcare"
         ld = f"2026-11-{i+1:02d}"
         sa = "2026-10-31T10:00:00+05:30"
@@ -771,9 +782,10 @@ def test_promotion_gate_outcome_corrections_applied(tmp_path: Path):
 
     assert len(decisions) == 1
     # Effective outcome was applied (evaluated against 25 pairs)
-    assert decisions[0]["n_pairs"] == 25
+    assert decisions[0]["n_pairs"] == 30
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_failed_gate_cannot_change_registry_or_promotions_log(tmp_path: Path):
     """Part 3: Verify systematically that a failed gate cannot change model/registry.json or model/promotions_log.csv."""
     r_path = tmp_path / "registry.json"

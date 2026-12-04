@@ -39,6 +39,7 @@ def test_innovision_duplicate_resolved_in_holdout():
     assert pd.notna(row["ofs_pct"])
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_holdout_exclusion_via_normalize_company_name(tmp_path):
     """Verify holdout exclusion in train_monthly_shadow_model normalizes company names."""
     master_csv = tmp_path / "master.csv"
@@ -108,6 +109,7 @@ def test_holdout_exclusion_via_normalize_company_name(tmp_path):
     assert res["train_rows"] == 59
 
 
+@pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_holdout_company_different_date_warning(tmp_path, capsys):
     """Verify warning is printed when a holdout company appears in master under a different listing date."""
     master_csv = tmp_path / "master.csv"

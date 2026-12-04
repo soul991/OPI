@@ -197,6 +197,11 @@ def test_challenger_eval_no_window_leakage_strictly_past_cutoffs(tmp_path: Path,
         registry_path=fx["registry_path"],
     )
 
+    if rolling:
+        assert sum(f["n"] for f in res["fold_audit"]) == 37
+        assert all(f["n"] < 20 and f["status"] == "not evaluated" for f in res["fold_audit"])
+        assert res["n_eval"] == 0 and not res["evaluated_rows"]
+        return
     assert res["status"] in ("PROMOTE_ELIGIBLE", "DO NOT PROMOTE")
     assert res["n_eval"] == fx["n_post_champ"] == 37
     assert res["n_champ_post_cutoff"] == 37
@@ -395,11 +400,13 @@ def test_insufficient_post_cutoff_data_fails_closed(tmp_path: Path, cutoff: str,
         challenger_train_end=cutoff,
         report_path=report_path,
     )
-    assert res["n_eval"] == expected_n
+    assert res["fold_audit"][0]["n"] == expected_n
+    assert res["fold_audit"][0]["status"] == "not evaluated"
+    assert res["n_eval"] == 0
     assert res["eligible_for_review"] is False
-    assert res["status"] == f"insufficient data (n={expected_n})"
+    assert res["status"] == "insufficient data (n=0)"
     md = report_path.read_text(encoding="utf-8")
-    assert f"insufficient data (n={expected_n})" in md
+    assert "insufficient data (n=0)" in md
     assert "DO NOT PROMOTE" in md
     if expected_n == 0:
         assert res["mae_champ"] == "not computed"

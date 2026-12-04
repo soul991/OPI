@@ -8,7 +8,8 @@ def test_evaluation_policy_requires_independent_evidence():
     policy = ROOT / "docs/evaluation_policy.md"
     assert policy.is_file()
     text = policy.read_text()
-    for fact in ("DRAFT", "74 of 149", "before listing", "12 verified", "13-row", "30 verified"):
+    assert "DRAFT" not in text and "Pending owner approval" not in text
+    for fact in ("after 4 December 2026", "74 of 149", "before listing", "12 verified", "13-row", "30 verified"):
         assert fact in text
 
 
