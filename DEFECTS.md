@@ -185,5 +185,6 @@
 | D-179 | 35 | Closing-day scoring failures were only logged. Alert once per unscored listing on delivery, retry failures, and replay both real InvestorGain timestamp cells. | Medium | FIXED | 35 | tests/test_opi_pipeline.py::test_daily_closing_alert_retries_and_deduplicates |
 | D-180 | 35 | Sparse challenger windows were pooled or failed during fitting. Record window n and exclude windows below 20 before aggregating. | Medium | FIXED | 35 | tests/test_challenger_evaluation.py::test_insufficient_post_cutoff_data_fails_closed |
 | D-181 | 35 | Historical outcomes could unlock promotion and formal evaluation. Reserve the first 30 post-cutoff listings and enforce evidence and timing before training, reporting or promotion. | Medium | FIXED | 35 | tests/test_independent_cohort.py::test_promotion_requires_all_first_30_listings_verified |
+| D-182 | 35 | The pre-listing report silently displayed zero missed forecasts because its data dictionary omitted the missed ledger. | Medium | FIXED | 35 | tests/test_pre_listing.py::test_pre_listing_counts_recorded_misses |
 
 * Note on D-107: D-107 had an orphan registry entry (v4.1.0-202611), found in the Part 2 audit and fixed here.

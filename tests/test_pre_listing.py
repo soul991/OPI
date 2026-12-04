@@ -191,3 +191,10 @@ def test_pre_listing_table_shows_distinct_bidding_dates(tmp_path: Path):
     md = render_pre_listing_markdown(data=data, log_path=dummy_log, output_path=out_file)
     assert "2026-10-28 to 2026-10-30" in md
     assert "2026-10-30 to 2026-10-30" not in md
+
+
+def test_pre_listing_counts_recorded_misses(tmp_path):
+    from opi.report import get_pre_listing_data
+    (tmp_path / "missed_forward.csv").write_text("company,listing_date\nCrystal,2026-11-26\nMahanadi,2026-11-27\n")
+    data = get_pre_listing_data(log_path=tmp_path / "prediction_log.csv", discovery_candidates=[])
+    assert data["missed_forward_count"] == 2

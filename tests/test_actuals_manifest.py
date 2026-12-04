@@ -334,7 +334,7 @@ def test_foodlink_retry_uses_independent_listing_article_and_exchange_table():
     evidence = root / "data/evidence/actuals"
     stem = "2026-12-03_foodlink-f-b-holdings-india"
     company = "Foodlink F&B Holdings (India)"
-    pending = next((evidence / "pending").glob(f"{stem}_chittorgarh.*.html"))
+    pending = evidence / "pending" / f"{stem}_chittorgarh.a1f6ddb3cbb6608e.html"
     assert not actuals._extract_exchange_column_table_open(pending.read_text())
     primary = json.loads(next(evidence.glob(f"{stem}_chittorgarh_tier2b.manifest.*")).read_text())
     secondary = json.loads(next(evidence.glob(f"{stem}_groww_tier2b.manifest.*")).read_text())

@@ -1,8 +1,8 @@
 # Pre-Listing Predictions (Awaiting Listing)
 
-> ⚠️ **PROVISIONAL STATUS: n listed = 13 of 30**. Decision aid only, not financial advice.
+> ⚠️ **PROVISIONAL STATUS: n listed = 14 lifetime outcomes**. Decision aid only, not financial advice.
 > Per pre-registered protocol, all model outputs are descriptive estimates, never guarantees.
-> **Coverage Ledger**: Active logged forward predictions: 1 | Missed forward rows: 0
+> **Coverage Ledger**: Active logged forward predictions: 1 | Missed forward rows: 2
 
 ## Active Forward Predictions (Awaiting Listing)
 
@@ -12,9 +12,7 @@
 
 ## Listed, Outcome Pending
 
-| Company | Listing Date | Days Since Listing | Last Logged Status | Reason / Detail |
-|---|:---:|:---:|:---:|---|
-| **Foodlink F&B Holdings (India)** | 2026-12-03 | 1 | SKIPPED_FETCH_FAILED | Tier 2 primary source (FOODLINK.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-04, listing date 2026-12-03; Tier 2b fallback failed: Tier 2b independent second source unavailable or unparseable |
+No listed IPOs currently awaiting outcome.
 
 ## Bidding Open (Scored After Close)
 
