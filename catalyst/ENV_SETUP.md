@@ -26,7 +26,7 @@ Configure these values under **Development → Functions → opi_job_trigger →
 
 The dispatch token was rotated on **4 December 2026**. The next rotation is due **by 4 November 2027**, 30 days before its one-year expiry.
 
-1. In GitHub personal settings, create a fine-grained PAT with resource owner `soul991`. Choose **Only select repositories → OPI**, apply the two repository permissions above and set the expiry one year from issuance.
+1. In GitHub personal settings, create a fine-grained PAT with resource owner `soul991`. Choose **Only select repositories → OPI**, apply the two repository permissions above and set the expiry one year from issuance. [GitHub token creation guide](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token)
 2. Replace `GITHUB_DISPATCH_TOKEN` on the Development Job function `opi_job_trigger` through the Catalyst Console and save. Keep the legacy function’s dispatch credential empty.
 3. Check the next scheduled job in `opipool`. Match the handler’s HTTP 204, stage and timestamp to the corresponding successful `notify.yml` run on `main`.
 4. Revoke the superseded credential on GitHub. Record the replacement’s repository selection, permissions, expiry, rotation date, matched job/run IDs and retirement of the prior credential. Omit credential values. Set the next rotation date 30 days before expiry.
