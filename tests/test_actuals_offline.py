@@ -15,10 +15,10 @@ URL = "https://www.nseindia.com/market-data/listing/test-co"
 
 
 @pytest.fixture
-def env(tmp_path, monkeypatch):
+def env(tmp_path, monkeypatch, ist_today):
     monkeypatch.setattr(actuals, "ROOT_DIR", tmp_path)
     monkeypatch.setattr(oplog, "ROOT_DIR", tmp_path)
-    listing = datetime.now(actuals.IST).date() - timedelta(days=1)
+    listing = ist_today - timedelta(days=1)
     log = tmp_path / "predictions" / "prediction_log.csv"
     log.parent.mkdir(parents=True)
     row = {c: "" for c in COLS}
@@ -64,9 +64,9 @@ def test_url_lookalikes_rejected(bad):
     assert not actuals.is_official_exchange_url(bad)
 
 
-def test_future_listing_rejected(env):
+def test_future_listing_rejected(env, ist_today):
     df = pd.read_csv(env["log"], dtype=str, keep_default_na=False)
-    df["listing_date"] = (datetime.now(actuals.IST).date() + timedelta(days=3)).isoformat()
+    df["listing_date"] = (ist_today + timedelta(days=3)).isoformat()
     df.to_csv(env["log"], index=False)
     with pytest.raises(actuals.ActualsEvidenceError):
         call(env, page_date=df.listing_date.iloc[0])

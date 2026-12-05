@@ -1,7 +1,7 @@
 """Tests for research agent integration in daily scoring pipeline (D-082)."""
 
 import os
-from datetime import date, timedelta
+from datetime import timedelta
 import pytest
 from unittest.mock import patch, MagicMock
 from pathlib import Path
@@ -13,7 +13,7 @@ from opi.schema import IPOCandidateSchema, FieldProposal
 ROOT_DIR = Path(__file__).resolve().parents[1]
 
 
-def test_score_ipo_calls_research_agent_for_missing_fields(tmp_path, monkeypatch):
+def test_score_ipo_calls_research_agent_for_missing_fields(tmp_path, monkeypatch, ist_today):
     """Verify research agent is called for missing fields and logs stats to run_log.csv."""
     monkeypatch.setenv("OPI_ENV", "test")
     monkeypatch.setenv("OPI_LLM_PROVIDER", "mock")
@@ -64,8 +64,8 @@ def test_score_ipo_calls_research_agent_for_missing_fields(tmp_path, monkeypatch
     with patch("scripts.score_ipo.ingest_ipo_data", return_value=mock_parsed):
         with patch("scripts.score_ipo.get_market_data", return_value=(2.5, 14.0, 15.0)):
             with patch("opi.research_agent.execute_research_run", return_value=mock_schema) as mock_agent:
-                dyn_listing = (date.today() + timedelta(days=5)).isoformat()
-                dyn_close = (date.today() - timedelta(days=2)).isoformat()
+                dyn_listing = (ist_today + timedelta(days=5)).isoformat()
+                dyn_close = (ist_today - timedelta(days=2)).isoformat()
                 res = score_and_log_ipo(
                     company="Grounded Agent Test Limited",
                     listing_date=dyn_listing,
@@ -90,7 +90,7 @@ def test_score_ipo_calls_research_agent_for_missing_fields(tmp_path, monkeypatch
                 assert "grounding_rate=" in details
 
 
-def test_research_agent_failure_falls_back_to_deterministic(tmp_path, monkeypatch):
+def test_research_agent_failure_falls_back_to_deterministic(tmp_path, monkeypatch, ist_today):
     """Verify that when research agent raises, scoring continues via deterministic path."""
     monkeypatch.setenv("OPI_ENV", "test")
     monkeypatch.setenv("OPI_LLM_PROVIDER", "mock")
@@ -119,8 +119,8 @@ def test_research_agent_failure_falls_back_to_deterministic(tmp_path, monkeypatc
     with patch("scripts.score_ipo.ingest_ipo_data", return_value=mock_parsed):
         with patch("scripts.score_ipo.get_market_data", return_value=(1.0, 15.0, 10.0)):
             with patch("opi.research_agent.execute_research_run", side_effect=RuntimeError("All OpenRouter models failed")):
-                dyn_listing = (date.today() + timedelta(days=5)).isoformat()
-                dyn_close = (date.today() - timedelta(days=2)).isoformat()
+                dyn_listing = (ist_today + timedelta(days=5)).isoformat()
+                dyn_close = (ist_today - timedelta(days=2)).isoformat()
                 res = score_and_log_ipo(
                     company="Fallback Test Limited",
                     listing_date=dyn_listing,
@@ -138,7 +138,7 @@ def test_research_agent_failure_falls_back_to_deterministic(tmp_path, monkeypatc
                 assert not fail_rows.empty
 
 
-def test_score_ipo_preserves_nan_splits_and_reads_registry_model_version(tmp_path, monkeypatch):
+def test_score_ipo_preserves_nan_splits_and_reads_registry_model_version(tmp_path, monkeypatch, ist_today):
     """H-13: score_and_log_ipo must not fabricate 50/50 splits or default sector='Other'."""
     monkeypatch.setenv("OPI_ENV", "test")
 
@@ -179,8 +179,8 @@ def test_score_ipo_preserves_nan_splits_and_reads_registry_model_version(tmp_pat
     with patch("scripts.score_ipo.ingest_ipo_data", return_value=mock_parsed), \
          patch("scripts.score_ipo.get_market_data", return_value=(1.5, 13.5, 12.0)), \
          patch("opi.research_agent.execute_research_run", return_value=mock_schema):
-        dyn_listing = (date.today() + timedelta(days=5)).isoformat()
-        dyn_close = (date.today() - timedelta(days=2)).isoformat()
+        dyn_listing = (ist_today + timedelta(days=5)).isoformat()
+        dyn_close = (ist_today - timedelta(days=2)).isoformat()
         res = score_and_log_ipo(
             company="No Fabricated Splits Limited",
             listing_date=dyn_listing,

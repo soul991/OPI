@@ -21,7 +21,6 @@ import sys
 import csv
 import json
 import argparse
-from datetime import datetime
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -40,7 +39,7 @@ from opi.score import (
     score_ipo,
     verified_joblib_load,
 )
-from opi.log import append_prediction_log, serialize_features_snapshot
+from opi.log import append_prediction_log, get_write_timestamp, serialize_features_snapshot
 from train import FEATURES, ALL_NUM, CAT
 
 LOG_PATH = os.path.join(ROOT_DIR, "predictions", "prediction_log.csv")
@@ -224,7 +223,7 @@ def score_dataframe(df, art, notes_override=None, log_file=LOG_PATH, status="FOR
                 continue
         else:
             snapshot_json = create_feature_snapshot(row)
-            now_iso = datetime.now().isoformat()
+            now_iso = get_write_timestamp()
             record = {
                 "scored_at": now_iso,
                 "company": company_name,
@@ -248,7 +247,7 @@ def score_dataframe(df, art, notes_override=None, log_file=LOG_PATH, status="FOR
         missing = [c for c in FEATURES if pd.isna(row.get(c)) or row.get(c) == ""]
 
         # Formatted output
-        display_scored_at = record.get("scored_at") or datetime.now().isoformat()
+        display_scored_at = record.get("scored_at") or get_write_timestamp()
         print("\n" + "=" * 78)
         print(f"  PREDICTION LOGGED: {company_name}")
         print("=" * 78)

@@ -205,15 +205,15 @@ def test_dry_run_does_not_mutate_log():
     assert dashboard_before == dashboard_after, "Dry run mutated dashboard/index.html!"
 
 
-def test_scoring_error_is_logged_and_pipeline_continues(tmp_path, monkeypatch):
+def test_scoring_error_is_logged_and_pipeline_continues(tmp_path, monkeypatch, ist_today):
     """Phase 22 / Part 2: Scoring failure logs SKIPPED_SCORING_ERROR without crashing and continues to Step 2 and dashboard."""
     from unittest.mock import MagicMock, patch
-    from datetime import date, timedelta
+    from datetime import timedelta
 
     # Setup test logs
     pred_log = tmp_path / "prediction_log.csv"
     run_log = tmp_path / "run_log.csv"
-    future_date = (date.today() + timedelta(days=2)).isoformat()
+    future_date = (ist_today + timedelta(days=2)).isoformat()
 
     # Prediction log has 1 pending IPO needing actuals
     df = pd.DataFrame([{

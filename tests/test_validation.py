@@ -44,7 +44,8 @@ def test_mainboard_eligibility_enforcement():
 
 def test_determine_prediction_mode_gating():
     """Ensure predictions scored before bidding close are PREVIEW only and cannot be FORWARD."""
-    today = date.today()
+    scored_at = datetime.fromisoformat("2026-12-05T00:30:00+05:30")
+    today = scored_at.date()
     tomorrow = today + timedelta(days=1)
     next_week = today + timedelta(days=6)
 
@@ -52,7 +53,7 @@ def test_determine_prediction_mode_gating():
     mode, reasons = determine_prediction_mode(
         close_date_str=tomorrow.isoformat(),
         listing_date_str=next_week.isoformat(),
-        scored_at_str=datetime.now().isoformat()
+        scored_at_str=scored_at.isoformat()
     )
     assert mode == "PREVIEW"
     assert "PREVIEW mode only" in reasons[0]
@@ -61,7 +62,7 @@ def test_determine_prediction_mode_gating():
     mode, reasons = determine_prediction_mode(
         close_date_str=(today - timedelta(days=2)).isoformat(),
         listing_date_str=next_week.isoformat(),
-        scored_at_str=datetime.now().isoformat(),
+        scored_at_str=scored_at.isoformat(),
         notes="Day 1 live bidding tracking"
     )
     assert mode == "PREVIEW"
@@ -71,7 +72,7 @@ def test_determine_prediction_mode_gating():
     mode, reasons = determine_prediction_mode(
         close_date_str=close_yesterday.isoformat(),
         listing_date_str=next_week.isoformat(),
-        scored_at_str=datetime.now().isoformat()
+        scored_at_str=scored_at.isoformat()
     )
     assert mode == "FORWARD_ELIGIBLE"
 
@@ -80,16 +81,15 @@ def test_determine_prediction_mode_gating():
     mode, reasons = determine_prediction_mode(
         close_date_str=(today - timedelta(days=4)).isoformat(),
         listing_date_str=past_listing.isoformat(),
-        scored_at_str=datetime.now().isoformat()
+        scored_at_str=scored_at.isoformat()
     )
     assert mode == "INVALID"
 
 
-def test_validate_candidate_for_forward_logging_rejection():
+def test_validate_candidate_for_forward_logging_rejection(ist_today):
     """Verify that validate_candidate_for_forward_logging blocks PREVIEW and SME candidates."""
-    today = date.today()
-    tomorrow = today + timedelta(days=1)
-    next_week = today + timedelta(days=6)
+    tomorrow = ist_today + timedelta(days=1)
+    next_week = ist_today + timedelta(days=6)
 
     # PREVIEW candidate cannot be logged as FORWARD
     preview_cand = {
@@ -109,11 +109,10 @@ def test_validate_candidate_for_forward_logging_rejection():
     assert any("preview" in iss.lower() for iss in issues)
 
 
-def test_forward_gate_rejects_pre_close_ipo():
+def test_forward_gate_rejects_pre_close_ipo(ist_today):
     """Phase 22: Forward gate rejects candidate scored before bidding close (pre-close IPO)."""
-    today = date.today()
-    tomorrow = today + timedelta(days=1)
-    next_week = today + timedelta(days=5)
+    tomorrow = ist_today + timedelta(days=1)
+    next_week = ist_today + timedelta(days=5)
 
     cand = {
         "company": "Pre Close Test Corp",
@@ -126,17 +125,17 @@ def test_forward_gate_rejects_pre_close_ipo():
         "sub_retail": 1.5,
         "sub_total": 2.2,
         "exchange": "BOTH",
-        "scored_at": f"{today.isoformat()}T12:00:00",
+        "scored_at": f"{ist_today.isoformat()}T12:00:00",
     }
     ok, issues = validate_candidate_for_forward_logging(cand)
     assert ok is False
     assert any("preview" in iss.lower() or "before bidding closed" in iss.lower() for iss in issues)
 
 
-def test_forward_gate_rejects_all_nan_features():
+def test_forward_gate_rejects_all_nan_features(ist_today):
     """Phase 22: Forward gate rejects candidate with all-NaN or missing required features."""
-    past_close = (date.today() - timedelta(days=2)).isoformat()
-    future_listing = (date.today() + timedelta(days=4)).isoformat()
+    past_close = (ist_today - timedelta(days=2)).isoformat()
+    future_listing = (ist_today + timedelta(days=4)).isoformat()
 
     cand = {
         "company": "All NaN Test Corp",
@@ -156,10 +155,10 @@ def test_forward_gate_rejects_all_nan_features():
     assert any("missing required numeric field" in iss.lower() for iss in issues)
 
 
-def test_forward_gate_rejects_sme_ipo():
+def test_forward_gate_rejects_sme_ipo(ist_today):
     """Phase 22: Forward gate rejects SME segment candidates."""
-    past_close = (date.today() - timedelta(days=2)).isoformat()
-    future_listing = (date.today() + timedelta(days=4)).isoformat()
+    past_close = (ist_today - timedelta(days=2)).isoformat()
+    future_listing = (ist_today + timedelta(days=4)).isoformat()
 
     cand = {
         "company": "Micro Cap SME Limited",
@@ -179,11 +178,11 @@ def test_forward_gate_rejects_sme_ipo():
     assert any("sme" in iss.lower() or "below standard mainboard threshold" in iss.lower() for iss in issues)
 
 
-def test_forward_gate_rejects_leaked_gmp():
+def test_forward_gate_rejects_leaked_gmp(ist_today):
     """Phase 22: Forward gate rejects candidate with leaked post-close GMP."""
-    past_close = (date.today() - timedelta(days=3)).isoformat()
-    leaked_gmp_date = (date.today() - timedelta(days=1)).isoformat()
-    future_listing = (date.today() + timedelta(days=4)).isoformat()
+    past_close = (ist_today - timedelta(days=3)).isoformat()
+    leaked_gmp_date = (ist_today - timedelta(days=1)).isoformat()
+    future_listing = (ist_today + timedelta(days=4)).isoformat()
 
     cand = {
         "company": "Leaked GMP Corp",
@@ -205,7 +204,7 @@ def test_forward_gate_rejects_leaked_gmp():
     assert any("gmp as_of_date" in iss.lower() and "cannot be after close date" in iss.lower() for iss in issues)
 
 
-def test_score_ipo_validation_gate_prevents_logging_and_writes_run_log(tmp_path, monkeypatch):
+def test_score_ipo_validation_gate_prevents_logging_and_writes_run_log(tmp_path, monkeypatch, ist_today):
     """Phase 22: score_and_log_ipo rejects invalid candidate, writes reason to run_log, and leaves prediction_log empty."""
     from scripts.score_ipo import score_and_log_ipo
 
@@ -214,8 +213,8 @@ def test_score_ipo_validation_gate_prevents_logging_and_writes_run_log(tmp_path,
     monkeypatch.setattr("opi.log.LOG_PATH", test_pred_log)
     monkeypatch.setattr("opi.log.RUN_LOG_PATH", test_run_log)
 
-    past_close = (date.today() - timedelta(days=2)).isoformat()
-    future_listing = (date.today() + timedelta(days=3)).isoformat()
+    past_close = (ist_today - timedelta(days=2)).isoformat()
+    future_listing = (ist_today + timedelta(days=3)).isoformat()
 
     # Mock ingest to return an SME candidate that fails forward validation
     mock_parsed = {

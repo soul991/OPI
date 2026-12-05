@@ -133,13 +133,13 @@ def test_verify_all_gmp_sourced_empty_warns_not_vacuous():
     assert any(status == "WARN" and "vacuous pass rejected" in detail for status, name, detail in new_entries)
 
 
-def test_verify_all_uses_ist_date():
-    """verify_all today_ist() must return current Asia/Kolkata date."""
-    from datetime import datetime, timezone, timedelta
-    from scripts.verify_all import today_ist, IST
+def test_verify_all_uses_ist_date(monkeypatch, fixed_utc_now):
+    """The verifier must use the next Indian business date at 19:00 UTC."""
+    from datetime import datetime, timedelta
+    from scripts import verify_all
 
-    now_ist = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
-    assert today_ist() == now_ist
+    monkeypatch.setattr(verify_all, "datetime", datetime)
+    assert verify_all.today_ist() == fixed_utc_now.date() + timedelta(days=1)
 
 
 def test_verify_extra_resolves_first_word_collision():

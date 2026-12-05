@@ -63,16 +63,16 @@ def test_run_daily_discovery_exception_logged_as_skipped_fetch_blocked(tmp_path,
     assert "Simulated network connection reset" in disc_fails.iloc[0]["details"]
 
 
-def test_run_daily_skips_candidate_already_listed(tmp_path, monkeypatch):
+def test_run_daily_skips_candidate_already_listed(tmp_path, monkeypatch, ist_today):
     """Candidate with listing_date <= today is logged as SKIPPED_ALREADY_LISTED."""
     pred_log = tmp_path / "predictions.csv"
     run_log = tmp_path / "run_log.csv"
 
-    past_date = (date.today() - timedelta(days=2)).isoformat()
+    past_date = (ist_today - timedelta(days=2)).isoformat()
     mock_candidate = {
         "company": "Past Listed Technologies Limited",
         "status": "CLOSED_UNLISTED",
-        "close_date": (date.today() - timedelta(days=5)).isoformat(),
+        "close_date": (ist_today - timedelta(days=5)).isoformat(),
         "listing_date": past_date,
         "overview_url": "https://example.com/overview",
         "sub_url": "https://example.com/sub",
@@ -93,16 +93,16 @@ def test_run_daily_skips_candidate_already_listed(tmp_path, monkeypatch):
     assert len(past_skips) == 1
 
 
-def test_run_daily_skips_insufficient_sources(tmp_path, monkeypatch):
+def test_run_daily_skips_insufficient_sources(tmp_path, monkeypatch, ist_today):
     """Candidate missing overview or subscription URL logs SKIPPED_INSUFFICIENT_SOURCES."""
     pred_log = tmp_path / "predictions.csv"
     run_log = tmp_path / "run_log.csv"
 
-    future_date = (date.today() + timedelta(days=5)).isoformat()
+    future_date = (ist_today + timedelta(days=5)).isoformat()
     mock_candidate = {
         "company": "Missing Sources Infra Limited",
         "status": "CLOSED_UNLISTED",
-        "close_date": (date.today() - timedelta(days=1)).isoformat(),
+        "close_date": (ist_today - timedelta(days=1)).isoformat(),
         "listing_date": future_date,
         "overview_url": None,
         "sub_url": None,

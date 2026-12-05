@@ -120,14 +120,13 @@ def test_initial_render_does_not_invoke_research_run(monkeypatch):
     assert len(at.metric) == 0
 
 
-def test_analyze_button_click_invokes_research_and_renders_grounded_results(monkeypatch, tmp_path):
+def test_analyze_button_click_invokes_research_and_renders_grounded_results(monkeypatch, tmp_path, ist_today):
     """Clicking Analyze IPO executes grounded research, renders metrics/governance, and updates dynamically."""
     import app.main as app_main
 
-    today = date.today()
-    open_d = (today - timedelta(days=3)).isoformat()
-    close_d = (today - timedelta(days=1)).isoformat()
-    list_d = (today + timedelta(days=5)).isoformat()
+    open_d = (ist_today - timedelta(days=3)).isoformat()
+    close_d = (ist_today - timedelta(days=1)).isoformat()
+    list_d = (ist_today + timedelta(days=5)).isoformat()
     company = "Mock Grounded IPO Ltd"
     mock_html = (
         f"<html><body><h1>{company}</h1>"
@@ -562,7 +561,9 @@ def test_app_macro_enrichment_a01_date_and_market_data_unavailable(monkeypatch):
     import scripts.score_ipo as score_script
     from opi.schema import FieldProposal, IPOCandidateSchema
 
-    today = date.today()
+    # AppTest executes main.py afresh, importing the patched IST provider.
+    today = date(2026, 12, 5)
+    monkeypatch.setattr("opi.discover.get_today_ist", today.isoformat)
     future_close = (today + timedelta(days=3)).isoformat()
     future_list = (today + timedelta(days=7)).isoformat()
 
@@ -620,7 +621,7 @@ def test_app_macro_enrichment_a01_date_and_market_data_unavailable(monkeypatch):
     at.button[0].click().run(timeout=30)
     assert not at.exception
     assert len(gmd_dates) >= 1
-    assert gmd_dates[-1] <= today.isoformat()
+    assert all(as_of == today.isoformat() for as_of in gmd_dates)
     assert len(score_calls) == 1
     assert score_calls[0]["nifty_30d_return"] == 1.5
     assert "Estimated Listing Gain" in [m.label for m in at.metric]

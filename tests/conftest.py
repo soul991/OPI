@@ -189,3 +189,30 @@ def synthetic_verified_cohort(monkeypatch):
 
     monkeypatch.setattr(retrain, "require_verified_cohort", verified)
     monkeypatch.setattr("scripts.retrain_challenger.require_verified_cohort", verified)
+
+
+@pytest.fixture
+def ist_today():
+    """Snapshot the same Indian business date used by the app and daily runner."""
+    from datetime import date
+    from opi.discover import get_today_ist
+
+    return date.fromisoformat(get_today_ist())
+
+
+@pytest.fixture
+def fixed_utc_now(monkeypatch):
+    """Freeze timestamp-based freshness checks across the UTC/IST date boundary."""
+    import datetime as dt
+
+    instant = dt.datetime(2026, 12, 4, 19, tzinfo=dt.timezone.utc)
+
+    class FixedDateTime(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            if tz is None:
+                return instant.astimezone().replace(tzinfo=None)
+            return instant.astimezone(tz)
+
+    monkeypatch.setattr(dt, "datetime", FixedDateTime)
+    return instant
