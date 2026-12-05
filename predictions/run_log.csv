@@ -1648,3 +1648,19 @@ issue_price.value
 2026-12-04T14:19:12.924957+05:30,run_20261204_084505,ACTUALS,Foodlink F&B Holdings (India),SKIPPED_FETCH_FAILED,"Tier 2 primary source (FOODLINK.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-04, listing date 2026-12-03; Tier 2b fallback failed: Tier 2b independent second source unavailable or unparseable"
 2026-12-04T14:19:13.073039+05:30,run_20261204_084505,MARKET_EVIDENCE,2026-12-03,RECORDED,Recorded Nifty evidence for 2026-12-03
 2026-12-04T14:19:17.117027+05:30,run_20261204_084505,FINISH,ALL,SUCCESS,
+2026-12-05T21:20:51.645917+05:30,run_20261205_155051,START,ALL,STARTED,dry_run=False
+2026-12-05T21:21:07.115261+05:30,run_20261205_155051,DISCOVERY,TMC Transformers (India),SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-08; score only post-close
+2026-12-05T21:21:07.137023+05:30,run_20261205_155051,DISCOVERY,Travelstack Tech,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-08; score only post-close
+2026-12-05T21:21:07.158536+05:30,run_20261205_155051,DISCOVERY,Integris Medtech,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-08; score only post-close
+2026-12-05T21:21:07.180107+05:30,run_20261205_155051,DISCOVERY,Encube Ethicals,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-07; score only post-close
+2026-12-05T21:22:46.831106+05:30,run_20261205_155051,RESEARCH_AGENT,Swara Baby Products,STATS,provider=openrouter;model=nvidia/nemotron-3.5-super-vl:free;requests=1;proposed=2;grounded=2;grounding_rate=100.0
+2026-12-05T21:24:36.503692+05:30,run_20261205_155051,RESEARCH_AGENT,Monomark Engineering (India),STATS,provider=openrouter;model=nvidia/nemotron-3.5-super-vl:free;requests=1;proposed=2;grounded=2;grounding_rate=100.0
+2026-12-05T21:24:39.829148+05:30,run_20261205_155051,DISCOVERY,Foodlink F&B Holdings (India),SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-05T21:24:39.851429+05:30,run_20261205_155051,DISCOVERY,Mahanadi Coalfields,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-05T21:24:39.873893+05:30,run_20261205_155051,DISCOVERY,Crystal Crop Protection,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-05T21:24:39.896052+05:30,run_20261205_155051,DISCOVERY,Bombay Coated & Special Steels,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-05T21:24:39.918416+05:30,run_20261205_155051,DISCOVERY,M.K.Sons Fine Jewels,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-05T21:24:39.940593+05:30,run_20261205_155051,DISCOVERY,BLS Polymers,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-05T21:24:39.963000+05:30,run_20261205_155051,DISCOVERY,SFC Environmental Technologies,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-05T21:24:39.985228+05:30,run_20261205_155051,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-05T21:24:43.144364+05:30,run_20261205_155051,FINISH,ALL,SUCCESS,

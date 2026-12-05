@@ -17,3 +17,9 @@ scored_at,company,listing_date,model_version,role,pred_gain_pct,pred_prob_gt10,b
 2026-12-04T14:18:59.149867+05:30,Matangi Rubber,2026-12-08,v4.0.0-champion,champion,29.44,0.8732,False
 2026-12-04T14:18:59.149867+05:30,Matangi Rubber,2026-12-08,v4.2.0-202611,shadow,27.34,0.9391,False
 2026-12-04T14:18:59.149867+05:30,Matangi Rubber,2026-12-08,v4.3.0-202612,shadow,49.47,0.952,False
+2026-12-05T21:22:47.530244+05:30,Swara Baby Products,2026-12-09,v4.0.0-champion,champion,-5.6,0.0346,False
+2026-12-05T21:22:47.530244+05:30,Swara Baby Products,2026-12-09,v4.2.0-202611,shadow,-5.31,0.0019,False
+2026-12-05T21:22:47.530244+05:30,Swara Baby Products,2026-12-09,v4.3.0-202612,shadow,-6.73,0.006,False
+2026-12-05T21:24:36.580609+05:30,Monomark Engineering (India),2026-12-09,v4.0.0-champion,champion,34.48,0.9409,False
+2026-12-05T21:24:36.580609+05:30,Monomark Engineering (India),2026-12-09,v4.2.0-202611,shadow,37.61,0.9851,False
+2026-12-05T21:24:36.580609+05:30,Monomark Engineering (India),2026-12-09,v4.3.0-202612,shadow,61.07,0.98,False
