@@ -3,6 +3,7 @@ import pandas as pd
 
 import datetime as dt
 import json
+import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pytest
@@ -19,9 +20,9 @@ from scripts.watchdog import (
 ROOT_DIR = Path(__file__).resolve().parents[1]
 
 
-def test_scheduled_run_freshness_fresh():
+def test_scheduled_run_freshness_fresh(fixed_utc_now):
     """Verify check_scheduled_run_freshness returns True when last run is within threshold."""
-    now_utc = dt.datetime.now(dt.timezone.utc)
+    now_utc = fixed_utc_now
     recent_time = (now_utc - dt.timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     mock_res = MagicMock()
@@ -35,9 +36,9 @@ def test_scheduled_run_freshness_fresh():
             assert "FRESH" in msg
 
 
-def test_scheduled_run_freshness_stale():
+def test_scheduled_run_freshness_stale(fixed_utc_now):
     """Verify check_scheduled_run_freshness returns False when last run exceeds 36 hours."""
-    now_utc = dt.datetime.now(dt.timezone.utc)
+    now_utc = fixed_utc_now
     stale_time = (now_utc - dt.timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     mock_res = MagicMock()
@@ -185,9 +186,9 @@ def test_openrouter_free_models_blocks_unsafe_redirect(tmp_path):
     assert "source not permitted" in msg
 
 
-def test_keepalive_logic_under_threshold():
+def test_keepalive_logic_under_threshold(fixed_utc_now):
     """Verify keepalive does not trigger a commit when recent commits exist."""
-    now_ts = int(dt.datetime.now(dt.timezone.utc).timestamp())
+    now_ts = int(fixed_utc_now.timestamp())
     recent_commit_ts = now_ts - (5 * 86400)  # 5 days ago
 
     mock_res = MagicMock()
@@ -200,9 +201,9 @@ def test_keepalive_logic_under_threshold():
         assert "Keepalive not needed" in msg
 
 
-def test_keepalive_logic_over_threshold():
+def test_keepalive_logic_over_threshold(fixed_utc_now):
     """Verify keepalive triggers when repo inactivity reaches or exceeds 30 days."""
-    now_ts = int(dt.datetime.now(dt.timezone.utc).timestamp())
+    now_ts = int(fixed_utc_now.timestamp())
     stale_commit_ts = now_ts - (35 * 86400)  # 35 days ago
 
     mock_res = MagicMock()
@@ -253,11 +254,11 @@ def _fake_page(ts: str):
     return cm
 
 
-def test_verify_pages_measures_age_against_now(capsys):
+def test_verify_pages_measures_age_against_now(capsys, fixed_utc_now):
     """D-064: an old dashboard is STALE (vs now), a fresh one PASSes, a missing timestamp FAILs."""
     import scripts.verify_pages as vp
     ist = dt.timezone(dt.timedelta(hours=5, minutes=30))
-    now_ist = dt.datetime.now(dt.timezone.utc).astimezone(ist)
+    now_ist = fixed_utc_now.astimezone(ist)
     fresh = (now_ist - dt.timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S.000000")
     old = (now_ist - dt.timedelta(hours=60)).strftime("%Y-%m-%dT%H:%M:%S.000000")
     with patch("urllib.request.urlopen", return_value=_fake_page(fresh)), patch.object(vp, "get_last_scheduled_run_time", return_value=None):
@@ -270,12 +271,12 @@ def test_verify_pages_measures_age_against_now(capsys):
         assert vp.verify_pages() == 1
 
 
-def test_verify_pages_private_repo_404_fallback(capsys):
+def test_verify_pages_private_repo_404_fallback(capsys, fixed_utc_now):
     """When GitHub Pages returns HTTP 404 on private repo, falls back to local dashboard/index.html."""
     import scripts.verify_pages as vp
     import urllib.error
     ist = dt.timezone(dt.timedelta(hours=5, minutes=30))
-    now_ist = dt.datetime.now(dt.timezone.utc).astimezone(ist)
+    now_ist = fixed_utc_now.astimezone(ist)
     fresh_time = (now_ist - dt.timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S.000000")
     fresh_html = f"<html>Generated automatically by <code>opi.report</code> at {fresh_time} IST</html>"
     stale_time = (now_ist - dt.timedelta(hours=50)).strftime("%Y-%m-%dT%H:%M:%S.000000")
@@ -1000,3 +1001,35 @@ def test_watchdog_flags_unresolved_blank_listing_date_closed_ipo(tmp_path):
     assert "[WARN]" not in msg_open
 
 
+
+
+@pytest.mark.parametrize("dispatch_age,expected", [(None, 1), (48, 1), (2, 0)])
+def test_watchdog_detects_missing_notification_dispatch(tmp_path, monkeypatch, dispatch_age, expected, fixed_utc_now):
+    from scripts import watchdog
+
+    def gh_run(args, **kwargs):
+        workflow = args[args.index("--workflow") + 1]
+        if workflow == "daily.yml":
+            age = 1  # A healthy daily workflow cannot mask a silent dispatcher.
+        else:
+            assert workflow == "notify.yml"
+            assert args[args.index("--branch") + 1] == "main"
+            assert args[args.index("--event") + 1] == "workflow_dispatch"
+            assert args[args.index("--user") + 1] == "soul991"
+            assert "--status" not in args
+            age = dispatch_age
+        now = fixed_utc_now
+        rows = [] if age is None else [{"createdAt": (now - dt.timedelta(hours=age)).isoformat()}]
+        return subprocess.CompletedProcess(args, 0, json.dumps(rows), "")
+
+    monkeypatch.setattr(watchdog, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(watchdog.shutil, "which", lambda name: "gh")
+    monkeypatch.setattr(watchdog.subprocess, "run", gh_run)
+    for name in ("check_dashboard_freshness", "check_openrouter_free_models", "execute_keepalive_if_needed"):
+        monkeypatch.setattr(watchdog, name, lambda **kwargs: (True, "OK"))
+    for name in ("check_missing_outcomes", "check_unlogged_closing_ipos", "check_verify_extra"):
+        monkeypatch.setattr(watchdog, name, lambda: (True, "OK", []))
+
+    assert watchdog.run_watchdog() == expected
+    if expected:
+        assert (tmp_path / "watchdog_failed_step.txt").read_text().strip() == "notification dispatch freshness"

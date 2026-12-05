@@ -1,5 +1,9 @@
 # Phase 35 verdict
 
+## ERRATA — OPI-18, 5 December 2026
+
+**Current disposition — ACCEPTED (D-184).** Antigravity confirmed Development on the free tier, Production undeployed, and 38/38 scheduled jobs matched to successful workflow runs. The over-privileged credential was rotated on 4 December. The owner accepts no expiry for the fine-grained PAT on the single public repository, with Actions read/write and Metadata read-only. Rotate immediately on any suspected leak and review every 6 months, next on 5 June 2027. `watchdog.yml` monitors notification dispatch freshness. [Updated audit](../../audit_codex/15_catalyst_notes.md)
+
 ## Targets missed and unfixed items
 
 OPI-18 remains **UNVERIFIED**. GitHub records successful workflow dispatches, including runs 47259635301, 47277939965 and 47279852689 on 4 December. The repository and those run conclusions do not establish Catalyst’s effective grants or production job invocation history. The original Mahanadi and Crystal forecast opportunities have passed. The independent evaluation has 0 of 30 verified listings. [Deployment evidence limits](../../audit_codex/15_catalyst_notes.md)

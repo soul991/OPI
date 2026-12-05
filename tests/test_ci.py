@@ -665,7 +665,10 @@ def test_monthly_artifact_retention():
 def test_pr_ci_is_read_only_and_runs_the_locked_suite():
     path = ROOT_DIR / ".github/workflows/ci.yml"
     workflow = _load_workflow_yaml(path)
-    assert set(_workflow_on_block(workflow, path.name)) == {"pull_request", "workflow_dispatch"}
+    events = _workflow_on_block(workflow, path.name)
+    assert set(events) == {"push", "pull_request", "workflow_dispatch"}
+    assert events["push"] == {"branches": ["main"]}
+    assert not events["pull_request"] and not events["workflow_dispatch"]
     assert workflow["permissions"] == {"contents": "read"}
     assert "secrets." not in path.read_text().lower()
     assert set(workflow["jobs"]) == {"verify"}

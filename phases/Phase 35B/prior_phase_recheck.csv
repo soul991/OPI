@@ -1,0 +1,11 @@
+claim,artifact,observed,result
+Verified lifetime forecasts,predictions/accuracy_tracker.csv,13,PASS
+MAE in pp,predictions/accuracy_tracker.csv,4.9546,PASS
+Median absolute error in pp,predictions/accuracy_tracker.csv,2.12,PASS
+Forecast bias in pp,predictions/accuracy_tracker.csv,1.3177,PASS
+Directional agreement percent,predictions/accuracy_tracker.csv,84.6,PASS
+Foodlink absolute error in pp,predictions/accuracy_tracker.csv,2.02,PASS
+HDFC QIB NII and total subscription multiples,data/ipo_master.csv,"(192.26, 195.15, 82.99)",PASS
+Vidya Wires opening and gain,data/ipo_master.csv,"(52.0, 0.0)",PASS
+Frozen holdout row count,data/ipo_holdout_test.csv,149,PASS
+Matangi forecast awaits outcome,predictions/accuracy_tracker.csv,PENDING,PASS

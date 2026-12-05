@@ -1,0 +1,16 @@
+# Execution
+
+1. Cloned main, created `phase-35b`, installed Python 3.11 requirements with `pip install --require-hashes -r requirements.lock`, and ran `pytest -q`, `python scripts/verify_all.py` and `python scripts/build_accuracy_tracker.py`. A Git diff of both tracker outputs was empty. [Baseline results](1_planning_and_goals.md)
+2. Reproduced the lettered-directory exception against the baseline verifier in a temporary directory. D-183 retains numeric ordering and includes a lettered phase in the report, gate and append-only history checks. Its focused test also verifies reporting failures remain visible.
+3. Added a push trigger restricted to main. The existing CI regression checks all three events, exact branch filter, read-only permissions, pinned actions and locked verification commands. The branch filter uses YAML block-list notation, supported by GitHub Actions and the repository’s fallback YAML reader.
+4. Cherry-picked commit `3074877b9b8da617d70954207a05c8fe856d3a95` from the local `codex/telegram-investigation` branch. The source and destination investigation have the same Git blob `7abbe99a357b29262e53410a30a7de5bd6ec4825`. [Telegram investigation](../../audit_codex/16_telegram_investigation.md)
+5. Cross-checked the job pool, targets, stages, retries, environment and 38/38 matches against the merged Antigravity inspection and the committed Job function. Rotation and clearing the legacy token on 4 December are recorded in the phase instructions. The inspection predates those actions. Neither the report nor the Phase 35 PR records independent confirmation of the new grant.
+6. Updated the operator guide, runbook and audit and added an append-only erratum to the Phase 35 verdict. D-184 tracks the confirmation. The repository guard checks GitHub token prefixes followed by a credential body in tracked and non-ignored new files, including binary content. Failure output names only matching files. A separate test enforces the supported token policy in Catalyst operator docs.
+
+The verdict check treats a fix awaiting confirmation as unresolved. A regression rejects a verdict that claims there are no unfixed items while that status is in the ledger. In an isolated Git fixture the credential scan detected all three synthetic token families inside a binary file, reported only its filename and accepted bare prefixes used by redactors. Both disallowed credential descriptions failed the operator-guide check.
+
+## 5 December 2026 policy revision
+
+Reverified PR #55 at `2e911ed9db84c70399bece023003cdbb994d54e2`. Python 3.11.18 passed 872 tests with 22 warnings. The independent verifier passed 120 checks, with one historical empty GMP-backfill warning and zero failures.
+
+The watchdog queried successful scheduled runs of `daily.yml` only. With a fresh daily run, the old code incorrectly passed both an empty notification history and a 48-hour gap. D-185 adds an independent read-only check for owner dispatches of `notify.yml` on main. Its regression verifies that both outages fail the watchdog and a recent dispatch passes. A live read-only query also found a matching dispatch. The owner’s 5 December verification and no-expiry decision supersede the earlier pending disposition of D-184.

@@ -8,6 +8,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from scripts.verify_all import phase_directories, phase_key
+
 ROOT = Path(__file__).resolve().parents[1]
 
 def ece_eqfreq(p, y, k=10):
@@ -20,7 +22,7 @@ def ece_eqfreq(p, y, k=10):
 
 def test_headline_metrics_recompute():
     """D-002: Verify that reported headline metrics recompute exactly from raw predictions."""
-    phases = sorted((ROOT / "phases").glob("Phase *"), key=lambda p: int(p.name.split()[1]))
+    phases = phase_directories(ROOT)
     target_ph = None
     for ph in reversed(phases):
         pr, ba = ph / "rolling_origin_predictions.csv", ph / "before_after_comparison.csv"
@@ -147,10 +149,10 @@ def test_verdict_table_matches_log():
             "gmp_pct": gmp_val,
         }
 
-    phases = sorted((ROOT / "phases").glob("Phase *"), key=lambda p: int(p.name.split()[1]))
+    phases = phase_directories(ROOT)
     checked_phases = 0
     for ph in phases:
-        n = int(ph.name.split()[1])
+        n = phase_key(ph.name)[0]
         if n < 10:
             continue
         v_file = ph / "3_outcome_and_verdict.md"
@@ -476,3 +478,32 @@ def test_readme_forward_status_up_to_date():
     assert "scripts/forward_mae.py" in readme, "README.md must reference scripts/forward_mae.py"
     assert "due to be compared with the official listing outcome after 2026-10-22" not in readme, "Outdated Fusion CX pending text still present in README.md"
 
+
+
+def test_lettered_phase_keeps_order_and_report_checks(tmp_path, monkeypatch):
+    from scripts import verify_all as verifier
+
+    for name in ("Phase 36", "Phase 35B", "Phase 9", "Phase 35"):
+        (tmp_path / "phases" / name).mkdir(parents=True)
+    monkeypatch.setattr(verifier, "ROOT", tmp_path)
+    monkeypatch.setattr(verifier, "R", [])
+    monkeypatch.setattr(verifier, "parse_defects", lambda: [])
+    verifier.check_phases_and_defects()
+    checks = [(status, name) for status, name, _ in verifier.R if "three required files" in name]
+    assert checks == [("FAIL", f"Phase {phase}: three required files") for phase in ("9", "35", "35B", "36")]
+
+
+def test_unconfirmed_fix_blocks_none_unfixed_verdict(tmp_path, monkeypatch):
+    from scripts import verify_all as verifier
+
+    phase = tmp_path / "phases" / "Phase 35B"
+    phase.mkdir(parents=True)
+    (phase / "3_outcome_and_verdict.md").write_text("## Unfixed items — None")
+    (tmp_path / "DEFECTS.md").write_text(
+        "| D-001 | 35B | Grant rotation | High | fixed pending Antigravity confirmation | 35B | audit |"
+    )
+    monkeypatch.setattr(verifier, "ROOT", tmp_path)
+    monkeypatch.setattr(verifier, "R", [])
+    verifier.check_phases_and_defects()
+    assert verifier.R[-1][0] == "FAIL"
+    assert verifier.R[-1][2] == "Unresolved defects: 1"

@@ -33,7 +33,7 @@ from opi.ingest import (
     url_cache_hash,
 )
 from opi.score import score_ipo
-from opi.log import append_prediction_log, append_run_log, get_write_timestamp
+from opi.log import IST, append_prediction_log, append_run_log, get_write_timestamp
 from opi.report import render_dashboard_html
 from opi.validate import validate_candidate_for_forward_logging
 
@@ -233,7 +233,7 @@ def score_and_log_ipo(
 ) -> Dict[str, Any]:
     """Ingest, deterministically parse, score, and optionally log an IPO prediction."""
     if run_id is None:
-        run_id = f"run_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+        run_id = f"run_{datetime.now(IST).strftime('%Y%m%d_%H%M%S')}"
     print(f"\n--- Grounded Scoring: {company} (Listing: {listing_date}) ---")
 
     # 0. Refuse to score already-listed companies or unknown listing dates

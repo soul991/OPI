@@ -19,7 +19,8 @@ Usage:
 """
 
 import argparse
-import datetime
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import os
 import sys
 import numpy as np
@@ -97,7 +98,7 @@ def check_bounds(val, col):
 
 
 def run_fundamentals_analysis(data_path="data/ipo_master.csv", output_dir="phases/Phase 4", sample_size=30, random_state=42, apply_corrections=False):
-    today_str = datetime.date.today().isoformat()
+    today_str = datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()
     os.makedirs(output_dir, exist_ok=True)
 
     print("=" * 80)

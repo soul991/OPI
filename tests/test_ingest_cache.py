@@ -316,7 +316,7 @@ def test_ingest_ipo_data_evidence_manifests_with_and_without_gmp(tmp_path, monke
         assert "gmp" not in parsed_no_gmp["evidence_manifests"]
 
 
-def test_score_ipo_records_nested_evidence_manifests_and_resolves_verified_agent_sources(tmp_path, monkeypatch):
+def test_score_ipo_records_nested_evidence_manifests_and_resolves_verified_agent_sources(tmp_path, monkeypatch, ist_today):
     import scripts.score_ipo as score_mod
 
     monkeypatch.setenv("OPI_ENV", "test")
@@ -334,8 +334,8 @@ def test_score_ipo_records_nested_evidence_manifests_and_resolves_verified_agent
     monkeypatch.setattr(score_mod, "is_company_in_master", lambda *a, **kw: (False, None))
     monkeypatch.setattr(score_mod, "get_market_data", lambda *a, **kw: (1.5, 14.0, 10.0))
 
-    close_date = (dt.date.today() - dt.timedelta(days=2)).isoformat()
-    listing_date = (dt.date.today() + dt.timedelta(days=5)).isoformat()
+    close_date = (ist_today - dt.timedelta(days=2)).isoformat()
+    listing_date = (ist_today + dt.timedelta(days=5)).isoformat()
     overview_url = "https://www.chittorgarh.com/ipo/manifest-test-ipo/501/"
     sub_url = "https://www.chittorgarh.com/ipo_subscription/manifest-test-ipo/501/"
 

@@ -1,63 +1,33 @@
-# Zoho Catalyst Environment & Cron Configuration Guide
+# Catalyst notification dispatcher
 
-> **Security Mandate**: Never commit real secret tokens to git repositories, pull requests, or issue comments. All values must be configured strictly in the Catalyst Console or CLI environment variables.
+OPI runs in **Development** in the Project-Rainfall free-tier project. Production is undeployed. Job Scheduling submits each notification job to the **opipool** function pool, which invokes **opi_job_trigger**, a Python 3.11 Job function. The handler dispatches `notify.yml` on `main` in `soul991/OPI`. [Job handler](opi_job_trigger/main.py) · [Operational audit](../audit_codex/15_catalyst_notes.md)
 
----
+| Schedule | Stage | Time in Asia/Kolkata | Cron expression |
+|---|---|---|---|
+| `opi_cron_announce` | `announce` | 09:00 and 20:00 daily | `0 9,20 * * *` |
+| `opi_cron_preview` | `preview` | 11:45 daily | `45 11 * * *` |
+| `opi_cron_listing` | `listing` | 11:30 and 16:30 daily | `30 11,16 * * *` |
 
-## 1. Required Environment Variables
+Each schedule supplies its stage and `dry_run` set to `"false"`. The schedules have zero job retries. The handler itself makes up to three dispatch attempts before using its Telegram fallback.
 
-Configure the following environment variables in the Zoho Catalyst Console for the `opi_trigger` serverless function (under **Serverless** -> **Functions** -> **Configuration** -> **Environment Variables**):
+The legacy Cron function `opi_trigger` is unused. Its dispatch token was cleared on 4 December 2026. The separate `ingestion_cron` is a Python 3.12 Cron function created on 16 November 2026. It is unrelated to OPI dispatch. All three OPI schedules target the Job function.
 
-| Variable Name | Purpose | Sensitivity | Format / Example Pattern |
-| :--- | :--- | :--- | :--- |
-| `GITHUB_DISPATCH_TOKEN` | GitHub Fine-Grained Personal Access Token (PAT) scoped exclusively to repository `soul991/OPI` with minimum scope: `Actions: Read and Write` (to invoke `workflow_dispatch` on `notify.yml`). Avoid classic tokens with broad `repo`/`workflow` scope. | Confidential (Critical) | `github_pat_...` (fine-grained, recommended) or `ghp_...` |
-| `TELEGRAM_BOT_TOKEN` | Bot API authentication token obtained from `@BotFather` for emergency trigger failure alerting. | Confidential (High) | `1234567890:ABCdef...` |
-| `TELEGRAM_CHAT_ID` | Telegram chat or user ID receiving alert notifications. | Internal Identifier | `<YOUR_TELEGRAM_CHAT_ID>` (numeric string) |
+## Environment variables
 
----
+Configure these values under **Development → Functions → opi_job_trigger → Configuration → Environment Variables**. Keep secret values out of source control, logs and rotation records.
 
-## 2. Cron Schedules (Asia/Kolkata Timezone)
+| Variable | Purpose |
+|---|---|
+| `GITHUB_DISPATCH_TOKEN` | Fine-grained GitHub personal access token (PAT). Select only the repository `soul991/OPI`. Grant **Actions read/write** and **Metadata read-only**. Leave other permissions unset. Select **No expiry** by owner decision. |
+| `TELEGRAM_BOT_TOKEN` | Bot credential for the emergency dispatch-failure notification. |
+| `TELEGRAM_CHAT_ID` | Destination for the emergency notification. |
 
-Create three scheduled Cron jobs in the Zoho Catalyst Console (**Serverless** -> **Cron**) targeting the `opi_trigger` function:
+## Review and incident rotation
 
-| Cron Name | Target Stage | Schedule (IST) | Standard 5-Field Cron Expression | Target Type |
-| :--- | :--- | :--- | :--- | :--- |
-| `opi_cron_announce` | `announce` | 09:00 & 20:00 IST daily | `0 9,20 * * *` | Function (`opi_trigger`) |
-| `opi_cron_preview` | `preview` | 11:45 IST daily | `45 11 * * *` | Function (`opi_trigger`) |
-| `opi_cron_listing` | `listing` | 11:30 & 16:30 IST daily | `30 11,16 * * *` | Function (`opi_trigger`) |
+The token was rotated on 4 December 2026. On 5 December the owner accepted the risk of no expiry for this single public repository. The verified grant permits Actions read/write and Metadata read-only. It grants no access to Secrets, Contents or other repositories.
 
-### Catalyst Cron Configuration Details
-- **Execution Type**: Pre-defined / Periodic
-- **Time Zone**: `Asia/Kolkata` (`IST`)
-- **Concurrency & Retry**: 
-  - Max retries: 2
-  - Retry interval: 60 seconds
-- **Payload Parameters**:
-  - For `opi_cron_announce`: `{"stage": "announce", "dry_run": false}`
-  - For `opi_cron_preview`: `{"stage": "preview", "dry_run": false}`
-  - For `opi_cron_listing`: `{"stage": "listing", "dry_run": false}`
+Review every 6 months. The next review is **5 June 2027**. Check the repository selection, permissions, continued need and recent dispatch history. Record the review date and findings without recording the credential value.
 
----
+**Rotate immediately on any suspected leak.** Revoke the suspect token at once. Create a replacement fine-grained PAT for the same repository with the permissions above and no expiry. Save it as `GITHUB_DISPATCH_TOKEN` on the Development Job function. Keep the legacy function’s token empty. Match the next scheduled job’s stage and time to its GitHub Actions run, then record both IDs. [GitHub token management](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) · [Job and grant audit](../audit_codex/15_catalyst_notes.md)
 
-## 3. CLI Deployment Instructions
-
-If deploying via the Zoho Catalyst CLI:
-
-1. Log in to your Catalyst account:
-   ```bash
-   catalyst login --dc in
-   ```
-2. Link to the active Catalyst project:
-   ```bash
-   catalyst project:use Project-Rainfall
-   ```
-3. Set the environment variables in Catalyst:
-   ```bash
-   catalyst functions:config opi_trigger --env GITHUB_DISPATCH_TOKEN=<YOUR_PAT>
-   catalyst functions:config opi_trigger --env TELEGRAM_BOT_TOKEN=<YOUR_BOT_TOKEN>
-   catalyst functions:config opi_trigger --env TELEGRAM_CHAT_ID=<YOUR_CHAT_ID>
-   ```
-4. Deploy the function:
-   ```bash
-   catalyst deploy --only functions
-   ```
+**Dead-token detector.** `watchdog.yml` uses its own workflow credential to check for a recent `notify.yml` dispatch on `main` by `soul991`. On its daily run it raises an alert if no matching run has been created in 36 hours or it cannot read the run history. An owner-initiated manual dispatch also resets this clock. Check the Catalyst job log against the matching Actions run to diagnose an alert. [Watchdog workflow](../.github/workflows/watchdog.yml)

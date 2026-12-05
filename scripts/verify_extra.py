@@ -52,7 +52,8 @@ def who(line):
     return None
 
 # ---- docs in scope: Phase 11 onward
-docs = [p for p in (ROOT / "phases").glob("Phase *") if p.name.split()[-1].isdigit() and int(p.name.split()[-1]) >= 11]
+docs = [p for p in (ROOT / "phases").glob("Phase *")
+        if (m := re.fullmatch(r"Phase ([0-9]+)[A-Za-z]*", p.name)) and int(m[1]) >= 11]
 md_files = [m for d in docs for m in d.glob("*.md") if not m.name.startswith("1_planning")]
 def errata_block(path):
     """text of the file's top '## ERRATA' block (historical files may only be corrected this way)"""

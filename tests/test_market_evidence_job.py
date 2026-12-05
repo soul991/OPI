@@ -174,10 +174,10 @@ def test_job_never_overwrites_existing_file(tmp_path):
     assert json_file.read_text(encoding="utf-8") == original_json
 
 
-def test_job_records_nifty_evidence_for_unrecorded_past_listing(tmp_path):
+def test_job_records_nifty_evidence_for_unrecorded_past_listing(tmp_path, ist_today):
     """D-097: Past listing dates without recorded outcomes still receive market evidence, while future dates are excluded."""
     log_file = tmp_path / "prediction_log.csv"
-    future_date = (dt.date.today() + dt.timedelta(days=10)).isoformat()
+    future_date = (ist_today + dt.timedelta(days=10)).isoformat()
     df = pd.DataFrame([
         {
             "company": "Past Pending IPO",

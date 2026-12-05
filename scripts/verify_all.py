@@ -213,8 +213,20 @@ def parse_defects():
                 rows.append(dict(id=c[0], phase=c[1], desc=c[2], sev=c[3], status=c[4].upper(), due=c[5], test=c[6]))
     return rows
 
+def phase_key(name):
+    """Order Phase 9, Phase 10, Phase 10B and Phase 11 chronologically."""
+    match = re.fullmatch(r"Phase ([0-9]+)([A-Za-z]*)", name)
+    if not match:
+        raise ValueError(f"Invalid phase directory: {name!r}")
+    return int(match[1]), match[2].lower()
+
+
+def phase_directories(root):
+    return sorted((root / "phases").glob("Phase *"), key=lambda path: phase_key(path.name))
+
+
 def check_phases_and_defects():
-    phases = sorted((ROOT / "phases").glob("Phase *"), key=lambda p: int(p.name.split()[1]))
+    phases = phase_directories(ROOT)
     for ph in phases:
         miss = [f for f in ("1_planning_and_goals.md", "2_building_and_execution.md", "3_outcome_and_verdict.md") if not (ph / f).exists()]
         is_latest = bool(phases and ph == phases[-1])
@@ -227,8 +239,9 @@ def check_phases_and_defects():
     rows = parse_defects()
     if rows is None:
         return
-    openish = [r for r in rows if r["status"] in ("OPEN", "PARTIAL", "NOT FIXED")]
-    add("PASS", "defect register parsed", f"{len(rows)} defects, {len(openish)} open/partial")
+    openish = [r for r in rows if r["status"] in ("OPEN", "PARTIAL", "NOT FIXED")
+               or r["status"].startswith("FIXED PENDING ")]
+    add("PASS", "defect register parsed", f"{len(rows)} defects, {len(openish)} open/partial or pending confirmation")
     bad = []
     for r in rows:
         if r["status"] == "FIXED":
@@ -245,15 +258,15 @@ def check_phases_and_defects():
             head = v.read_text(errors="ignore")[:4000]
             claims_none = re.search(r"unfixed items[^\n]{0,40}\bNone\b", head, re.I) and "is **not true**" not in head
             add("FAIL" if (claims_none and openish) else "PASS", f"{phases[-1].name} verdict 'None unfixed' consistent with defect register",
-                f"{len(openish)} defects still open/partial" if claims_none and openish else "")
+                f"Unresolved defects: {len(openish)}" if claims_none and openish else "")
 
 # ---------- 7. git order ----------
 def check_git():
     r = subprocess.run(["git", "log", "--reverse", "--format=%s"], cwd=ROOT, capture_output=True, text=True)
     subj = r.stdout.splitlines()
-    for ph in sorted((ROOT / "phases").glob("Phase *"), key=lambda p: int(p.name.split()[1])):
-        n = int(ph.name.split()[1])
-        if n < 6:
+    for ph in phase_directories(ROOT):
+        n = ph.name.split()[1].lower()
+        if phase_key(ph.name)[0] < 6:
             continue
         try:
             ga, pr = subj.index(f"phase{n}-gate-a"), subj.index(f"phase{n}-preregistration")
@@ -271,7 +284,7 @@ def ece_eqfreq(p, y, k=10):
     return t
 
 def check_recompute():
-    phases = sorted((ROOT / "phases").glob("Phase *"), key=lambda p: int(p.name.split()[1]))
+    phases = phase_directories(ROOT)
     for ph in reversed(phases):
         pr, ba = ph / "rolling_origin_predictions.csv", ph / "before_after_comparison.csv"
         if pr.exists() and ba.exists():
@@ -327,10 +340,11 @@ def check_ci_model():
 
 def check_immutable_history():
     """Files of earlier phases must not be altered after the current phase's gate commit (errata may only ADD lines to .md)."""
-    phases = sorted((ROOT / "phases").glob("Phase *"), key=lambda p: int(p.name.split()[1]))
+    phases = phase_directories(ROOT)
     if len(phases) < 2:
         return
-    n = int(phases[-1].name.split()[1])
+    latest = phase_key(phases[-1].name)
+    n = phases[-1].name.split()[1].lower()
     log = git("log", "--format=%H%x09%s").splitlines()
     gate = [x.split("\t")[0] for x in log if x.split("\t")[-1] == f"phase{n}-gate-a"]
     if not gate:
@@ -339,8 +353,8 @@ def check_immutable_history():
     bad = []
     for line in git("diff", "--numstat", base, "HEAD", "--", "phases").splitlines():
         a, d, path = line.split("\t", 2)
-        m = re.match(r"phases/Phase (\d+)/", path)
-        if not m or int(m.group(1)) >= n:
+        m = re.match(r"phases/(Phase [^/]+)/", path)
+        if not m or phase_key(m[1]) >= latest:
             continue
         if not path.endswith(".md") or (d.isdigit() and int(d) > 0):
             bad.append(path)

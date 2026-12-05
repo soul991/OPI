@@ -36,15 +36,14 @@ def test_forward_rows_scored_after_bidding_closed():
 
 
 
-def test_actuals_only_for_listed():
+def test_actuals_only_for_listed(ist_today):
     """D-005: Actual listing gain must only be recorded for IPOs whose listing date has passed."""
     assert os.path.exists(LOG_PATH), "prediction_log.csv must exist"
     df = pd.read_csv(LOG_PATH, parse_dates=["listing_date"])
     forward = df[df["status"] == "FORWARD"].copy()
 
     # If listing date is in the future, actual_gain_pct must be null/empty
-    today = date.today()
-    unlisted = forward[forward["listing_date"].dt.date > today]
+    unlisted = forward[forward["listing_date"].dt.date > ist_today]
     for _, row in unlisted.iterrows():
         act = row["actual_gain_pct"]
         assert pd.isna(act) or str(act).strip() == "", (

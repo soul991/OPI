@@ -100,11 +100,11 @@ def test_compute_recent_ipo_avg_gain_partial_and_zero_eligible_rows(tmp_path):
         compute_recent_ipo_avg_gain("2026-10-15", master_path=empty_csv)
 
 
-def test_future_master_append_leaves_market_data_and_score_and_log_ipo_unchanged(tmp_path, monkeypatch):
+def test_future_master_append_leaves_market_data_and_score_and_log_ipo_unchanged(tmp_path, monkeypatch, ist_today):
     monkeypatch.setenv("OPI_ENV", "test")
 
-    close_date = (date.today() - timedelta(days=2)).isoformat()
-    listing_date = (date.today() + timedelta(days=5)).isoformat()
+    close_date = (ist_today - timedelta(days=2)).isoformat()
+    listing_date = (ist_today + timedelta(days=5)).isoformat()
 
     data_dir = tmp_path / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -178,7 +178,7 @@ def test_future_master_append_leaves_market_data_and_score_and_log_ipo_unchanged
     df = pd.read_csv(tmp_master)
     future_rows = pd.DataFrame([
         {**df.iloc[-1].to_dict(), "company": "Same Day Leak Co", "listing_date": close_date, "listing_gain_pct": 400.0},
-        {**df.iloc[-1].to_dict(), "company": "Future Leak Co", "listing_date": (date.today() + timedelta(days=1)).isoformat(), "listing_gain_pct": 500.0},
+        {**df.iloc[-1].to_dict(), "company": "Future Leak Co", "listing_date": (ist_today + timedelta(days=1)).isoformat(), "listing_gain_pct": 500.0},
     ])
     pd.concat([df, future_rows], ignore_index=True).to_csv(tmp_master, index=False)
 
@@ -211,7 +211,7 @@ def test_future_master_append_leaves_market_data_and_score_and_log_ipo_unchanged
     assert snap_after["recent_ipo_avg_gain"] == avg_before
 
 
-def test_callers_forward_close_date_as_as_of_date_to_get_market_data(tmp_path, monkeypatch):
+def test_callers_forward_close_date_as_as_of_date_to_get_market_data(tmp_path, monkeypatch, ist_today):
     # 1. opi.stage_preview forwards as_of_date=close_date
     alerts_csv = tmp_path / "alerts.csv"
     preview_csv = tmp_path / "preview_log.csv"
@@ -252,8 +252,8 @@ def test_callers_forward_close_date_as_as_of_date_to_get_market_data(tmp_path, m
     mock_preview_gmd.assert_called_once_with(as_of_date="2026-11-30")
 
     # 2. score_and_log_ipo forwards as_of_date=close_date
-    close_date = (date.today() - timedelta(days=2)).isoformat()
-    listing_date = (date.today() + timedelta(days=5)).isoformat()
+    close_date = (ist_today - timedelta(days=2)).isoformat()
+    listing_date = (ist_today + timedelta(days=5)).isoformat()
     monkeypatch.setattr(score_mod, "is_company_in_master", lambda *a, **kw: (False, None))
     monkeypatch.setattr(score_mod, "render_dashboard_html", lambda: None)
 
@@ -470,11 +470,11 @@ def test_get_market_data_raises_market_data_unavailable_on_missing_bars(tmp_path
         get_market_data(as_of_date=as_of_date)
 
 
-def test_market_data_unavailable_caller_handling(tmp_path, monkeypatch, caplog, capsys):
+def test_market_data_unavailable_caller_handling(tmp_path, monkeypatch, caplog, capsys, ist_today):
     from scripts.score_ipo import MarketDataUnavailable
 
-    close_date = (date.today() - timedelta(days=2)).isoformat()
-    listing_date = (date.today() + timedelta(days=5)).isoformat()
+    close_date = (ist_today - timedelta(days=2)).isoformat()
+    listing_date = (ist_today + timedelta(days=5)).isoformat()
     mdu_exc = MarketDataUnavailable(f"No ^NSEI data for [2026-03-16 .. {close_date}]")
 
     # 1. score_and_log_ipo logs SKIPPED_MARKET_DATA_UNAVAILABLE when not dry_run and re-raises
