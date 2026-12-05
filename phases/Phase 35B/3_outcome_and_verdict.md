@@ -36,3 +36,24 @@ Isolated local CI passed the workflow entry-point smoke test, full suite, indepe
 The pre-change PR head passed 872 tests. The revised branch passed **875 tests**, including all three notification-dispatch scenarios. Both runs had 22 pytest warnings and zero failures. The independent verifier passed **120 checks** before and after the revision, with the same historical GMP warning and zero failures. Its fresh clone also passed all 875 tests. [Final verifier output](verify_end.txt)
 
 The revised branch also passed isolated local CI, including the daily runner and all seven extra checks.
+
+## UTC and IST boundary fix (D-186)
+
+At PR head `558a87e`, the normal Python 3.11 environment passed **875 tests** and **120 verifier checks**, with one historical GMP warning and zero failures. With `TZ=UTC` and Python’s clock frozen at 19:00 UTC on 4 December 2026, pytest recorded **874 passed, 1 failed**. The app requested the correct IST date, 5 December. The test compared it with the UTC host date, 4 December, and failed on `assert '2026-12-05' <= '2026-12-04'`. The verifier recorded **118 passed, 1 warning, 2 failed** because it runs pytest in both the working tree and a fresh clone. Both failures were the same test.
+
+**D-186 FIXED.** The macro enrichment test now supplies a fixed Indian business date to the Streamlit app and checks the exact as-of date for every market lookup. Integration tests needing dates relative to the runner read the existing IST helper once per fixture. Validation, freshness and heartbeat tests use explicit instants. A source-level guard checks test modules for unfrozen host-local date reads, including aliases. [Regression guard](../../tests/test_clock_usage.py)
+
+The date audit covered 125 Python test and script files, including the collector skill scripts. The manual prediction logger now uses the ledger’s timestamp provider. The scoring run ID and fundamentals audit date use IST. The remaining script clock reads use explicit zones for business dates or UTC instants. Source probes use epoch differences to measure elapsed request time.
+
+For the boundary runs, each test suite ran in a separate clone. A process-start hook loaded `time-machine 3.6.0` from an external test environment with `TZ=UTC` and `tick=False`. Python subprocesses inherited the same hook. A parent/child check confirmed the requested UTC instant and the following IST calendar day at 19:00 UTC.
+
+| Frozen instant (UTC) | Indian time | Pytest passed | Failed |
+|---|---|---:|---:|
+| 4 Dec 2026, 10:00 | 4 Dec, 15:30 | 877 | 0 |
+| 4 Dec 2026, 18:45 | 5 Dec, 00:15 | 877 | 0 |
+| 4 Dec 2026, 23:59 | 5 Dec, 05:29 | 877 | 0 |
+| 5 Dec 2026, 00:30 | 5 Dec, 06:00 | 877 | 0 |
+
+Each frozen run reported 23 warnings, including pytest’s warning about the clock module having been imported before assertion rewriting.
+
+After the fix, the verifier at the original 19:00 UTC failure instant passed **120 checks**, with one historical GMP warning and zero failures. Both of its pytest runs passed all 877 tests. Normal-environment local CI also passed 877 tests, 120 verifier checks, the isolated daily job and all seven extra checks.
