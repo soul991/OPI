@@ -1664,3 +1664,16 @@ issue_price.value
 2026-12-05T21:24:39.963000+05:30,run_20261205_155051,DISCOVERY,SFC Environmental Technologies,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
 2026-12-05T21:24:39.985228+05:30,run_20261205_155051,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
 2026-12-05T21:24:43.144364+05:30,run_20261205_155051,FINISH,ALL,SUCCESS,
+2026-12-06T21:22:27.410975+05:30,run_20261206_155227,START,ALL,STARTED,dry_run=False
+2026-12-06T21:22:32.905040+05:30,run_20261206_155227,DISCOVERY,TMC Transformers (India),SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-08; score only post-close
+2026-12-06T21:22:32.934735+05:30,run_20261206_155227,DISCOVERY,Travelstack Tech,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-08; score only post-close
+2026-12-06T21:22:32.963537+05:30,run_20261206_155227,DISCOVERY,Integris Medtech,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-08; score only post-close
+2026-12-06T21:22:32.992430+05:30,run_20261206_155227,DISCOVERY,Encube Ethicals,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-07; score only post-close
+2026-12-06T21:22:33.107851+05:30,run_20261206_155227,DISCOVERY,Foodlink F&B Holdings (India),SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-06T21:22:33.136645+05:30,run_20261206_155227,DISCOVERY,Mahanadi Coalfields,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-06T21:22:33.165421+05:30,run_20261206_155227,DISCOVERY,Crystal Crop Protection,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-06T21:22:33.194134+05:30,run_20261206_155227,DISCOVERY,Bombay Coated & Special Steels,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-06T21:22:33.224968+05:30,run_20261206_155227,DISCOVERY,M.K.Sons Fine Jewels,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-06T21:22:33.258308+05:30,run_20261206_155227,DISCOVERY,BLS Polymers,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-06T21:22:33.295446+05:30,run_20261206_155227,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-06T21:22:37.391557+05:30,run_20261206_155227,FINISH,ALL,SUCCESS,
