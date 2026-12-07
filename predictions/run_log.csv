@@ -1677,3 +1677,19 @@ issue_price.value
 2026-12-06T21:22:33.258308+05:30,run_20261206_155227,DISCOVERY,BLS Polymers,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
 2026-12-06T21:22:33.295446+05:30,run_20261206_155227,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
 2026-12-06T21:22:37.391557+05:30,run_20261206_155227,FINISH,ALL,SUCCESS,
+2026-12-08T01:27:38.965902+05:30,run_20261207_195738,START,ALL,STARTED,dry_run=False
+2026-12-08T01:27:44.843964+05:30,run_20261207_195738,DISCOVERY,Mehta Hitech Industries,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-10; score only post-close
+2026-12-08T01:27:44.866542+05:30,run_20261207_195738,DISCOVERY,Milestone Gears,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-10; score only post-close
+2026-12-08T01:27:44.889112+05:30,run_20261207_195738,DISCOVERY,Gujarat Victory Forging,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-09; score only post-close
+2026-12-08T01:27:44.911589+05:30,run_20261207_195738,DISCOVERY,TMC Transformers (India),SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-08; score only post-close
+2026-12-08T01:27:44.933991+05:30,run_20261207_195738,DISCOVERY,Travelstack Tech,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-08; score only post-close
+2026-12-08T01:27:44.956298+05:30,run_20261207_195738,DISCOVERY,Integris Medtech,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-08; score only post-close
+2026-12-08T01:30:32.658421+05:30,run_20261207_195738,RESEARCH_AGENT,Encube Ethicals,STATS,provider=openrouter;model=nvidia/nemotron-3.5-super-vl:free;requests=1;proposed=2;grounded=2;grounding_rate=100.0
+2026-12-08T01:30:39.936438+05:30,run_20261207_195738,DISCOVERY,Matangi Rubber,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-08T01:30:39.959084+05:30,run_20261207_195738,DISCOVERY,Foodlink F&B Holdings (India),SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-08T01:30:39.982110+05:30,run_20261207_195738,DISCOVERY,Mahanadi Coalfields,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-08T01:30:40.004743+05:30,run_20261207_195738,DISCOVERY,Crystal Crop Protection,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-08T01:30:40.027297+05:30,run_20261207_195738,DISCOVERY,Bombay Coated & Special Steels,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-08T01:30:40.127709+05:30,run_20261207_195738,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-08T01:30:40.321969+05:30,run_20261207_195738,MARKET_EVIDENCE,2026-12-08,SKIPPED_UNAVAILABLE,Market data unavailable for 2026-12-08
+2026-12-08T01:30:43.720069+05:30,run_20261207_195738,FINISH,ALL,SUCCESS,
