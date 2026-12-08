@@ -1,0 +1,34 @@
+{
+  "company": "Matangi Rubber",
+  "listing_date": "2026-12-08",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (MATANGI.NS) failed: yfinance returned empty price history for MATANGI.NS; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/matangi-rubber-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-08",
+      "value": 172.0,
+      "url": "https://www.chittorgarh.com/ipo/matangi-rubber-ipo/3136/",
+      "accessed_at": "2026-12-08T18:54:22.750109+00:00",
+      "sha256": "841e5853cba0ede3fde4f1ccd330c9d48a98132375d526703dd58c21e79a614e",
+      "file": "data/evidence/actuals/pending/2026-12-08_matangi-rubber_chittorgarh.841e5853cba0ede3.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-08",
+      "value": null,
+      "url": "https://groww.in/ipo/matangi-rubber-ipo",
+      "accessed_at": "2026-12-08T18:54:22.751052+00:00",
+      "sha256": "1af55f09028e1579fbd45c0d3dad18353c23e8265e2b4c8660214b6f29998e89",
+      "file": "data/evidence/actuals/pending/2026-12-08_matangi-rubber_groww.1af55f09028e1579.html"
+    }
+  ],
+  "snapshot_file": "2026-12-08_matangi-rubber_chittorgarh.841e5853cba0ede3.html",
+  "snapshot_sha256": "841e5853cba0ede3fde4f1ccd330c9d48a98132375d526703dd58c21e79a614e",
+  "supersedes": "2026-12-08_matangi-rubber.manifest.20261208T110221180150Z.json",
+  "written_at": "2026-12-08T18:54:22.751849+00:00"
+}

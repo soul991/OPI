@@ -20,6 +20,9 @@ M.K.Sons Fine Jewels,2026-11-04,BOTH,2026-11-01T17:01:30.391126+00:00,v4.0.0-cha
 Bombay Coated & Special Steels,2026-11-05,BOTH,2026-11-02T14:53:48.605942+00:00,v4.0.0-champion,10.14,0.544,,,RESOLVED,91.00,10.98,1,tier2,data/evidence/actuals/2026-11-05_bombay-coated-special-steels_f1e9f1b9fbb1.json,VERIFIED_TIER2_CROSS_CHECKED,-0.84,0.84,TRUE,,TRUE,FALSE,
 Foodlink F&B Holdings (India),2026-12-03,BOTH,2026-11-30T15:17:09.538292+00:00,v4.0.0-champion,2.54,0.0753,,,RESOLVED,192.00,0.52,0,tier2b,data/evidence/actuals/2026-12-03_foodlink-f-b-holdings-india_chittorgarh_tier2b.manifest.20261203T203640545498Z.json,VERIFIED_TIER2B_DUAL_SOURCE,2.02,2.02,TRUE,,TRUE,FALSE,
 Matangi Rubber,2026-12-08,BOTH,2026-12-04T08:48:59.149867+00:00,v4.0.0-champion,29.44,0.8732,,,AWAITING_VERIFIED_ACTUAL,,,,,,UNVERIFIED,,,,,TRUE,FALSE,Missing verified evidence snapshot and manifest on disk
-Swara Baby Products,2026-12-09,BOTH,2026-12-05T15:52:47.530244+00:00,v4.0.0-champion,-5.6,0.0346,,,PENDING,,,,,,,,,,,TRUE,FALSE,
-Monomark Engineering (India),2026-12-09,BOTH,2026-12-05T15:54:36.580609+00:00,v4.0.0-champion,34.48,0.9409,,,PENDING,,,,,,,,,,,TRUE,FALSE,
+Swara Baby Products,2026-12-09,BOTH,2026-12-05T15:52:47.530244+00:00,v4.0.0-champion,-5.6,0.0346,,,AWAITING_VERIFIED_ACTUAL,,,,,,UNVERIFIED,,,,,TRUE,FALSE,Missing verified evidence snapshot and manifest on disk
+Monomark Engineering (India),2026-12-09,BOTH,2026-12-05T15:54:36.580609+00:00,v4.0.0-champion,34.48,0.9409,,,AWAITING_VERIFIED_ACTUAL,,,,,,UNVERIFIED,,,,,TRUE,FALSE,Missing verified evidence snapshot and manifest on disk
 Encube Ethicals,2026-12-10,BOTH,2026-12-07T20:00:33.312046+00:00,v4.0.0-champion,36.09,0.9505,,,PENDING,,,,,,,,,,,TRUE,FALSE,
+TMC Transformers (India),2026-12-11,BOTH,2026-12-08T18:51:17.871168+00:00,v4.0.0-champion,3.24,0.111,,,PENDING,,,,,,,,,,,TRUE,FALSE,
+Travelstack Tech,2026-12-11,BOTH,2026-12-08T18:52:39.527469+00:00,v4.0.0-champion,-5.23,0.0363,,,PENDING,,,,,,,,,,,TRUE,FALSE,
+Integris Medtech,2026-12-11,BOTH,2026-12-08T18:54:12.142986+00:00,v4.0.0-champion,0.36,0.0451,,,PENDING,,,,,,,,,,,TRUE,FALSE,
