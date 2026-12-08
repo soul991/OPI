@@ -1693,3 +1693,4 @@ issue_price.value
 2026-12-08T01:30:40.127709+05:30,run_20261207_195738,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
 2026-12-08T01:30:40.321969+05:30,run_20261207_195738,MARKET_EVIDENCE,2026-12-08,SKIPPED_UNAVAILABLE,Market data unavailable for 2026-12-08
 2026-12-08T01:30:43.720069+05:30,run_20261207_195738,FINISH,ALL,SUCCESS,
+2026-12-08T11:32:45.160090+05:30,stage_listing,STAGE_LISTING,Matangi Rubber,SKIPPED_UNVERIFIED_OUTCOME,"Listing date 2026-12-08 is today, but market session is in progress (current IST: 11:32, required >= 16:00)."
