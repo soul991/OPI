@@ -1,6 +1,6 @@
 # Pre-Listing Predictions (Awaiting Listing)
 
-> ⚠️ **PROVISIONAL STATUS: n listed = 14 lifetime outcomes**. Decision aid only, not financial advice.
+> ⚠️ **PROVISIONAL STATUS: n listed = 15 lifetime outcomes**. Decision aid only, not financial advice.
 > Per pre-registered protocol, all model outputs are descriptive estimates, never guarantees.
 > **Coverage Ledger**: Active logged forward predictions: 6 | Missed forward rows: 2
 
@@ -17,9 +17,7 @@
 
 ## Listed, Outcome Pending
 
-| Company | Listing Date | Days Since Listing | Last Logged Status | Reason / Detail |
-|---|:---:|:---:|:---:|---|
-| **Matangi Rubber** | 2026-12-08 | 1 | SKIPPED_FETCH_FAILED | Tier 2 primary source (MATANGI.NS) failed: yfinance returned empty price history for MATANGI.NS; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/matangi-rubber-ipo) unparseable price |
+No listed IPOs currently awaiting outcome.
 
 ## Bidding Open (Scored After Close)
 
