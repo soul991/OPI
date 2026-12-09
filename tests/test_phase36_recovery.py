@@ -2,14 +2,30 @@ import csv
 import hashlib
 import json
 import subprocess
+from datetime import date
 from pathlib import Path
 
 import pytest
 
 from opi.ingest import parse_investorgain_gmp
+from opi.actuals import _build_groww_candidate_urls, parse_source_value_metadata
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_matangi_flat_listing_keeps_each_exchange_price():
+    url = "https://groww.in/blog/matangi-rubber-shares-make-flat-debut-on-nse-at-ipo-price"
+    assert url in _build_groww_candidate_urls("Matangi Rubber")
+    paragraph = ("The shares listed at flat at the IPO issue price of ₹172 apiece on the NSE. "
+                 "On the BSE, the stock opened at ₹173 per share, marking a 0.58% premium.")
+    for exchange, expected in [("NSE", 172), ("BSE", 173)]:
+        meta = parse_source_value_metadata(paragraph, date(2026, 12, 8), "Groww",
+                                           url=url, preferred_exchange=exchange)
+        assert (meta["exchange"], meta["value"]) == (exchange, expected)
+    issue_only = parse_source_value_metadata("IPO issue price of ₹172 apiece on the NSE.",
+                                             date(2026, 12, 8), "Groww", preferred_exchange="NSE")
+    assert issue_only["value"] is None
 
 
 @pytest.mark.parametrize("outcome,expected", [("skipped", True), ("failure", False)])

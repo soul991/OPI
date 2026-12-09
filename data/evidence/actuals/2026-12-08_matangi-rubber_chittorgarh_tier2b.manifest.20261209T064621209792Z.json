@@ -1,0 +1,44 @@
+{
+  "company": "Matangi Rubber",
+  "listing_date": "2026-12-08",
+  "source_role": "tier2b_primary",
+  "source_name": "Chittorgarh Listing Section",
+  "source_url": "https://www.chittorgarh.com/ipo/matangi-rubber-ipo/3136/",
+  "accessed_at": "2026-12-09T12:16:21.209441+05:30",
+  "http_status": 200,
+  "page_date": "2026-12-08",
+  "final_url": "https://www.chittorgarh.com/ipo/matangi-rubber-ipo/3136/",
+  "snapshot_file": "2026-12-08_matangi-rubber_chittorgarh_tier2b.c2cab332be892be6.txt",
+  "snapshot_path": "data/evidence/actuals/2026-12-08_matangi-rubber_chittorgarh_tier2b.c2cab332be892be6.txt",
+  "snapshot_sha256": "c2cab332be892be65bf38dd92be4fadc8525852649207c738e6f9ad11db80442",
+  "outcome_source": "tier2b",
+  "exchange": "NSE",
+  "quantity": "open",
+  "source_publisher": "Chittorgarh / Groww (Tier 2b)",
+  "source_values": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-08",
+      "value": 172.0
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-08",
+      "value": 172.0
+    }
+  ],
+  "issue_price_in_prediction": 172.0,
+  "official_opening_price": 172.0,
+  "computed_listing_gain_pct": 0.0,
+  "relative_difference_pct": 0.0,
+  "second_source_name": "Groww Financial Research Listing News",
+  "second_source_url": "https://groww.in/blog/matangi-rubber-shares-make-flat-debut-on-nse-at-ipo-price",
+  "second_source_open": 172.0,
+  "verification_status": "VERIFIED_TIER2B_DUAL_SOURCE",
+  "supersedes": null,
+  "written_at": "2026-12-09T06:46:21.209792+00:00"
+}
