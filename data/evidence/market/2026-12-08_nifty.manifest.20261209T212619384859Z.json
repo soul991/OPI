@@ -1,0 +1,15 @@
+{
+  "as_of_date": "2026-12-08",
+  "nifty_close": 25935.349609375,
+  "nifty_prev_close": 25921.19921875,
+  "nifty_day_return_pct": 0.05,
+  "india_vix": 14.43,
+  "source": "^NSEI via yfinance (public exchange data)",
+  "accessed_at": "2026-12-09T21:26:19.383580+00:00",
+  "sha256": "e003f2a8e78a8d896bd4488035f78c31e0eb90ce15f3e1621ab0d9229c34e798",
+  "raw_file": "2026-12-08_nifty.e003f2a8e78a8d89.raw",
+  "snapshot_file": "2026-12-08_nifty.e003f2a8e78a8d89.raw",
+  "snapshot_sha256": "e003f2a8e78a8d896bd4488035f78c31e0eb90ce15f3e1621ab0d9229c34e798",
+  "supersedes": null,
+  "written_at": "2026-12-09T21:26:19.384859+00:00"
+}

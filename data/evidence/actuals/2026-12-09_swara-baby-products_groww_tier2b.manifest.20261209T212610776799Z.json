@@ -1,0 +1,28 @@
+{
+  "company": "Swara Baby Products",
+  "listing_date": "2026-12-09",
+  "source_role": "tier2b_independent_second_source",
+  "source_name": "Groww Financial Research Listing News",
+  "source_url": "https://groww.in/blog/swara-baby-products-shares-list-at-a-premium-on-nse-and-bse",
+  "accessed_at": "2026-12-10T02:56:10.776333+05:30",
+  "http_status": 200,
+  "content_sha256": "77da8246efb2735de87a8652ffdfe5cfe12504e0bed687e505f5f6a59a0c2cc2",
+  "snapshot_file": "2026-12-09_swara-baby-products_groww_tier2b.77da8246efb2735d.txt",
+  "snapshot_path": "data/evidence/actuals/2026-12-09_swara-baby-products_groww_tier2b.77da8246efb2735d.txt",
+  "snapshot_sha256": "77da8246efb2735de87a8652ffdfe5cfe12504e0bed687e505f5f6a59a0c2cc2",
+  "exchange": "NSE",
+  "quantity": "listing_price",
+  "source_publisher": "Groww",
+  "source_values": [
+    {
+      "publisher": "Groww",
+      "exchange": "NSE",
+      "quantity": "listing_price",
+      "bar_date": "2026-12-09",
+      "value": 112.1
+    }
+  ],
+  "parsed_listing_price": 112.1,
+  "supersedes": null,
+  "written_at": "2026-12-09T21:26:10.776799+00:00"
+}

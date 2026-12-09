@@ -35,3 +35,6 @@ scored_at,company,listing_date,model_version,role,pred_gain_pct,pred_prob_gt10,b
 2026-12-09T00:24:12.142986+05:30,Integris Medtech,2026-12-11,v4.0.0-champion,champion,0.36,0.0451,False
 2026-12-09T00:24:12.142986+05:30,Integris Medtech,2026-12-11,v4.2.0-202611,shadow,1.07,0.0026,False
 2026-12-09T00:24:12.142986+05:30,Integris Medtech,2026-12-11,v4.3.0-202612,shadow,0.44,0.0035,False
+2026-12-10T02:56:01.493648+05:30,Gujarat Victory Forging,2026-12-14,v4.0.0-champion,champion,1.01,0.1643,False
+2026-12-10T02:56:01.493648+05:30,Gujarat Victory Forging,2026-12-14,v4.2.0-202611,shadow,0.52,0.0426,False
+2026-12-10T02:56:01.493648+05:30,Gujarat Victory Forging,2026-12-14,v4.3.0-202612,shadow,-1.09,0.055,False
