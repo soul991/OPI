@@ -1,0 +1,34 @@
+{
+  "company": "Swara Baby Products",
+  "listing_date": "2026-12-09",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (SWARA.NS) failed: yfinance returned empty price history for SWARA.NS; Tier 2b fallback failed: Tier 2b Source A (Chittorgarh) unavailable: Could not extract listing opening price from second source",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-09",
+      "value": null,
+      "url": "https://www.chittorgarh.com/ipo/swara-baby-products-ipo/3186/",
+      "accessed_at": "2026-12-09T11:02:15.494740+00:00",
+      "sha256": "72be44c88d955c6344bee72e43d964a13b630d9387ce6fe2dcfe8096ba0247ee",
+      "file": "data/evidence/actuals/pending/2026-12-09_swara-baby-products_chittorgarh.72be44c88d955c63.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "NSE",
+      "quantity": "listing_price",
+      "bar_date": "2026-12-09",
+      "value": 112.1,
+      "url": "https://groww.in/blog/swara-baby-products-shares-list-at-a-premium-on-nse-and-bse",
+      "accessed_at": "2026-12-09T11:02:15.495493+00:00",
+      "sha256": "349ec81e6f021cdeeaaa3828a43235afb20b5e9eeb4887f7ce1cbc639d519810",
+      "file": "data/evidence/actuals/pending/2026-12-09_swara-baby-products_groww.349ec81e6f021cde.html"
+    }
+  ],
+  "snapshot_file": "2026-12-09_swara-baby-products_chittorgarh.72be44c88d955c63.html",
+  "snapshot_sha256": "72be44c88d955c6344bee72e43d964a13b630d9387ce6fe2dcfe8096ba0247ee",
+  "supersedes": null,
+  "written_at": "2026-12-09T11:02:15.496328+00:00"
+}
