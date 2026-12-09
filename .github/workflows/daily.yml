@@ -172,6 +172,9 @@ jobs:
           else
             echo "Step exited with non-zero status" > failed_step_reason.txt
           fi
+          if [ "${{ steps.run_daily.outcome }}" = "skipped" ]; then
+            echo "Daily capture did not start. Check closing forecasts, GMP snapshots and the accuracy tracker against the next successful run." >> failed_step_reason.txt
+          fi
 
           python scripts/manage_alerts.py --on-failure \
             --run-id "${{ github.run_id }}" \

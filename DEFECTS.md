@@ -191,4 +191,6 @@
 | D-185 | 35B | The watchdog could pass with a fresh daily run while Catalyst notification dispatches had stopped. Check notify.yml dispatch activity on main independently. | High | FIXED | 35B | tests/test_watchdog.py::test_watchdog_detects_missing_notification_dispatch |
 | D-186 | 35B | UTC-host calendar dates diverged from IST in macro enrichment and relative-date fixtures. Pin the app test date, use the IST helper for business dates and reject new unfrozen host-date reads in tests. | High | FIXED | 35B | tests/test_app.py::test_app_macro_enrichment_a01_date_and_market_data_unavailable and tests/test_clock_usage.py::test_no_unfrozen_host_date_in_tests |
 
+| D-187 | 36 | A pre-run failure raised an issue without identifying the skipped forecast, GMP and tracker capture. Include this impact in the existing failure issue. | Medium | FIXED | 36 | tests/test_phase36_recovery.py::test_skipped_daily_capture_is_in_failure_issue |
+
 * Note on D-107: D-107 had an orphan registry entry (v4.1.0-202611), found in the Part 2 audit and fixed here.
