@@ -10,7 +10,7 @@ Matangi Rubber's listing alert had no delivery by 11:47 IST on 9 December. The 8
 |:---|:---|:---|:---|:---|:---|:---|
 | Matangi Rubber | 2026-12-08 | ₹172.00 | ₹172.00 | 0.00% | +29.44% | +17.44% |
 
-The strict lifetime ledger has 14 verified forecasts, MAE 6.7036 percentage points and 11/14 directional agreement (78.6%). Including Paras gives 15 outcomes and MAE 6.6873 percentage points. The independent cohort is 1/30. The sub-20 windows are not evaluated. No performance claim, retraining or promotion is authorized before the independent cohort reaches 30. [Generated results](../../predictions/accuracy_summary.md)
+The strict lifetime ledger has 14 verified forecasts, MAE 6.7036 percentage points and 11/14 directional agreement (78.6%). Including the corrected Paras gain of 3.90% gives 15 outcomes, MAE 6.6873 percentage points and 11/15 directional agreement (73.3%). The independent cohort is 1/30. The sub-20 windows are not evaluated. No performance claim, retraining or promotion is authorized before the independent cohort reaches 30. [Generated results](../../predictions/accuracy_summary.md) · [Historical correction](../../predictions/outcome_corrections.csv)
 
 Six FORWARD rows await actuals. Swara Baby Products and Monomark Engineering (India) list on 9 December, Encube Ethicals on 10 December, and TMC Transformers (India), Travelstack Tech and Integris Medtech on 11 December. Gujarat Victory Forging received its closing-day preview on 9 December and is expected to list on 14 December. [Pre-listing report](../../predictions/pre_listing_predictions.md)
 
