@@ -26,9 +26,9 @@ The model was evaluated using a strict expanding walk-forward protocol across 20
 
 ### 4. Forward Test Status
 
-- **Verified forward headline** on 4 December 2026 was 13 eligible IPOs with MAE **4.9546 percentage points**. [Generated accuracy summary](predictions/accuracy_summary.md)
-- **Historical comparison** includes the grandfathered Paras outcome, bringing the total to 14 with MAE **5.0621 percentage points**. Foodlink contributed a verified 0.52% listing gain. Matangi Rubber has the remaining pending forecast among 15 logged FORWARD predictions.
-- **Independent evaluation** has 0 of 30 verified listings after 4 December 2026. Performance claims, retraining and promotion require the completed cohort. [Evaluation policy](docs/evaluation_policy.md)
+- **Verified forward headline** on 9 December 2026 was 14 eligible IPOs with MAE **6.7036 percentage points**. Direction matched on 11 of 14 listings (78.6%). [Generated accuracy summary](predictions/accuracy_summary.md)
+- **Historical comparison** includes the grandfathered Paras outcome, bringing the total to 15 with MAE **6.6873 percentage points**. Matangi Rubber opened on NSE at its ₹172 issue price. Six logged FORWARD predictions await verified outcomes. [Upcoming listings](predictions/pre_listing_predictions.md)
+- **Independent evaluation** has 1 of 30 verified listings after 4 December 2026. Performance claims, retraining and promotion require the completed cohort. [Evaluation policy](docs/evaluation_policy.md)
 
 ### 4a. Champion Replay and Live Accuracy Dashboard
 - **Live Dashboard (`dashboard/index.html`)**: [https://soul991.github.io/OPI/dashboard/](https://soul991.github.io/OPI/dashboard/) (GitHub Pages is inactive while the repository is private — `has_pages: false`, public URL returns HTTP 404; the live dashboard is committed at `dashboard/index.html` and checked via `scripts/verify_pages.py`'s private-repo local fallback).

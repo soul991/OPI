@@ -664,6 +664,27 @@ def parse_source_value_metadata(
     quantity = "open"
 
     exch_prices = _extract_exchange_column_table_open(text)
+    if not exch_prices and publisher == "Groww" and "flat" in text.lower():
+        # This article format quotes both venues. The first price is also the
+        # issue price, but only the explicit flat listing establishes an open.
+        prose = _extract_clean_visible_text(text)
+        flat = re.search(
+            r"\bshares listed (?:at )?flat at the IPO issue price of ₹\s*"
+            r"([\d,]+(?:\.\d+)?) apiece on the (NSE|BSE)\b",
+            prose, re.I,
+        )
+        if flat:
+            value = _parse_strict_price(flat[1])
+            if value is not None:
+                exch_prices[flat[2].upper()] = float(value)
+            other = re.match(
+                r"\.\s*On the (NSE|BSE), the stock opened at ₹\s*"
+                r"([\d,]+(?:\.\d+)?) per share\b", prose[flat.end():], re.I,
+            )
+            if other and other[1].upper() != flat[2].upper():
+                value = _parse_strict_price(other[2])
+                if value is not None:
+                    exch_prices[other[1].upper()] = float(value)
     if exch_prices:
         # Determine target exchange per Phase 20 exchange policy
         if preferred_exchange:
@@ -1860,6 +1881,7 @@ def _build_groww_candidate_urls(company: str) -> list[str]:
     """Build candidate Groww URLs across normalized, shortened, and raw legal slugs."""
     slugs = _company_slug_variants(company)
     patterns = (
+        "https://groww.in/blog/{slug}-shares-make-flat-debut-on-nse-at-ipo-price",
         "https://groww.in/blog/{slug}-shares-list-at-a-premium-on-nse-and-bse",
         "https://groww.in/blog/{slug}-shares-list-at-nse-bse",
         "https://groww.in/blog/{slug}-ipo-listing-news",

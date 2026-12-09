@@ -1,0 +1,13 @@
+claim,artifact,observed,result
+CI pushes on main,.github/workflows/ci.yml,main,PASS
+CI reviews and manual dispatch,.github/workflows/ci.yml,pull_request and workflow_dispatch,PASS
+Watchdog notification freshness,scripts/watchdog.py,36 hours on main filtered by actor,PASS
+No-expiry scoped token,catalyst/ENV_SETUP.md,soul991/OPI only,PASS
+Six-month grant review,catalyst/ENV_SETUP.md,5 June 2027,PASS
+Investigation preserved,audit_codex/16_telegram_investigation.md,7abbe99a357b29262e53410a30a7de5bd6ec4825,PASS
+Host-date regression guard,tests/test_clock_usage.py,test_no_unfrozen_host_date_in_tests,PASS
+Strict verified cohort,predictions/accuracy_summary.md,13,PASS
+Lifetime MAE in percentage points,predictions/accuracy_summary.md,4.9546,PASS
+Directional agreement,predictions/accuracy_summary.md,11/13,PASS
+Median absolute error and bias in pp,predictions/accuracy_summary.md,2.1200 and +1.3177,PASS
+Historical comparison including Paras,predictions/accuracy_summary.md,14 and 5.0621 pp,PASS

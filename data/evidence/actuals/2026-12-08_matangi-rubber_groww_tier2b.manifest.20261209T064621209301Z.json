@@ -1,0 +1,28 @@
+{
+  "company": "Matangi Rubber",
+  "listing_date": "2026-12-08",
+  "source_role": "tier2b_independent_second_source",
+  "source_name": "Groww Financial Research Listing News",
+  "source_url": "https://groww.in/blog/matangi-rubber-shares-make-flat-debut-on-nse-at-ipo-price",
+  "accessed_at": "2026-12-09T12:16:21.208729+05:30",
+  "http_status": 200,
+  "content_sha256": "01021f414872738685913ee4b14c32bff8295d3bb0955d38eb33a6fc1776aacc",
+  "snapshot_file": "2026-12-08_matangi-rubber_groww_tier2b.01021f4148727386.txt",
+  "snapshot_path": "data/evidence/actuals/2026-12-08_matangi-rubber_groww_tier2b.01021f4148727386.txt",
+  "snapshot_sha256": "01021f414872738685913ee4b14c32bff8295d3bb0955d38eb33a6fc1776aacc",
+  "exchange": "NSE",
+  "quantity": "open",
+  "source_publisher": "Groww",
+  "source_values": [
+    {
+      "publisher": "Groww",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-08",
+      "value": 172.0
+    }
+  ],
+  "parsed_listing_price": 172.0,
+  "supersedes": null,
+  "written_at": "2026-12-09T06:46:21.209301+00:00"
+}

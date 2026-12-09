@@ -1,0 +1,12 @@
+{
+  "publisher": "National Stock Exchange of India",
+  "source_url": "https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20261208_F_0000.csv.zip",
+  "access_date_ist": "2026-12-09",
+  "trade_date": "2026-12-08",
+  "snapshot_file": "BhavCopy_NSE_CM_0_0_0_20261208_F_0000.csv.zip",
+  "sha256": "0211a00fc7d9f50dd6a9c48647a25d99082b2da96e84637361d9877dd8a5a201",
+  "ISIN": "INE1DHT01017",
+  "TckrSymb": "MATANGI",
+  "SctySrs": "BE",
+  "OpnPric": "172.00"
+}

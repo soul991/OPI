@@ -1,0 +1,30 @@
+date_ist,dispatch_ist,stage,slot,actions_run,conclusion,reported_deliveries,ledger_rows,issuers
+2026-12-04,09:00,announce,scheduled,47259635301,success,1,1,Veritas Finance
+2026-12-04,11:30,listing,scheduled,47277939965,success,0,0,
+2026-12-04,11:45,preview,scheduled,47279852689,success,2,2,Swara Baby Products | Monomark Engineering (India)
+2026-12-04,16:30,listing,scheduled,47321113746,success,1,1,Foodlink F&B Holdings (India)
+2026-12-04,20:00,announce,scheduled,47354586544,success,0,0,
+2026-12-05,09:00,announce,scheduled,47473583812,success,0,0,
+2026-12-05,11:25,preview,extra dispatch,47486253589,success,0,0,
+2026-12-05,11:30,listing,scheduled,47486618969,success,0,0,
+2026-12-05,11:45,preview,scheduled,47487932370,success,0,0,
+2026-12-05,16:30,listing,scheduled,47512174715,success,0,0,
+2026-12-05,20:00,announce,scheduled,47530860105,success,0,0,
+2026-12-06,09:00,announce,scheduled,47603561021,success,1,1,Social Worth Technologies
+2026-12-06,11:30,listing,scheduled,47615703657,success,0,0,
+2026-12-06,11:45,preview,scheduled,47616962018,success,0,0,
+2026-12-06,16:30,listing,scheduled,47641399870,success,0,0,
+2026-12-06,20:00,announce,scheduled,47661191834,success,1,1,Lalbaba Engineering
+2026-12-07,09:00,announce,scheduled,47742794868,success,1,1,Oravel Stays (OYO)
+2026-12-07,11:30,listing,scheduled,47760378207,success,0,0,
+2026-12-07,11:45,preview,scheduled,47762286364,success,1,1,Encube Ethicals
+2026-12-07,16:30,listing,scheduled,47805651521,success,0,0,
+2026-12-07,20:00,announce,scheduled,47842622170,success,1,1,Atomberg Technologies
+2026-12-08,09:00,announce,scheduled,47979278150,success,0,0,
+2026-12-08,11:30,listing,scheduled,47998604138,success,0,0,
+2026-12-08,11:45,preview,scheduled,48000662027,success,3,3,TMC Transformers (India) | Travelstack Tech | Integris Medtech
+2026-12-08,16:30,listing,scheduled,48045338901,success,0,0,
+2026-12-08,20:00,announce,scheduled,48082121746,success,0,0,
+2026-12-09,09:00,announce,scheduled,48221334265,success,0,0,
+2026-12-09,11:30,listing,scheduled,48240258666,success,0,0,
+2026-12-09,11:45,preview,scheduled,48242245341,success,1,1,Gujarat Victory Forging
