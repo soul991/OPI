@@ -1,0 +1,11 @@
+{
+  "as_of_date": "2026-12-10",
+  "window_start": "2026-10-11",
+  "window_end": "2026-12-11",
+  "nifty_close": 25868.349609375,
+  "nifty_30d_ago_close": 25044.650390625,
+  "nifty_30d_return": 3.29,
+  "india_vix": 14.27,
+  "recent_ipo_avg_gain": 18.02,
+  "source": "yfinance"
+}
