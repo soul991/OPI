@@ -1748,3 +1748,29 @@ issue_price.value
 2026-12-10T11:32:28.706911+05:30,stage_listing,STAGE_LISTING,Encube Ethicals,SKIPPED_UNVERIFIED_OUTCOME,"Listing date 2026-12-10 is today, but market session is in progress (current IST: 11:32, required >= 16:00)."
 2026-12-10T16:33:03.400961+05:30,stage_listing,STAGE_LISTING,Monomark Engineering (India),SKIPPED_UNVERIFIED_OUTCOME,"Tier 2 primary source (MONOMARK.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-10, listing date 2026-12-09; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/monomark-engineering-ipo) unparseable price"
 2026-12-10T16:33:06.752548+05:30,stage_listing,STAGE_LISTING,Encube Ethicals,SKIPPED_UNVERIFIED_OUTCOME,Tier 2 primary source (ENCUBE.NS) failed: yfinance returned empty price history for ENCUBE.NS; Tier 2b fallback failed: Tier 2b Source A (Chittorgarh) unavailable: Could not extract listing opening price from second source; Tier 2b Source B (https://groww.in/ipo/encube-ethicals-ipo) unparseable price
+2026-12-11T04:37:44.153670+05:30,run_20261210_230744,START,ALL,STARTED,dry_run=False
+2026-12-11T04:37:50.484812+05:30,run_20261210_230744,DISCOVERY,Atomberg Technologies,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-15; score only post-close
+2026-12-11T04:37:50.509367+05:30,run_20261210_230744,DISCOVERY,Oravel Stays (OYO),SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-15; score only post-close
+2026-12-11T04:37:50.532173+05:30,run_20261210_230744,DISCOVERY,Social Worth Technologies,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-14; score only post-close
+2026-12-11T04:37:50.557359+05:30,run_20261210_230744,DISCOVERY,Lalbaba Engineering,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-14; score only post-close
+2026-12-11T04:37:50.581167+05:30,run_20261210_230744,DISCOVERY,InCred Holdings,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-11; score only post-close
+2026-12-11T04:37:50.604032+05:30,run_20261210_230744,DISCOVERY,Veritas Finance,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-11; score only post-close
+2026-12-11T04:39:13.926212+05:30,run_20261210_230744,RESEARCH_AGENT,Mehta Hitech Industries,STATS,provider=openrouter;model=nvidia/nemotron-3.5-super-vl:free;requests=1;proposed=2;grounded=2;grounding_rate=100.0
+2026-12-11T04:41:47.440526+05:30,run_20261210_230744,RESEARCH_AGENT,Milestone Gears,STATS,provider=openrouter;model=nvidia/nemotron-3.5-super-vl:free;requests=1;proposed=2;grounded=2;grounding_rate=100.0
+2026-12-11T04:41:51.249239+05:30,run_20261210_230744,DISCOVERY,TMC Transformers (India),SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-11T04:41:51.271247+05:30,run_20261210_230744,DISCOVERY,Travelstack Tech,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-11T04:41:51.293115+05:30,run_20261210_230744,DISCOVERY,Integris Medtech,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-11T04:41:51.314975+05:30,run_20261210_230744,DISCOVERY,Encube Ethicals,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-11T04:41:51.336864+05:30,run_20261210_230744,DISCOVERY,Swara Baby Products,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-11T04:41:51.358731+05:30,run_20261210_230744,DISCOVERY,Monomark Engineering (India),SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-11T04:41:51.380712+05:30,run_20261210_230744,DISCOVERY,Matangi Rubber,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-11T04:41:51.402586+05:30,run_20261210_230744,DISCOVERY,Foodlink F&B Holdings (India),SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-11T04:41:51.424396+05:30,run_20261210_230744,DISCOVERY,Mahanadi Coalfields,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-11T04:41:51.446846+05:30,run_20261210_230744,DISCOVERY,Crystal Crop Protection,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-11T04:41:51.468567+05:30,run_20261210_230744,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-11T04:41:59.058565+05:30,run_20261210_230744,ACTUALS,Monomark Engineering (India),SKIPPED_FETCH_FAILED,"Tier 2 primary source (MONOMARK.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-10, listing date 2026-12-09; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/monomark-engineering-ipo) unparseable price"
+2026-12-11T04:42:03.586700+05:30,run_20261210_230744,ACTUALS,Encube Ethicals,SKIPPED_FETCH_FAILED,Tier 2 primary source (ENCUBE.NS) failed: yfinance returned empty price history for ENCUBE.NS; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/encube-ethicals-ipo) unparseable price
+2026-12-11T04:42:03.733467+05:30,run_20261210_230744,MARKET_EVIDENCE,2026-12-09,RECORDED,Recorded Nifty evidence for 2026-12-09
+2026-12-11T04:42:03.843878+05:30,run_20261210_230744,MARKET_EVIDENCE,2026-12-10,SKIPPED_UNAVAILABLE,Market data unavailable for 2026-12-10
+2026-12-11T04:42:03.986430+05:30,run_20261210_230744,MARKET_EVIDENCE,2026-12-11,SKIPPED_UNAVAILABLE,Market data unavailable for 2026-12-11
+2026-12-11T04:42:07.726877+05:30,run_20261210_230744,FINISH,ALL,SUCCESS,

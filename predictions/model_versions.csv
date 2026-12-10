@@ -38,3 +38,9 @@ scored_at,company,listing_date,model_version,role,pred_gain_pct,pred_prob_gt10,b
 2026-12-10T02:56:01.493648+05:30,Gujarat Victory Forging,2026-12-14,v4.0.0-champion,champion,1.01,0.1643,False
 2026-12-10T02:56:01.493648+05:30,Gujarat Victory Forging,2026-12-14,v4.2.0-202611,shadow,0.52,0.0426,False
 2026-12-10T02:56:01.493648+05:30,Gujarat Victory Forging,2026-12-14,v4.3.0-202612,shadow,-1.09,0.055,False
+2026-12-11T04:39:14.625731+05:30,Mehta Hitech Industries,2026-12-15,v4.0.0-champion,champion,35.12,0.8669,False
+2026-12-11T04:39:14.625731+05:30,Mehta Hitech Industries,2026-12-15,v4.2.0-202611,shadow,43.96,0.9812,False
+2026-12-11T04:39:14.625731+05:30,Mehta Hitech Industries,2026-12-15,v4.3.0-202612,shadow,43.44,0.9335,False
+2026-12-11T04:41:47.516938+05:30,Milestone Gears,2026-12-15,v4.0.0-champion,champion,-4.65,0.0596,False
+2026-12-11T04:41:47.516938+05:30,Milestone Gears,2026-12-15,v4.2.0-202611,shadow,-5.68,0.0018,False
+2026-12-11T04:41:47.516938+05:30,Milestone Gears,2026-12-15,v4.3.0-202612,shadow,-6.4,0.0084,False

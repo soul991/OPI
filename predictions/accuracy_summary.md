@@ -1,6 +1,6 @@
 # Prediction accuracy
 
-Last updated (UTC reporting cutoff): 2026-12-09T18:30:00+00:00
+Last updated (UTC reporting cutoff): 2026-12-10T18:30:00+00:00
 
 Only the earliest eligible FORWARD prediction per IPO with verified evidence and a pre-listing timestamp counts. Direction compares positive versus non-positive gains. Interval coverage uses available recorded bounds.
 

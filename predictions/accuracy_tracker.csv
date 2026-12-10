@@ -23,7 +23,9 @@ Matangi Rubber,2026-12-08,BOTH,2026-12-04T08:48:59.149867+00:00,v4.0.0-champion,
 Swara Baby Products,2026-12-09,BOTH,2026-12-05T15:52:47.530244+00:00,v4.0.0-champion,-5.6,0.0346,,,RESOLVED,112.10,0.99,0,tier2b,data/evidence/actuals/2026-12-09_swara-baby-products_chittorgarh_tier2b.manifest.20261209T212610777235Z.json,VERIFIED_TIER2B_DUAL_SOURCE,-6.59,6.59,FALSE,,TRUE,FALSE,
 Monomark Engineering (India),2026-12-09,BOTH,2026-12-05T15:54:36.580609+00:00,v4.0.0-champion,34.48,0.9409,,,AWAITING_VERIFIED_ACTUAL,,,,,,UNVERIFIED,,,,,TRUE,FALSE,Missing verified evidence snapshot and manifest on disk
 Encube Ethicals,2026-12-10,BOTH,2026-12-07T20:00:33.312046+00:00,v4.0.0-champion,36.09,0.9505,,,AWAITING_VERIFIED_ACTUAL,,,,,,UNVERIFIED,,,,,TRUE,FALSE,Missing verified evidence snapshot and manifest on disk
-TMC Transformers (India),2026-12-11,BOTH,2026-12-08T18:51:17.871168+00:00,v4.0.0-champion,3.24,0.111,,,PENDING,,,,,,,,,,,TRUE,FALSE,
-Travelstack Tech,2026-12-11,BOTH,2026-12-08T18:52:39.527469+00:00,v4.0.0-champion,-5.23,0.0363,,,PENDING,,,,,,,,,,,TRUE,FALSE,
-Integris Medtech,2026-12-11,BOTH,2026-12-08T18:54:12.142986+00:00,v4.0.0-champion,0.36,0.0451,,,PENDING,,,,,,,,,,,TRUE,FALSE,
+TMC Transformers (India),2026-12-11,BOTH,2026-12-08T18:51:17.871168+00:00,v4.0.0-champion,3.24,0.111,,,AWAITING_VERIFIED_ACTUAL,,,,,,UNVERIFIED,,,,,TRUE,FALSE,Missing verified evidence snapshot and manifest on disk
+Travelstack Tech,2026-12-11,BOTH,2026-12-08T18:52:39.527469+00:00,v4.0.0-champion,-5.23,0.0363,,,AWAITING_VERIFIED_ACTUAL,,,,,,UNVERIFIED,,,,,TRUE,FALSE,Missing verified evidence snapshot and manifest on disk
+Integris Medtech,2026-12-11,BOTH,2026-12-08T18:54:12.142986+00:00,v4.0.0-champion,0.36,0.0451,,,AWAITING_VERIFIED_ACTUAL,,,,,,UNVERIFIED,,,,,TRUE,FALSE,Missing verified evidence snapshot and manifest on disk
 Gujarat Victory Forging,2026-12-14,BOTH,2026-12-09T21:26:01.493648+00:00,v4.0.0-champion,1.01,0.1643,,,PENDING,,,,,,,,,,,TRUE,FALSE,
+Mehta Hitech Industries,2026-12-15,BOTH,2026-12-10T23:09:14.625731+00:00,v4.0.0-champion,35.12,0.8669,,,PENDING,,,,,,,,,,,TRUE,FALSE,
+Milestone Gears,2026-12-15,BOTH,2026-12-10T23:11:47.516938+00:00,v4.0.0-champion,-4.65,0.0596,,,PENDING,,,,,,,,,,,TRUE,FALSE,

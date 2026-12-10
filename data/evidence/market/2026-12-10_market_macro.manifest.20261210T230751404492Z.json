@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-10",
+  "source": "yfinance",
+  "source_type": "unofficial",
+  "confidence": "medium",
+  "accessed_at": "2026-12-10T23:07:51.403965+00:00",
+  "sha256": "5455495a3ba1ca7c6fb67e094164d95e2a1f857fa484b2b421e340fc13f9623a",
+  "raw_file": "2026-12-10_market_macro.5455495a3ba1ca7c.raw",
+  "snapshot_file": "2026-12-10_market_macro.5455495a3ba1ca7c.raw",
+  "snapshot_sha256": "5455495a3ba1ca7c6fb67e094164d95e2a1f857fa484b2b421e340fc13f9623a",
+  "supersedes": "2026-12-10_market_macro.manifest.20261210T061737400278Z.json",
+  "written_at": "2026-12-10T23:07:51.404492+00:00"
+}
