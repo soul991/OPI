@@ -1,0 +1,34 @@
+{
+  "company": "Monomark Engineering (India)",
+  "listing_date": "2026-12-09",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (MONOMARK.NS) failed: yfinance returned empty price history for MONOMARK.NS; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/monomark-engineering-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-09",
+      "value": 77.0,
+      "url": "https://www.chittorgarh.com/ipo/monomark-engineering-ipo/2972/",
+      "accessed_at": "2026-12-10T06:02:28.700962+00:00",
+      "sha256": "9fc8ab9f994167582ef50d5ac0165bd5f0a0697e864fa273fd8f3bd203794261",
+      "file": "data/evidence/actuals/pending/2026-12-09_monomark-engineering-india_chittorgarh.9fc8ab9f99416758.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-09",
+      "value": null,
+      "url": "https://groww.in/ipo/monomark-engineering-ipo",
+      "accessed_at": "2026-12-10T06:02:28.701777+00:00",
+      "sha256": "d476f4b3b60f4d15a684bc12a3a57580ed2058ec6d18e2919b3ddb94a2624711",
+      "file": "data/evidence/actuals/pending/2026-12-09_monomark-engineering-india_groww.d476f4b3b60f4d15.html"
+    }
+  ],
+  "snapshot_file": "2026-12-09_monomark-engineering-india_chittorgarh.9fc8ab9f99416758.html",
+  "snapshot_sha256": "9fc8ab9f994167582ef50d5ac0165bd5f0a0697e864fa273fd8f3bd203794261",
+  "supersedes": "2026-12-09_monomark-engineering-india.manifest.20261209T212619127269Z.json",
+  "written_at": "2026-12-10T06:02:28.702759+00:00"
+}
