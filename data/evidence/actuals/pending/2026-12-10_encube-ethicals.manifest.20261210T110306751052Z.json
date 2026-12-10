@@ -1,0 +1,34 @@
+{
+  "company": "Encube Ethicals",
+  "listing_date": "2026-12-10",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (ENCUBE.NS) failed: yfinance returned empty price history for ENCUBE.NS; Tier 2b fallback failed: Tier 2b Source A (Chittorgarh) unavailable: Could not extract listing opening price from second source; Tier 2b Source B (https://groww.in/ipo/encube-ethicals-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-10",
+      "value": null,
+      "url": "https://www.chittorgarh.com/ipo/encube-ethicals-ipo/3211/",
+      "accessed_at": "2026-12-10T11:03:06.748280+00:00",
+      "sha256": "eae9ff52558c878de479536cf305d530f14f3aeae95cb1b17f7eb45b729d08bb",
+      "file": "data/evidence/actuals/pending/2026-12-10_encube-ethicals_chittorgarh.eae9ff52558c878d.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-10",
+      "value": null,
+      "url": "https://groww.in/ipo/encube-ethicals-ipo",
+      "accessed_at": "2026-12-10T11:03:06.749397+00:00",
+      "sha256": "44a81d023a84ff8b95937628e912f1d9f0226ef571b19fa43cbad9acbb79daf8",
+      "file": "data/evidence/actuals/pending/2026-12-10_encube-ethicals_groww.44a81d023a84ff8b.html"
+    }
+  ],
+  "snapshot_file": "2026-12-10_encube-ethicals_chittorgarh.eae9ff52558c878d.html",
+  "snapshot_sha256": "eae9ff52558c878de479536cf305d530f14f3aeae95cb1b17f7eb45b729d08bb",
+  "supersedes": null,
+  "written_at": "2026-12-10T11:03:06.751052+00:00"
+}

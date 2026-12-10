@@ -1,0 +1,45 @@
+{
+  "company": "Monomark Engineering (India)",
+  "listing_date": "2026-12-09",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (MONOMARK.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-10, listing date 2026-12-09; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/monomark-engineering-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-09",
+      "value": 77.0,
+      "url": "https://www.chittorgarh.com/ipo/monomark-engineering-ipo/2972/",
+      "accessed_at": "2026-12-10T11:03:03.396720+00:00",
+      "sha256": "26de58b67790c243bf1d80f1b6a13c0252ab54ed23343b4a406a85aa6019a95d",
+      "file": "data/evidence/actuals/pending/2026-12-09_monomark-engineering-india_chittorgarh.26de58b67790c243.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-09",
+      "value": null,
+      "url": "https://groww.in/ipo/monomark-engineering-ipo",
+      "accessed_at": "2026-12-10T11:03:03.397691+00:00",
+      "sha256": "87821e14615fe47568380104f6e43d7f93ee6a300c6cbe78fa9abc52837017d3",
+      "file": "data/evidence/actuals/pending/2026-12-09_monomark-engineering-india_groww.87821e14615fe475.html"
+    },
+    {
+      "publisher": "Yahoo Finance",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-09",
+      "value": null,
+      "url": "https://finance.yahoo.com/quote/MONOMARK.NS",
+      "accessed_at": "2026-12-10T11:03:03.398194+00:00",
+      "sha256": "f0a220a89717bc94c59aebad1c0efba1d0db976201615c00c476d70c8cd18e4a",
+      "file": "data/evidence/actuals/pending/2026-12-09_monomark-engineering-india_yahoo-finance.f0a220a89717bc94.json"
+    }
+  ],
+  "snapshot_file": "2026-12-09_monomark-engineering-india_chittorgarh.26de58b67790c243.html",
+  "snapshot_sha256": "26de58b67790c243bf1d80f1b6a13c0252ab54ed23343b4a406a85aa6019a95d",
+  "supersedes": "2026-12-09_monomark-engineering-india.manifest.20261210T060228702759Z.json",
+  "written_at": "2026-12-10T11:03:03.399430+00:00"
+}
