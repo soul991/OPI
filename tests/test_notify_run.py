@@ -59,7 +59,7 @@ def test_notify_workflow_concurrency_and_alerting():
     assert "group: opi-predictions-writer" in text
     assert "cancel-in-progress: false" in text
     failure_step = text.split("name: Alert on Failure", 1)[1]
-    assert "if: failure() && !inputs.preflight_only" in failure_step
+    assert "if: failure() && github.ref == 'refs/heads/main' && !inputs.preflight_only && !inputs.dry_run" in failure_step
     assert "manage_alerts.py --on-failure" in text
     assert "python -m opi.notify --message" not in text
 
