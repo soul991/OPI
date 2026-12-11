@@ -296,7 +296,7 @@ def test_notify_workflow_configuration():
     assert "git rebase --abort" in notify
     assert "exit 1" in notify
     # Dry run gating on commit_push
-    assert "github.event.inputs.dry_run != 'true'" in notify
+    assert "&& !inputs.dry_run" in notify
 
 
 def test_no_workflow_cron_uses_minute_zero_or_thirty():

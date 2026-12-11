@@ -37,6 +37,8 @@ permissions:
 
 jobs:
   run-notify:
+    # Candidate refs may verify routing or simulate it, never deliver live alerts.
+    if: github.ref == 'refs/heads/main' || inputs.preflight_only || inputs.dry_run
     runs-on: ubuntu-24.04
     env:
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -99,20 +101,28 @@ jobs:
           OPI_REVIEW_CHAT_ID: ${{ secrets.OPI_REVIEW_CHAT_ID }}
           OPI_VERDICT_TOKEN: ${{ secrets.OPI_VERDICT_TOKEN }}
           OPI_VERDICT_CHAT_ID: ${{ secrets.OPI_VERDICT_CHAT_ID }}
+          OPI_STAGE: ${{ inputs.stage }}
+          OPI_PREFLIGHT_ONLY: ${{ inputs.preflight_only }}
+          OPI_DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          if [ "${{ inputs.preflight_only }}" = "true" ]; then
+          set -euo pipefail
+          if [[ "$OPI_PREFLIGHT_ONLY" == true ]]; then
             exec python -m opi.notify_run --preflight
           fi
-          STAGE_ARG="${{ github.event.inputs.stage }}"
-          DRY_ARG=""
-          if [ "${{ github.event.inputs.dry_run }}" = "true" ] || [ "${{ github.event.inputs.dry_run }}" = true ]; then
-            DRY_ARG="--dry-run"
+          if [[ "$OPI_DRY_RUN" == true ]]; then
+            exec python -m opi.notify_run --stage "$OPI_STAGE" --dry-run
           fi
-          python -m opi.notify_run --stage "$STAGE_ARG" $DRY_ARG
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Live notification runs require main."
+            exit 1
+          fi
+          exec python -m opi.notify_run --stage "$OPI_STAGE"
 
       - name: Commit and Push State Updates
         id: commit_push
-        if: ${{ !cancelled() && (steps.run_notify_stage.outcome == 'success' || steps.run_notify_stage.outcome == 'failure') && !inputs.preflight_only && github.event.inputs.dry_run != 'true' && github.event.inputs.dry_run != true }}
+        if: ${{ !cancelled() && (steps.run_notify_stage.outcome == 'success' || steps.run_notify_stage.outcome == 'failure') && github.ref == 'refs/heads/main' && !inputs.preflight_only && !inputs.dry_run }}
+        env:
+          OPI_STAGE: ${{ inputs.stage }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -128,7 +138,7 @@ jobs:
           if git diff --staged --quiet; then
             echo "No state updates to commit."
           else
-            git commit -m "chore(auto): update alert state and preview logs [stage: ${{ github.event.inputs.stage }}] [skip ci]"
+            git commit -m "chore(auto): update alert state and preview logs [stage: $OPI_STAGE] [skip ci]"
             git checkout -- . 2>/dev/null || true
             git clean -fd 2>/dev/null || true
             SUCCESS=0
@@ -150,15 +160,17 @@ jobs:
           fi
 
       - name: Auto-close open failure alerts on success
-        if: success() && !inputs.preflight_only
+        if: success() && github.ref == 'refs/heads/main' && !inputs.preflight_only && !inputs.dry_run
         run: |
           python scripts/manage_alerts.py --on-success --run-id "${{ github.run_id }}" --workflow-name "notify.yml"
 
       - name: Alert on Failure
-        if: failure() && !inputs.preflight_only
+        if: failure() && github.ref == 'refs/heads/main' && !inputs.preflight_only && !inputs.dry_run
+        env:
+          OPI_STAGE: ${{ inputs.stage }}
         run: |
           python scripts/manage_alerts.py --on-failure \
             --run-id "${{ github.run_id }}" \
             --workflow-name "notify.yml" \
-            --failed-step "Alert Runner (${{ github.event.inputs.stage }})" \
-            --reason "Workflow notify.yml failed at stage ${{ github.event.inputs.stage }}. Run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            --failed-step "Alert Runner ($OPI_STAGE)" \
+            --reason "Workflow notify.yml failed at stage $OPI_STAGE. Run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
