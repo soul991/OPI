@@ -155,7 +155,7 @@ jobs:
           python scripts/manage_alerts.py --on-success --run-id "${{ github.run_id }}" --workflow-name "notify.yml"
 
       - name: Alert on Failure
-        if: failure()
+        if: failure() && !inputs.preflight_only
         run: |
           python scripts/manage_alerts.py --on-failure \
             --run-id "${{ github.run_id }}" \

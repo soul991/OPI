@@ -77,6 +77,8 @@ jobs:
 
       - name: Execute Daily Forward Test Runner
         id: run_daily
+        env:
+          OPI_REPORT_UNSCORED_CLOSINGS: ${{ github.ref == 'refs/heads/main' && 'true' || 'false' }}
         run: |
           set -o pipefail
           python -m opi.run_daily 2>&1 | tee step_output.txt

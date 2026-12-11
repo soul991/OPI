@@ -419,6 +419,7 @@ def test_utc_runner_evening_scoring_uses_ist_cutoff(tmp_path, monkeypatch):
 
     monkeypatch.setattr("opi.validate.validate_timing_and_leakage", spy_validate_timing)
     monkeypatch.setattr("opi.run_daily.validate_timing_and_leakage", spy_run_daily_timing)
+    monkeypatch.setenv("OPI_REPORT_UNSCORED_CLOSINGS", "true")
     monkeypatch.setattr("opi.run_daily.report_unscored_closing", lambda *args: True)
 
     # 1. validate_candidate_for_forward_logging without explicit scored_at

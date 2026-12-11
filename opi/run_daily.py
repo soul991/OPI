@@ -28,7 +28,7 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 
 
 def _alert_unscored_closings(candidates, log_path, run_log_path, run_id):
-    if not candidates:
+    if not candidates or os.environ.get("OPI_REPORT_UNSCORED_CLOSINGS") != "true":
         return
     scored = set()
     if log_path.exists():

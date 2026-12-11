@@ -277,3 +277,24 @@ def test_watchdog_alert_names_failing_check_from_reason_file(mock_gh, tmp_path):
     assert "4 days ago" in issue_body
     assert "diverge beyond 1.0%" in issue_body
 
+
+
+def test_missing_forecast_issue_survives_local_ledger_loss(monkeypatch):
+    from scripts import manage_alerts
+
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "soul991/OPI")
+    title = "Missing closing forecast: Example (2026-12-11)"
+    created = []
+    def github(args):
+        if args[0] == "api":
+            assert "--paginate" in args and "state=all" in args[2]
+            return subprocess.CompletedProcess(args, 0, stdout="\n".join(created))
+        assert args[:2] == ["issue", "create"]
+        created.append(args[args.index("--title") + 1])
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(manage_alerts, "run_gh_command", github)
+    for _ in range(2):
+        assert manage_alerts.report_unscored_closing("Example", "2026-12-08", "2026-12-11")
+    assert created == [title]
