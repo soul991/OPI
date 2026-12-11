@@ -128,45 +128,10 @@ jobs:
             done
           fi
 
-      - name: Stage public landing and documentation source
-        id: stage_pages_docs
-        if: github.ref == 'refs/heads/main' && steps.commit_and_push.outcome == 'success'
-        run: |
-          set -euo pipefail
-          mkdir .opi-pages-source
-          git archive HEAD README.md docs catalyst/ENV_SETUP.md \
-            predictions/accuracy_summary.md predictions/pre_listing_predictions.md \
-            predictions/accuracy_tracker.csv | tar -x -C .opi-pages-source
-          cat > .opi-pages-source/_config.yml <<'EOF'
-          theme: jekyll-theme-primer
-          plugins:
-            - jekyll-readme-index
-            - jekyll-relative-links
-          relative_links:
-            enabled: true
-          EOF
-
-      - name: Render the existing public landing and documentation routes
-        id: build_pages_docs
-        if: github.ref == 'refs/heads/main' && steps.stage_pages_docs.outcome == 'success'
-        uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697 # v1
-        with:
-          source: .opi-pages-source
-          destination: .opi-pages-build
-
-      - name: Stage the exact committed dashboard at its existing public path
+      - name: Build public Pages routes and stage the committed dashboard
         id: stage_pages
-        if: github.ref == 'refs/heads/main' && steps.build_pages_docs.outcome == 'success'
-        run: |
-          set -euo pipefail
-          for route in index.html docs/RUNBOOK.html docs/evaluation_policy.html predictions/accuracy_summary.html; do
-            test -s ".opi-pages-build/$route"
-          done
-          mkdir -p .opi-pages-build/dashboard
-          git show HEAD:dashboard/index.html > .opi-pages-build/dashboard/index.html
-          test -s .opi-pages-build/dashboard/index.html
-          dashboard_sha256=$(sha256sum .opi-pages-build/dashboard/index.html | cut -d ' ' -f 1)
-          echo "dashboard_sha256=$dashboard_sha256" >> "$GITHUB_OUTPUT"
+        if: github.ref == 'refs/heads/main' && steps.commit_and_push.outcome == 'success'
+        uses: ./.github/actions/prepare-pages
 
       - name: Package generated Pages site
         id: upload_pages
@@ -204,7 +169,7 @@ jobs:
             FAILED_STEP="Rebuild prediction accuracy tracker"
           elif [ "${{ steps.commit_and_push.outcome }}" = "failure" ]; then
             FAILED_STEP="Commit and Push Updated Predictions & Dashboard"
-          elif [ "${{ steps.stage_pages_docs.outcome }}" = "failure" ] || [ "${{ steps.build_pages_docs.outcome }}" = "failure" ] || [ "${{ steps.stage_pages.outcome }}" = "failure" ] || [ "${{ steps.upload_pages.outcome }}" = "failure" ]; then
+          elif [ "${{ steps.stage_pages.outcome }}" = "failure" ] || [ "${{ steps.upload_pages.outcome }}" = "failure" ]; then
             FAILED_STEP="Build or package public Pages site"
             printf '%s\n' 'Pages preparation failed after checkout; inspect the failed Pages step.' > step_output.txt
           elif [ "${{ steps.check_overdue_outcomes_and_coverage.outcome }}" = "failure" ]; then

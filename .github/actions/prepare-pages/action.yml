@@ -1,0 +1,49 @@
+name: Prepare the OPI Pages site
+description: Build the public landing and docs, stage the committed dashboard, and verify output routes
+outputs:
+  dashboard_sha256:
+    description: SHA-256 of the exact checked-in dashboard bytes staged for Pages
+    value: ${{ steps.stage_pages.outputs.dashboard_sha256 }}
+runs:
+  using: composite
+  steps:
+    - name: Stage public landing and documentation source
+      id: stage_pages_docs
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir .opi-pages-source
+        git archive HEAD README.md docs catalyst/ENV_SETUP.md \
+          predictions/accuracy_summary.md predictions/pre_listing_predictions.md \
+          predictions/accuracy_tracker.csv | tar -x -C .opi-pages-source
+        cat > .opi-pages-source/_config.yml <<'EOF'
+        theme: jekyll-theme-primer
+        plugins:
+          - jekyll-readme-index
+          - jekyll-relative-links
+        relative_links:
+          enabled: true
+        EOF
+        echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+    - name: Render the existing public landing and documentation routes
+      id: build_pages_docs
+      uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697 # v1
+      with:
+        source: .opi-pages-source
+        destination: .opi-pages-build
+        build_revision: ${{ steps.stage_pages_docs.outputs.revision }}
+
+    - name: Stage the exact committed dashboard at its existing public path
+      id: stage_pages
+      shell: bash
+      run: |
+        set -euo pipefail
+        for route in index.html docs/RUNBOOK.html docs/evaluation_policy.html predictions/accuracy_summary.html; do
+          test -s ".opi-pages-build/$route"
+        done
+        mkdir -p .opi-pages-build/dashboard
+        git show HEAD:dashboard/index.html > .opi-pages-build/dashboard/index.html
+        test -s .opi-pages-build/dashboard/index.html
+        dashboard_sha256=$(sha256sum .opi-pages-build/dashboard/index.html | cut -d ' ' -f 1)
+        echo "dashboard_sha256=$dashboard_sha256" >> "$GITHUB_OUTPUT"

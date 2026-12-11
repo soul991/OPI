@@ -22,16 +22,28 @@ def test_daily_packages_committed_dashboard_and_retains_public_landing(tmp_path)
     steps = generation["steps"]
     locations = {step.get("id"): i for i, step in enumerate(steps)}
     required = [
-        "run_daily", "commit_and_push", "stage_pages_docs", "build_pages_docs",
-        "stage_pages", "upload_pages", "check_overdue_outcomes_and_coverage",
+        "run_daily", "commit_and_push", "stage_pages", "upload_pages",
+        "check_overdue_outcomes_and_coverage",
     ]
     assert [locations[n] for n in required] == sorted(locations[n] for n in required)
     assert all("checkout@" not in step.get("uses", "")
                for step in steps[locations["run_daily"] + 1:locations["upload_pages"]])
     assert "/pages/builds" not in daily.read_text()
     assert all("refs/heads/main" in steps[locations[n]]["if"] for n in required[1:-1])
-    site = steps[locations["build_pages_docs"]]
-    assert site["with"] == {"source": ".opi-pages-source", "destination": ".opi-pages-build"}
+    shared_action = "./.github/actions/prepare-pages"
+    assert steps[locations["stage_pages"]]["uses"] == shared_action
+    ci = _load_workflow_yaml(ROOT / ".github/workflows/ci.yml")
+    smoke = [step for step in ci["jobs"]["verify"]["steps"] if step.get("uses") == shared_action]
+    assert len(smoke) == 1 and smoke[0]["if"] == "github.event_name == 'pull_request'"
+    ci_text = (ROOT / ".github/workflows/ci.yml").read_text()
+    assert "actions/upload-pages-artifact@" not in ci_text and "actions/deploy-pages@" not in ci_text
+    composite = _load_workflow_yaml(ROOT / ".github/actions/prepare-pages/action.yml")
+    action_steps = {step["id"]: step for step in composite["runs"]["steps"]}
+    site = action_steps["build_pages_docs"]
+    assert site["with"]["source"] == ".opi-pages-source"
+    assert site["with"]["destination"] == ".opi-pages-build"
+    assert site["with"]["build_revision"] == "${{ steps.stage_pages_docs.outputs.revision }}"
+    assert site["uses"].startswith("actions/jekyll-build-pages@")
     upload = steps[locations["upload_pages"]]
     assert upload["uses"].startswith("actions/upload-pages-artifact@")
     assert upload["with"]["path"] == site["with"]["destination"]
@@ -63,11 +75,11 @@ def test_daily_packages_committed_dashboard_and_retains_public_landing(tmp_path)
     dashboard.write_bytes(b"uncommitted bytes are not released")
 
     def run_step(step, **more):
-        result = subprocess.run(["bash", "-euc", steps[locations[step]]["run"]], cwd=tmp_path,
+        result = subprocess.run(["bash", "-euc", action_steps[step]["run"]], cwd=tmp_path,
                                 env=dict(env, **more), capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
 
-    run_step("stage_pages_docs")
+    run_step("stage_pages_docs", GITHUB_OUTPUT=str(tmp_path / "revision"))
     source = tmp_path / ".opi-pages-source"
     assert (source / "README.md").read_text() == docs["README.md"]
     assert (source / "catalyst/ENV_SETUP.md").is_file()

@@ -692,7 +692,9 @@ def test_pr_ci_is_read_only_and_runs_the_locked_suite():
     for step, action in [(checkout, "actions/checkout"), (setup, "actions/setup-python")]:
         assert re.fullmatch(action + r"@[0-9a-f]{40}", step["uses"])
         assert re.search(re.escape(step["uses"]) + r"\s+# v\d+\.\d+\.\d+", path.read_text())
-    assert [step["run"] for step in commands] == [
+    assert commands[-1]["uses"] == "./.github/actions/prepare-pages"
+    assert commands[-1]["if"] == "github.event_name == 'pull_request'"
+    assert [step["run"] for step in commands[:-1]] == [
         "python -m pip install --require-hashes -r requirements.lock",
         "python -m pytest -q",
         "python scripts/verify_all.py",
