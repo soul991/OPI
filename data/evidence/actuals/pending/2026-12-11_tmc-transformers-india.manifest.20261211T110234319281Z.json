@@ -1,0 +1,34 @@
+{
+  "company": "TMC Transformers (India)",
+  "listing_date": "2026-12-11",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (TMCINDIA.NS) failed: yfinance returned empty price history for TMCINDIA.NS; Tier 2b fallback failed: Tier 2b Source A (Chittorgarh) unavailable: Could not extract listing opening price from second source; Tier 2b Source B (https://groww.in/ipo/tmc-transformers-india-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-11",
+      "value": null,
+      "url": "https://www.chittorgarh.com/ipo/tmc-transformers-india-ipo/3177/",
+      "accessed_at": "2026-12-11T11:02:34.316898+00:00",
+      "sha256": "838c4aad912cc482f37b90e019e2e1370f1edef52bc3d10630cd8f0fe6b630f6",
+      "file": "data/evidence/actuals/pending/2026-12-11_tmc-transformers-india_chittorgarh.838c4aad912cc482.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-11",
+      "value": null,
+      "url": "https://groww.in/ipo/tmc-transformers-india-ipo",
+      "accessed_at": "2026-12-11T11:02:34.317929+00:00",
+      "sha256": "2bcb15133a569fb0b6d30ab48817178cc72021581a6848100c71147cccb74af3",
+      "file": "data/evidence/actuals/pending/2026-12-11_tmc-transformers-india_groww.2bcb15133a569fb0.html"
+    }
+  ],
+  "snapshot_file": "2026-12-11_tmc-transformers-india_chittorgarh.838c4aad912cc482.html",
+  "snapshot_sha256": "838c4aad912cc482f37b90e019e2e1370f1edef52bc3d10630cd8f0fe6b630f6",
+  "supersedes": null,
+  "written_at": "2026-12-11T11:02:34.319281+00:00"
+}

@@ -1,0 +1,34 @@
+{
+  "company": "Travelstack Tech",
+  "listing_date": "2026-12-11",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (TRAVELPLUS.NS) failed: yfinance returned empty price history for TRAVELPLUS.NS; Tier 2b fallback failed: Tier 2b Source A (Chittorgarh) unavailable: Could not extract listing opening price from second source; Tier 2b Source B (https://groww.in/ipo/travelstack-tech-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-11",
+      "value": null,
+      "url": "https://www.chittorgarh.com/ipo/travelstack-tech-ipo/2811/",
+      "accessed_at": "2026-12-11T11:02:37.848757+00:00",
+      "sha256": "7ea556aba8d6bdd5b73bb124988d3f3703397ee5a42797c502138cc9c05dfee7",
+      "file": "data/evidence/actuals/pending/2026-12-11_travelstack-tech_chittorgarh.7ea556aba8d6bdd5.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-11",
+      "value": null,
+      "url": "https://groww.in/ipo/travelstack-tech-ipo",
+      "accessed_at": "2026-12-11T11:02:37.849592+00:00",
+      "sha256": "be0dda6d185ac17fc5b61af4bcf82f214b57477777763d1d59a17d9730c1203a",
+      "file": "data/evidence/actuals/pending/2026-12-11_travelstack-tech_groww.be0dda6d185ac17f.html"
+    }
+  ],
+  "snapshot_file": "2026-12-11_travelstack-tech_chittorgarh.7ea556aba8d6bdd5.html",
+  "snapshot_sha256": "7ea556aba8d6bdd5b73bb124988d3f3703397ee5a42797c502138cc9c05dfee7",
+  "supersedes": null,
+  "written_at": "2026-12-11T11:02:37.850864+00:00"
+}
