@@ -27,6 +27,7 @@ def case(tmp_path):
     write_csv(data / "ipo_master.csv", ["company", "listing_date", "listing_price"], [])
     write_csv(data / "master_corrections.csv", ["company", "listing_date", "column"], [])
     write_csv(pred / "outcome_corrections.csv", CORRECTIONS_COLUMNS, [])
+    write_csv(pred / "missed_forward.csv", ["company", "listing_date"], [])
     row = dict(company="Fixture Co", listing_date="2026-11-20", scored_at="2026-11-18T13:00:00Z",
                pred_gain_pct=17, actual_gain_pct=20, pred_prob_gt10=.8, status="FORWARD",
                features_snapshot_json=json.dumps({"issue_price": 100, "_model_version": "v-test",

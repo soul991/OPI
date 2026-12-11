@@ -1,7 +1,7 @@
 # Retraining Governance & Champion-Challenger Policy
 
 > Governs model retraining, validation standards, and promotion workflows for the OPI system.  
-> Non-negotiable: Automatic retraining or silent in-place promotion in continuous integration (CI) is strictly prohibited.
+> Automatic registration, champion replacement, or any training before the reserved forward cohort is complete is prohibited. The isolated one-time artifact fit below does not register or promote a model.
 
 ---
 
@@ -95,3 +95,26 @@ Following Audit Finding `A08` and Governance Decision `D-156` (`docs/audits/gove
 5. **Manual Environment Gate & Pull Request Promotion (Zero Direct CI Push to `main`)**: Execution of row promotion (`python scripts/promote_forward_rows.py --apply`), shadow registration, and prospective champion promotion (`OPI_PROMOTION_APPROVED=1 python -m opi.retrain --execute`) occurs ONLY in `.github/workflows/monthly_retrain.yml` job `model-promotion`, which is gated by `if: github.event_name == 'workflow_dispatch'` and GitHub Environment `model-promotion` (requiring human reviewer approval). Upon passing `pytest -q` and `scripts/verify_all.py`, the job commits to a dedicated automation branch and opens a Pull Request onto `main` via `gh pr create` (including the `promote_forward_rows.py` dry-run rejection summary in the PR body). Direct CI pushes to `main` from `monthly_retrain.yml` are strictly prohibited.
 6. **Defense-in-Depth Execution Gate (`opi/retrain.py`)**: `python -m opi.retrain` defaults to strictly read-only dry-run mode (never modifying `model/registry.json`, `model/challengers/`, or `model/promotions_log.csv`). Passing `--execute` enforces `validate_execute_environment()`: it refuses execution (`RuntimeError` / exit code `1`) whenever `GITHUB_EVENT_NAME=schedule` (even if `OPI_PROMOTION_APPROVED=1` is set) or unless `OPI_PROMOTION_APPROVED=1` is explicitly set.
 
+
+## 7. One-time reserved-cohort challenger artifact
+
+The first 30 mainboard listing slots after 4 December 2026 still follow the
+[independent cohort policy](evaluation_policy.md). Daily automation already
+maintains [one model-performance CSV](../predictions/accuracy_tracker.csv)
+and the [summary](../predictions/accuracy_summary.md). The reserved numerator is
+separate from the descriptive lifetime count; an occupied slot without an eligible
+pre-listing forecast or verified opening cannot be replaced by a later IPO.
+
+On the default branch, the reserved-cohort workflow revalidates original
+snapshots and correction-aware outcomes every evening, independently of the
+monthly workflow. Once all 30 reserved results qualify, it records a durable
+GitHub issue claim before fitting a challenger on training data that excludes
+both the holdout and the reserved cohort. The model binary and its provenance
+receipt are retained as a GitHub Actions artifact for 30 days. The job does not
+change the live registry, training data, forecast ledger, or champion.
+
+Closing the claim issue does not re-arm training. Leave the claim in place and
+review the run if execution was interrupted or failed. A subsequent correction
+does not silently retrain; review the candidate against the new evidence before
+use. The protected manual model-promotion workflow and all paired-forward
+evaluation thresholds are unchanged.

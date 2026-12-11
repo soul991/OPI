@@ -547,7 +547,7 @@ def test_scheduled_workflows_forbid_execute_apply_and_promotion_env():
                         f"must not contain '{token}'"
                     )
 
-    assert scheduled_names == {"canary.yml", "daily.yml", "monthly_retrain.yml", "watchdog.yml"}
+    assert scheduled_names == {"canary.yml", "daily.yml", "forward_cohort_training.yml", "monthly_retrain.yml", "watchdog.yml"}
 
 
 def test_scheduled_read_only_workflows_forbid_git_mutations_and_enforce_permissions():

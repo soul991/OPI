@@ -1,6 +1,8 @@
 # Prediction accuracy
 
-Last updated (UTC reporting cutoff): 2026-12-10T18:30:00+00:00
+Listing reporting date (IST): 2026-12-11
+
+Reserved cohort after 2026-12-04: **2/30 verified** (7/30 listing slots observed). Early results are descriptive; later IPOs cannot replace a missed slot.
 
 Only the earliest eligible FORWARD prediction per IPO with verified evidence and a pre-listing timestamp counts. Direction compares positive versus non-positive gains. Interval coverage uses available recorded bounds.
 

@@ -9,7 +9,7 @@ import os
 import statistics
 import sys
 import tempfile
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from opi.evaluation_policy import COHORT_SIZE, CUTOFF, cohort_key, cohort_snapshot
 from opi.outcomes import effective_outcome, load_corrections
 from scripts.apply_master_price_corrections import compute_listing_gain_pct
 from scripts.forward_mae import _extract_outcome_source
@@ -29,7 +30,7 @@ COLUMNS = (
     "pred_prob_gt10 interval_low_pct interval_high_pct status actual_listing_price "
     "actual_gain_pct actual_label_good actual_source evidence_file verification_status "
     "error_pct abs_error_pct direction_correct within_interval prediction_made_before_listing "
-    "outcome_corrected notes"
+    "outcome_corrected cohort_slot cohort_status cohort_counted notes"
 ).split()
 
 
@@ -145,8 +146,11 @@ def convert(row, root, corrections, master, price_changes, as_of):
     return result
 
 
-def summary(groups, as_of):
-    lines = ["# Prediction accuracy", "", f"Last updated (UTC reporting cutoff): {as_of.isoformat()}", "",
+def summary(groups, snapshot):
+    lines = ["# Prediction accuracy", "", f"Listing reporting date (IST): {snapshot.day.isoformat()}", "",
+             (f"Reserved cohort after {CUTOFF}: **{len(snapshot.verified)}/{COHORT_SIZE} verified** "
+              f"({len(snapshot.reserved)}/{COHORT_SIZE} listing slots observed). Early results are descriptive; "
+              "later IPOs cannot replace a missed slot."), "",
              "Only the earliest eligible FORWARD prediction per IPO with verified evidence and a pre-listing timestamp counts. Direction compares positive versus non-positive gains. Interval coverage uses available recorded bounds.", "",
              "| Cohort | n | MAE (pp) | Median absolute error (pp) | Bias (pp) | Direction | Within interval |",
              "|---|---:|---:|---:|---:|---:|---:|"]
@@ -189,18 +193,55 @@ def collect_accuracy(root, day):
     return records, list(eligible.values()), published_errors
 
 
+def annotate_cohort(records, snapshot):
+    """Tag the canonical cohort in the existing tracker, including slots without forecasts."""
+    positions = {key: i for i, key in enumerate(snapshot.reserved, start=1)}
+    seen, counted = set(), set()
+    for source_status, row in records:
+        key = cohort_key(row)
+        if key not in positions:
+            continue
+        seen.add(key)
+        verified = snapshot.verified.get(key)
+        qualifies = (
+            verified is not None and key not in counted and source_status == "FORWARD"
+            and row["status"] == "RESOLVED" and row["prediction_made_before_listing"] == "TRUE"
+            and row["predicted_at_utc"] == verified["predicted_at_utc"]
+            and row["predicted_gain_pct"] == number(verified["pred_gain_pct"])
+        )
+        if qualifies:
+            counted.add(key)
+        row.update(
+            cohort_slot=positions[key], cohort_status="VERIFIED" if verified else "AWAITING_ELIGIBLE_RESULT",
+            cohort_counted=flag(qualifies),
+        )
+    for key, issuer in snapshot.reserved.items():
+        if key in seen:
+            continue
+        row = dict.fromkeys(COLUMNS, "")
+        row.update(
+            company=issuer, listing_date=str(key[0]), status="MISSED_FORWARD",
+            verification_status="UNVERIFIED", prediction_made_before_listing="FALSE",
+            cohort_slot=positions[key], cohort_status="AWAITING_ELIGIBLE_RESULT", cohort_counted="FALSE",
+            notes="Reserved listing with no recorded forward forecast",
+        )
+        records.append(("MISSED_FORWARD", row))
+    records.sort(key=lambda item: (item[1]["listing_date"], item[1]["predicted_at_utc"], item[1]["company"]))
+
+
 def build(root=ROOT, as_of=None):
     root = Path(root).resolve()
     day = as_of or datetime.now(IST).date()
-    cutoff = datetime.combine(day, time.min, IST).astimezone(timezone.utc)
     pred = root / "predictions"
     records, rows, published_errors = collect_accuracy(root, day)
+    snapshot = cohort_snapshot(root, day)
+    annotate_cohort(records, snapshot)
     buf = io.StringIO(newline="")
     writer = csv.DictWriter(buf, fieldnames=COLUMNS, lineterminator="\n")
     writer.writeheader()
     writer.writerows(r for _, r in records)
     atomic_write(pred / "accuracy_tracker.csv", buf.getvalue())
-    report = summary([("All", rows), ("Last 5", rows[-5:]), ("Last 10", rows[-10:])], cutoff)
+    report = summary([("All", rows), ("Last 5", rows[-5:]), ("Last 10", rows[-10:])], snapshot)
     if published_errors:
         report += (f"\nPublished forward-report comparison: n={len(published_errors)}, "
                    f"MAE={statistics.mean(published_errors):.4f} pp. This comparison includes "
