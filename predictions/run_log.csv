@@ -1774,3 +1774,8 @@ issue_price.value
 2026-12-11T04:42:03.843878+05:30,run_20261210_230744,MARKET_EVIDENCE,2026-12-10,SKIPPED_UNAVAILABLE,Market data unavailable for 2026-12-10
 2026-12-11T04:42:03.986430+05:30,run_20261210_230744,MARKET_EVIDENCE,2026-12-11,SKIPPED_UNAVAILABLE,Market data unavailable for 2026-12-11
 2026-12-11T04:42:07.726877+05:30,run_20261210_230744,FINISH,ALL,SUCCESS,
+2026-12-11T11:33:17.149931+05:30,stage_listing,STAGE_LISTING,Monomark Engineering (India),SKIPPED_UNVERIFIED_OUTCOME,"Tier 2 primary source (MONOMARK.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-11, listing date 2026-12-09; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/monomark-engineering-ipo) unparseable price"
+2026-12-11T11:33:22.692331+05:30,stage_listing,STAGE_LISTING,Encube Ethicals,SKIPPED_UNVERIFIED_OUTCOME,Tier 2 primary source (ENCUBE.NS) failed: yfinance returned empty price history for ENCUBE.NS; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/encube-ethicals-ipo) unparseable price
+2026-12-11T11:33:22.696828+05:30,stage_listing,STAGE_LISTING,TMC Transformers (India),SKIPPED_UNVERIFIED_OUTCOME,"Listing date 2026-12-11 is today, but market session is in progress (current IST: 11:33, required >= 16:00)."
+2026-12-11T11:33:22.700504+05:30,stage_listing,STAGE_LISTING,Travelstack Tech,SKIPPED_UNVERIFIED_OUTCOME,"Listing date 2026-12-11 is today, but market session is in progress (current IST: 11:33, required >= 16:00)."
+2026-12-11T11:33:22.704144+05:30,stage_listing,STAGE_LISTING,Integris Medtech,SKIPPED_UNVERIFIED_OUTCOME,"Listing date 2026-12-11 is today, but market session is in progress (current IST: 11:33, required >= 16:00)."
