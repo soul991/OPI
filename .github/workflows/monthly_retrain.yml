@@ -68,17 +68,19 @@ jobs:
           python scripts/verify_all.py
 
       - name: Auto-close open failure alerts on success
-        if: success()
+        if: github.ref == 'refs/heads/main' && success()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if [ "${GITHUB_REF:-}" != "refs/heads/main" ]; then exit 0; fi
           python scripts/manage_alerts.py --on-success --run-id "${{ github.run_id }}" --workflow-name "monthly_retrain.yml" || true
 
       - name: Alert on Failure (D-091, D-107, M-1)
-        if: failure()
+        if: github.ref == 'refs/heads/main' && failure()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if [ "${GITHUB_REF:-}" != "refs/heads/main" ]; then exit 0; fi
           python scripts/manage_alerts.py --on-failure \
             --run-id "${{ github.run_id }}" \
             --workflow-name "monthly_retrain.yml" \
@@ -98,7 +100,7 @@ jobs:
 
   model-promotion:
     needs: monthly-shadow-audit
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     environment: model-promotion
     runs-on: ubuntu-24.04
     permissions:
@@ -107,6 +109,14 @@ jobs:
       issues: write
 
     steps:
+      - name: Require exact main ref for promotion
+        run: |
+          # Actions string comparisons ignore case; verify the exact branch before any mutation.
+          if [ "${GITHUB_REF:-}" != "refs/heads/main" ]; then
+            echo "Model promotion requires refs/heads/main." >&2
+            exit 1
+          fi
+
       - name: Check out repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
