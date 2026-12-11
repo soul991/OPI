@@ -30,7 +30,7 @@ def test_format_listing_message_hd_fire():
     )
     assert "🔔 OPI Result: HD Fire Protect Limited" in msg
     assert "• Issue Price: ₹271.00" in msg
-    assert "• Official Listing Open: ₹334.40" in msg
+    assert "• Verified Listing Open: ₹334.40" in msg
     assert "• Actual Listing Gain: +23.39%" in msg
     assert "• Profit / Loss per Lot: +₹3,487.00 (55 shares)" in msg
     assert "• Raw GMP at Close: +25.00% (Error: 1.61 pp)" in msg
@@ -492,3 +492,16 @@ def test_concurrent_listing_sends_only_once(tmp_path, listing_evidence):
         assert len(first.result()) == 1
         assert second == []
         assert send.call_count == 1
+
+
+def test_listing_status_does_not_misrepresent_secondary_publishers_as_exchange():
+    message = format_listing_message(
+        company="Sample Ltd", issue_price=100.0, listing_open=110.0,
+        actual_gain_pct=10.0, lot_size=10, exchange="NSE", raw_gmp=None,
+        model_final=8.0, preview_est=None, provenance_tier="2b",
+        provenance_digest="VERIFIED",
+    )
+    assert "Verified Listing Open: ₹110.00 (Exchange: NSE)" in message
+    assert "Status: Listing outcome verified against recorded evidence" in message
+    assert "Tier 2b" in message
+    assert "Official Exchange Listing Verified" not in message
