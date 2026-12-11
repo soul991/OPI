@@ -10,6 +10,7 @@ import argparse
 import csv
 import math
 import os
+import re
 import sys
 from datetime import datetime, date
 from pathlib import Path
@@ -23,8 +24,26 @@ from opi.score import score_ipo
 from opi.log import append_prediction_log, append_run_log, get_write_timestamp, LOG_PATH, RUN_LOG_PATH
 from opi.actuals import execute_two_tier_outcome_chain
 from opi.report import render_dashboard_html
+from opi.notify import sanitize_text
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
+
+
+def _outcome_diagnostic(outcome):
+    """Report only compact, selected fields; raw provider payloads stay in evidence."""
+    status = outcome.get("status")
+    if not isinstance(status, str) or not re.fullmatch(r"[A-Z0-9_]{3,50}", status):
+        status = "UNKNOWN_OUTCOME_STATUS"
+    reason = outcome.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        return status, "No outcome diagnostic available; check the evidence."
+    if re.search(r"<(?:!doctype\b|/?[A-Z][A-Z0-9:-]*(?:\s|>|/))", reason, re.IGNORECASE):
+        return status, "Provider returned markup; check the saved pending evidence."
+    secrets = [os.environ.get(key, "") for key in (
+        "OPENROUTER_API_KEY", "GH_TOKEN", "GITHUB_TOKEN", "TELEGRAM_BOT_TOKEN"
+    )]
+    reason = " ".join(sanitize_text(reason, secrets).split())
+    return status, reason[:350]
 
 
 def _alert_unscored_closings(candidates, log_path, run_log_path, run_id):
@@ -250,7 +269,7 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
                 company=comp_name,
                 log_path=target_log,
             )
-            st = outcome_res.get("status")
+            st, reason = _outcome_diagnostic(outcome_res)
             if st == "RECORDED":
                 price = outcome_res.get("official_opening_price")
                 gain = outcome_res.get("actual_gain_pct")
@@ -262,28 +281,28 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
                     run_log_path=target_run_log,
                 )
             elif st == "SKIPPED_MARKET_IN_PROGRESS":
-                print(f"    In progress: {outcome_res.get('reason')}")
+                print(f"    In progress: {reason}")
             elif st == "SKIPPED_ALREADY_RECORDED":
                 print(f"    Already recorded: {comp_name}")
             elif st == "PENDING_REVIEW":
-                print(f"    PENDING_REVIEW: {outcome_res.get('reason')}")
+                print(f"    PENDING_REVIEW: {reason}")
                 append_run_log(
                     run_id, "ACTUALS", comp_name, "PENDING_REVIEW",
-                    outcome_res.get("reason", "Sources disagree or second source missing"),
+                    reason,
                     run_log_path=target_run_log,
                 )
             elif st in ("SKIPPED_FETCH_FAILED", "SKIPPED_NO_MATCH"):
-                print(f"    {st}: {outcome_res.get('reason')}")
+                print(f"    {st}: {reason}")
                 append_run_log(
                     run_id, "ACTUALS", comp_name, st,
-                    outcome_res.get("reason", "Fetch failed or no symbol match"),
+                    reason,
                     run_log_path=target_run_log,
                 )
             else:
-                print(f"    Outcome chain returned: {outcome_res}")
+                print(f"    {st}: {reason}")
                 append_run_log(
                     run_id, "ACTUALS", comp_name, "SKIPPED_FETCH_FAILED",
-                    outcome_res.get("reason", "Unknown outcome result"),
+                    f"{st}: {reason}",
                     run_log_path=target_run_log,
                 )
 
