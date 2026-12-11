@@ -43,15 +43,17 @@ jobs:
           python -m pytest -q
 
       - name: Alert on Failure
-        if: failure()
+        if: github.ref == 'refs/heads/main' && failure()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if [ "${GITHUB_REF:-}" != "refs/heads/main" ]; then exit 0; fi
           python scripts/manage_alerts.py --on-failure --run-id "${{ github.run_id }}" --workflow-name "canary.yml" --failed-step "Unpinned pytest execution" --reason "Canary build detected upstream dependency breakage"
 
       - name: Close Open Alerts on Success
-        if: success()
+        if: github.ref == 'refs/heads/main' && success()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if [ "${GITHUB_REF:-}" != "refs/heads/main" ]; then exit 0; fi
           python scripts/manage_alerts.py --on-success --run-id "${{ github.run_id }}" --workflow-name "canary.yml"

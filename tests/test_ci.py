@@ -537,7 +537,7 @@ def test_scheduled_workflows_forbid_execute_apply_and_promotion_env():
 
         for job_name, job in data["jobs"].items():
             # Skip strictly manual-only jobs explicitly gated to workflow_dispatch
-            if str(job.get("if", "")).strip() == "github.event_name == 'workflow_dispatch'":
+            if str(job.get("if", "")).strip() == "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'":
                 continue
             for idx, step in enumerate(job["steps"]):
                 blob = _step_blob(step)
@@ -610,7 +610,7 @@ def test_promotion_gate_and_manual_only_workflows():
     assert "schedule" in retrain_on and "workflow_dispatch" in retrain_on
 
     promo_job = retrain_data["jobs"]["model-promotion"]
-    assert str(promo_job.get("if", "")).strip() == "github.event_name == 'workflow_dispatch'"
+    assert str(promo_job.get("if", "")).strip() == "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
     assert promo_job.get("environment") == "model-promotion"
     needs = promo_job.get("needs")
     assert needs == "monthly-shadow-audit" or (isinstance(needs, list) and "monthly-shadow-audit" in needs)
