@@ -17,6 +17,7 @@ from opi.discover import discover_ipos
 from opi.ingest import DEFAULT_HEADERS, parse_chittorgarh_overview
 from opi.net_guard import NetworkGuardError, SAFE_UI_NET_ERROR, guarded_get
 from opi.notify import send_telegram, stage_route
+from opi.validate import validate_mainboard_issue_class
 
 logger = logging.getLogger(__name__)
 
@@ -224,12 +225,12 @@ def run_announce_stage(
         close_date = str(cand.get("close_date") or "").strip()
         listing_date = str(cand.get("listing_date") or "").strip()
         status = str(cand.get("status") or "").upper()
-        ipo_type = str(cand.get("type") or "Mainboard")
 
         # Inclusions: Mainboard only, UPCOMING or BIDDING_OPEN, must have valid dates
         if not company or not close_date:
             continue
-        if ipo_type and "sme" in ipo_type.lower():
+        eligible, _ = validate_mainboard_issue_class(cand)
+        if not eligible:
             continue
         if status in ("LISTED", "SKIPPED_ALREADY_LISTED", "CLOSED_UNLISTED"):
             continue

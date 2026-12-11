@@ -21,6 +21,7 @@ The following are **not** fresh mainboard IPOs and must be excluded:
 - **Re-listings**: Companies that delisted and re-listed.
 - **Withdrawn/cancelled issues**: Issues that were fully withdrawn before allotment or listing.
 - **SME IPOs**: Issues listed on the SME platform of NSE or BSE.
+- **InvITs and REITs**: Infrastructure and real-estate investment-trust units, including private-to-public conversions, are not first-time equity-share listings.
 
 ## Automated Audit Flags
 

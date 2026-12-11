@@ -164,25 +164,32 @@ def validate_ipo_features(features: Dict[str, Any]) -> Tuple[bool, List[str]]:
     return len(issues) == 0, issues
 
 
-def validate_mainboard_eligibility(features: Dict[str, Any]) -> Tuple[bool, List[str]]:
-    """Validate that the candidate issue is an Indian Mainboard IPO (not SME, FPO, or rights issue)."""
+def validate_mainboard_issue_class(features: Dict[str, Any]) -> Tuple[bool, List[str]]:
+    """Reject explicitly non-equity-mainboard issue classes before discovery or alerting."""
     issues = []
     company = str(features.get("company", "")).lower()
-    notes = str(features.get("notes", "")).lower()
+    notes = " ".join(str(features.get(key) or "") for key in ("notes", "type")).lower()
     exchange = str(features.get("exchange", "")).upper()
     
-    # 1. Reject explicit SME / FPO keywords with whole-word boundaries (M-14)
-    for keyword in ["sme", "fpo", "rights issue", "invit", "reit"]:
+    # Whole-word, case-insensitive checks avoid rejecting an issuer such as Cosmetics Ltd.
+    for keyword in ("sme", "fpo", "rights issue", "invit", "reit", "infrastructure investment trust", "real estate investment trust"):
         pattern = r"\b" + re.escape(keyword) + r"\b"
         if re.search(pattern, company, re.IGNORECASE) or f"({keyword})" in company:
             issues.append(f"Company name contains '{keyword}', indicating non-mainboard issue")
         if re.search(pattern, notes, re.IGNORECASE):
             issues.append(f"Notes indicate non-mainboard issue category: '{keyword}'")
 
-    if re.search(r"\bsme\b", exchange, re.IGNORECASE):
+    if re.search(r"\b(?:sme|emerge)\b", exchange, re.IGNORECASE):
         issues.append(f"Exchange '{exchange}' indicates SME segment")
 
-    # 2. Mainboard minimum capital / issue size check
+    return len(issues) == 0, issues
+
+
+def validate_mainboard_eligibility(features: Dict[str, Any]) -> Tuple[bool, List[str]]:
+    """Validate issue class plus numeric Mainboard scoring eligibility."""
+    _, issues = validate_mainboard_issue_class(features)
+
+    # Mainboard minimum capital / issue size check
     issue_size = features.get("issue_size_cr")
     if issue_size is not None and pd.notna(issue_size):
         try:

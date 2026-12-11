@@ -1,7 +1,7 @@
 """Mainboard IPO discovery module.
 
 Discovers active, upcoming, and closed-unlisted Mainboard IPOs from official/aggregator
-sources. Enforces inclusion criteria (Mainboard only; excludes SME, FPO, Rights Issues).
+sources. Enforces inclusion criteria (Mainboard equity only; excludes SME, FPO, rights issues, InvITs and REITs).
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from bs4 import BeautifulSoup
 
 from opi.ingest import normalize_url, resolve_verified_cached_snapshot, url_cache_hash
 from opi.net_guard import NetworkGuardError, SAFE_UI_NET_ERROR, guarded_get
+from opi.validate import validate_mainboard_issue_class
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_HEADERS = {
@@ -272,12 +273,10 @@ def parse_discovery_html(
         issue_size_str = cell_texts[5] if len(cell_texts) > 5 else ""
         ipo_type = cell_texts[6].lower() if len(cell_texts) > 6 else ""
 
-        full_row_text = " ".join(cell_texts).lower()
-        if "sme" in full_row_text or "emerge" in full_row_text:
-            continue
-        if "fpo" in full_row_text or "rights" in full_row_text:
-            continue
-        if ipo_type and "sme" in ipo_type:
+        eligible, _ = validate_mainboard_issue_class(
+            {"company": company, "type": ipo_type, "exchange": " ".join(cell_texts[6:])}
+        )
+        if not eligible:
             continue
 
         try:
@@ -372,7 +371,8 @@ def parse_discovery_html(
                 continue
             comp = a.get_text(strip=True)
             href = a.get("href", "")
-            if "sme" in href.lower() or "fpo" in href.lower():
+            eligible, _ = validate_mainboard_issue_class({"company": comp, "type": href})
+            if not eligible:
                 continue
             url = f"https://www.chittorgarh.com{href}" if href.startswith("/") else href
             row_text = tr.get_text(" | ", strip=True)
