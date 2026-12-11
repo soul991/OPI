@@ -21,7 +21,7 @@ from opi.actuals import execute_two_tier_outcome_chain
 from opi.alert_state import already_sent, claim_alert, record_alert_sent
 from opi.discover import get_today_ist
 from opi.log import append_run_log, RUN_LOG_PATH
-from opi.notify import send_telegram
+from opi.notify import send_telegram, stage_route
 from scripts.promote_forward_rows import _resolve_and_validate_manifest
 
 logger = logging.getLogger(__name__)
@@ -93,17 +93,17 @@ def format_listing_message(
     act_gain_str = f"{f_act:+.2f}%" if f_act is not None else "N/A"
 
     msg = (
-        f"🔔 OPI LISTING DAY OUTCOME: {company}\n"
+        f"🔔 OPI Result: {company}\n"
+        f"  • Official Listing Open: ₹{listing_open:,.2f} (Exchange: {exchange})\n"
+        f"  • Actual Listing Gain: {act_gain_str}\n"
+        f"  • Model Final Prediction: {model_str}\n"
         f"Status: Official Exchange Listing Verified\n\n"
         f"💰 Outcome & Per-Lot Return:\n"
         f"  • Issue Price: ₹{issue_price:,.2f}\n"
-        f"  • Official Listing Open: ₹{listing_open:,.2f} (Exchange: {exchange})\n"
-        f"  • Actual Listing Gain: {act_gain_str}\n"
         f"  • Profit / Loss per Lot: {pnl_str} ({lot_size} shares)\n\n"
         f"📊 Pre-Listing Signal Audit:\n"
         f"  • Raw GMP at Close: {gmp_str}\n"
-        f"  • Model Final Prediction: {model_str}\n"
-        f"  • 12 PM Preview Estimate: {preview_str}\n\n"
+        f"  • Closing-day Preview Estimate: {preview_str}\n\n"
         f"🔍 Verification Provenance: {provenance_digest} (Tier {provenance_tier})\n"
         f"Decision aid only, not financial advice."
     )
@@ -126,6 +126,7 @@ def run_listing_stage(
     3. If verified and not already sent, dispatch listing alert.
     4. Suppress delivery completely if pending.
     """
+    route = stage_route("listing", dry_run)
     ref_date_str = today_ist or get_today_ist()
     pred_path = Path(prediction_log_path) if prediction_log_path else DEFAULT_PREDICTION_LOG
     prev_path = Path(preview_log_path) if preview_log_path else DEFAULT_PREVIEW_LOG
@@ -176,6 +177,9 @@ def run_listing_stage(
 
         # Check outcome is verified
         act_val = row.get("actual_gain_pct")
+        if dry_run and _is_missing_outcome(act_val):
+            logger.info("Dry run: skipping %s pending a verified outcome", comp)
+            continue
         if _is_missing_outcome(act_val):
             logger.info(f"Actual outcome missing in log for {comp}; attempting outcome recording via opi.actuals...")
             outcome_res = execute_two_tier_outcome_chain(
@@ -257,14 +261,15 @@ def run_listing_stage(
         # If issue_price or lot_size are missing, do not send alert (data missing/unverified)
         if issue_price is None or not math.isfinite(issue_price) or issue_price <= 0 or lot_size is None or lot_size <= 0:
             logger.warning(f"Missing issue_price ({issue_price}) or lot_size ({lot_size}) for {comp}; suppressing alert.")
-            append_run_log(
-                run_id or "stage_listing",
-                "STAGE_LISTING",
-                comp,
-                "SKIPPED_MISSING_DATA",
-                f"issue_price={issue_price}, lot_size={lot_size}",
-                run_log_path=actual_run_log_path,
-            )
+            if not dry_run:
+                append_run_log(
+                    run_id or "stage_listing",
+                    "STAGE_LISTING",
+                    comp,
+                    "SKIPPED_MISSING_DATA",
+                    f"issue_price={issue_price}, lot_size={lot_size}",
+                    run_log_path=actual_run_log_path,
+                )
             continue
 
         # Fallback for raw_gmp
@@ -274,8 +279,9 @@ def run_listing_stage(
         verified, reason, manifest = _resolve_and_validate_manifest(row, root_dir=ROOT_DIR)
         if not verified:
             logger.warning("Skipping listing for %s: %s", comp, reason)
-            append_run_log(run_id or "stage_listing", "STAGE_LISTING", comp,
-                           "SKIPPED_UNVERIFIED_OUTCOME", reason, run_log_path=actual_run_log_path)
+            if not dry_run:
+                append_run_log(run_id or "stage_listing", "STAGE_LISTING", comp,
+                               "SKIPPED_UNVERIFIED_OUTCOME", reason, run_log_path=actual_run_log_path)
             continue
 
         listing_open = float(manifest["official_opening_price"])
@@ -310,7 +316,7 @@ def run_listing_stage(
 
         if not dry_run and not claim_alert(comp, "listing", alerts_csv):
             continue
-        success = send_telegram(message_text, dry_run=dry_run)
+        success = send_telegram(message_text, dry_run=dry_run, **route)
         if success:
             if not dry_run:
                 record_alert_sent(

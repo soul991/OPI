@@ -66,6 +66,64 @@ def split_message(text: str, limit: int = TELEGRAM_MAX_CHARS) -> List[str]:
     return chunks
 
 
+STAGE_IDENTITIES = {"announce": "DECLARATION", "preview": "REVIEW", "listing": "VERDICT"}
+
+
+BOT_IDENTITIES = {
+    "announce": ("OPIDeclarationBot", "OPI Announcement"),
+    "preview": ("OPIReviewBot", "OPI Preview"),
+    "listing": ("OPIVerdictBot", "OPI Result"),
+}
+
+
+def verify_split_destinations():
+    """Read-only identity and private chat checks, before the dispatcher can claim a send."""
+    routes = split_routes()
+    for stage, route in routes.items():
+        username, display = BOT_IDENTITIES[stage]
+        def read(method, body=None):
+            url = f"https://api.telegram.org/bot{route['token']}/{method}"
+            req = urllib.request.Request(url, data=json.dumps(body).encode() if body else None,
+                                         headers={"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req, timeout=DEFAULT_TIMEOUT_SEC) as response:
+                    result = json.load(response)
+                if result.get("ok") and isinstance(result.get("result"), dict):
+                    return result["result"]
+            except Exception:
+                pass
+            raise ValueError(f"{stage} {method} preflight failed")
+        bot = read("getMe")
+        if not bot.get("is_bot") or bot.get("username", "").casefold() != username.casefold() or bot.get("first_name") != display:
+            raise ValueError(f"Unexpected bot identity for {stage}")
+        chat = read("getChat", {"chat_id": route["chat_id"]})
+        if chat.get("type") != "private" or str(chat.get("id")) != route["chat_id"]:
+            raise ValueError(f"Unexpected private destination for {stage}")
+
+
+def stage_route(stage: str, dry_run: bool) -> dict:
+    """Resolve the entire approved configuration before a stage can claim a ledger row."""
+    mode = os.environ.get("OPI_TELEGRAM_ROUTING") or "legacy"
+    if dry_run or mode == "legacy":
+        return {}
+    if mode != "separate":
+        raise ValueError("Unknown Telegram routing mode")
+    return split_routes()[stage]
+
+
+def split_routes() -> dict:
+    routes = {}
+    tokens = {os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()}
+    for name, identity in STAGE_IDENTITIES.items():
+        token = os.environ.get(f"OPI_{identity}_TOKEN", "").strip()
+        chat = os.environ.get(f"OPI_{identity}_CHAT_ID", "").strip()
+        if not token or not chat or token in tokens:
+            raise ValueError(f"Incomplete or conflicting Telegram configuration for {identity}")
+        tokens.add(token)
+        routes[name] = {"token": token, "chat_id": chat}
+    return routes
+
+
 def send_telegram(
     text: str,
     token: Optional[str] = None,

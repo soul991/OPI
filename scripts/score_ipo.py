@@ -151,7 +151,7 @@ def _download_and_normalize_close(
     return norm
 
 
-def get_market_data(as_of_date: str) -> tuple[float, float, float]:
+def get_market_data(as_of_date: str, *, save_evidence: bool = True) -> tuple[float, float, float]:
     """Fetch market macro data, save raw response with SHA-256 hash, and return (nifty_30d, vix, recent_avg)."""
     print(f"Fetching public market data for Nifty 50 and India VIX as of {as_of_date}...")
     dt = _parse_normalized_date(as_of_date, label="as_of_date")
@@ -211,7 +211,8 @@ def get_market_data(as_of_date: str) -> tuple[float, float, float]:
         "source": "yfinance"
     }, indent=2).encode("utf-8")
 
-    save_raw_market_data(raw_payload, as_of_date, source="yfinance")
+    if save_evidence:
+        save_raw_market_data(raw_payload, as_of_date, source="yfinance")
     return nifty_30d_return, india_vix, recent_ipo_avg_gain
 
 

@@ -17,6 +17,10 @@ on:
         required: false
         default: false
         type: boolean
+      preflight_only:
+        description: 'Verify enrolled bot identities and destinations without sending'
+        type: boolean
+        default: false
       force_fail:
         description: 'Force execution failure to test alerting'
         required: false
@@ -87,7 +91,18 @@ jobs:
 
       - name: Execute Stage Notification Runner
         id: run_notify_stage
+        env:
+          OPI_TELEGRAM_ROUTING: ${{ vars.OPI_TELEGRAM_ROUTING }}
+          OPI_DECLARATION_TOKEN: ${{ secrets.OPI_DECLARATION_TOKEN }}
+          OPI_DECLARATION_CHAT_ID: ${{ secrets.OPI_DECLARATION_CHAT_ID }}
+          OPI_REVIEW_TOKEN: ${{ secrets.OPI_REVIEW_TOKEN }}
+          OPI_REVIEW_CHAT_ID: ${{ secrets.OPI_REVIEW_CHAT_ID }}
+          OPI_VERDICT_TOKEN: ${{ secrets.OPI_VERDICT_TOKEN }}
+          OPI_VERDICT_CHAT_ID: ${{ secrets.OPI_VERDICT_CHAT_ID }}
         run: |
+          if [ "${{ inputs.preflight_only }}" = "true" ]; then
+            exec python -m opi.notify_run --preflight
+          fi
           STAGE_ARG="${{ github.event.inputs.stage }}"
           DRY_ARG=""
           if [ "${{ github.event.inputs.dry_run }}" = "true" ] || [ "${{ github.event.inputs.dry_run }}" = true ]; then
@@ -97,7 +112,7 @@ jobs:
 
       - name: Commit and Push State Updates
         id: commit_push
-        if: ${{ !cancelled() && (steps.run_notify_stage.outcome == 'success' || steps.run_notify_stage.outcome == 'failure') && github.event.inputs.dry_run != 'true' && github.event.inputs.dry_run != true }}
+        if: ${{ !cancelled() && (steps.run_notify_stage.outcome == 'success' || steps.run_notify_stage.outcome == 'failure') && !inputs.preflight_only && github.event.inputs.dry_run != 'true' && github.event.inputs.dry_run != true }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -135,19 +150,15 @@ jobs:
           fi
 
       - name: Auto-close open failure alerts on success
-        if: success()
+        if: success() && !inputs.preflight_only
         run: |
-          python scripts/manage_alerts.py --on-success --run-id "${{ github.run_id }}" --workflow-name "notify.yml" || true
+          python scripts/manage_alerts.py --on-success --run-id "${{ github.run_id }}" --workflow-name "notify.yml"
 
       - name: Alert on Failure
         if: failure()
         run: |
-          # 1. Dispatch Telegram failure alert
-          python -m opi.notify --message "⚠️ OPI Alert Runner Failed: stage=${{ github.event.inputs.stage }}, run_id=${{ github.run_id }}." || true
-          
-          # 2. File GitHub Issue using existing manage_alerts flow
           python scripts/manage_alerts.py --on-failure \
             --run-id "${{ github.run_id }}" \
             --workflow-name "notify.yml" \
             --failed-step "Alert Runner (${{ github.event.inputs.stage }})" \
-            --reason "Workflow notify.yml failed at stage ${{ github.event.inputs.stage }}. Run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true
+            --reason "Workflow notify.yml failed at stage ${{ github.event.inputs.stage }}. Run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"

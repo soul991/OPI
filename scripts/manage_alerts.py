@@ -98,6 +98,26 @@ def run_gh_command(args: List[str], env: Optional[Dict[str, str]] = None) -> sub
     )
 
 
+def report_unscored_closing(company: str, closing: str, listing: str) -> bool:
+    """Keep an issuer-specific issue across retries even if the local ledger push failed."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return False
+    repo = get_target_repo()
+    title = f"Missing closing forecast: {company} ({listing})"
+    # Page through issue titles, including closed issues. Search indexing can lag a retry.
+    lookup = run_gh_command(["api", "--paginate", f"repos/{repo}/issues?state=all&per_page=100",
+                             "--jq", ".[] | select(.pull_request == null) | .title"])
+    if lookup.returncode:
+        raise RuntimeError("Could not check existing missing-forecast issues")
+    if title in lookup.stdout.splitlines():
+        return True
+    body = f"{company} closed on {closing} and lists on {listing}. No scoreable FORWARD forecast was recorded."
+    created = run_gh_command(["issue", "create", "--repo", repo, "--title", title, "--body", body])
+    if created.returncode:
+        raise RuntimeError("Could not file the missing closing forecast issue")
+    return True
+
+
 def list_open_alert_issues(repo: str, title_prefix: str) -> List[Dict[str, Any]]:
     """Query open alert issues matching a title prefix."""
     res = run_gh_command(["issue", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", "number,title,body"])

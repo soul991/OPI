@@ -7,7 +7,7 @@ via the GitHub Actions workflow_dispatch API with GITHUB_DISPATCH_TOKEN.
 Design Rules (Section 5 & WS-G in 1_planning_and_goals.md):
 1. Expects HTTP 204 on success.
 2. Retries up to 2 times on non-204 or network error with backoff.
-3. On final failure: dispatches fallback Telegram alert directly to TELEGRAM_CHAT_ID.
+3. On final failure: reports the failed dispatch as a GitHub issue.
 4. Secret hygiene: sanitize_text guarantees zero tokens in logs, prints, or exceptions.
 5. Catalyst entrypoint `handler(*args, **kwargs)` gracefully handles any invocation mode:
    - Cron Function: handler(cron_details, context)
@@ -23,6 +23,7 @@ import os
 import re
 import sys
 import time
+import urllib.parse
 import urllib.request
 import urllib.error
 
@@ -32,7 +33,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 REPO = "soul991/OPI"
 WORKFLOW_FILE = "notify.yml"
 GITHUB_API_URL = f"https://api.github.com/repos/{REPO}/actions/workflows/{WORKFLOW_FILE}/dispatches"
-TELEGRAM_API_URL_TEMPLATE = "https://api.telegram.org/bot{token}/sendMessage"
+ISSUES_URL = f"https://api.github.com/repos/{REPO}/issues"
 
 TOKEN_PATTERNS = [
     re.compile(r"(?<=/bot)\d{8,12}:[A-Za-z0-9_-]{30,50}\b|\b\d{8,12}:[A-Za-z0-9_-]{30,50}\b"),
@@ -114,71 +115,36 @@ def determine_stage(explicit_stage: str = None, now: datetime = None) -> str:
     raise ValueError(f"Current IST time ({now.strftime('%H:%M:%S')}) does not match any scheduled stage window ('announce', 'preview', 'listing')")
 
 
-def send_telegram_fallback(stage: str, error_msg: str, status_code: int = 0, max_retries: int = 2) -> bool:
-    """Send emergency direct Telegram alert if GitHub Actions dispatch fails after retries with verification."""
-    bot_token = get_secret("TELEGRAM_BOT_TOKEN")
-    chat_id = get_secret("TELEGRAM_CHAT_ID")
-    if not bot_token or not chat_id:
-        logger.error("Cannot send fallback Telegram alert: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID unset")
+def report_dispatch_failure(stage: str, error_msg: str, status_code: int = 0) -> bool:
+    """Report failed scheduler slots with a separate repository-scoped issue credential."""
+    token = get_secret("OPI_INCIDENT_ISSUES_TOKEN")
+    if not token:
+        logger.error("Missing Catalyst incident credential; inspect failed job and watchdog")
         return False
-
-    clean_err = sanitize_text(error_msg, [bot_token])
-    text = (
-        f"🚨 [OPI Catalyst Alert]\n"
-        f"Trigger failed for stage: {stage}\n"
-        f"HTTP Status: {status_code}\n"
-        f"Error: {clean_err}\n"
-        f"Action: Check Catalyst logs and GitHub Actions status."
-    )
-    url = TELEGRAM_API_URL_TEMPLATE.format(token=bot_token)
-    payload = json.dumps({"chat_id": chat_id, "text": text}).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=payload,
-        headers={"Content-Type": "application/json; charset=utf-8"},
-        method="POST"
-    )
-
-    for attempt in range(1, max_retries + 2):
-        try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                resp_status = getattr(resp, "status", getattr(resp, "code", 200))
-                resp_body = ""
-                try:
-                    raw_read = resp.read()
-                    if isinstance(raw_read, bytes):
-                        resp_body = raw_read.decode("utf-8", errors="replace")
-                    elif isinstance(raw_read, str):
-                        resp_body = raw_read
-                except Exception:
-                    pass
-
-                resp_json = None
-                if resp_body:
-                    try:
-                        resp_json = json.loads(resp_body)
-                    except Exception:
-                        resp_json = None
-
-                is_ok = True
-                if resp_json is not None and isinstance(resp_json, dict):
-                    if resp_json.get("ok") is False:
-                        is_ok = False
-
-                if resp_status == 200 and is_ok:
-                    logger.info(sanitize_text(f"Telegram fallback alert delivered for stage {stage}"))
-                    return True
-                logger.warning(f"Telegram fallback attempt {attempt} returned HTTP {resp_status}, ok={resp_json.get('ok') if isinstance(resp_json, dict) else None}")
-        except urllib.error.HTTPError as e:
-            logger.warning(sanitize_text(f"Telegram fallback attempt {attempt} HTTP error: {e}", [bot_token]))
-        except Exception as e:
-            logger.warning(sanitize_text(f"Telegram fallback attempt {attempt} failed: {e}", [bot_token]))
-
-        if attempt <= max_retries:
-            time.sleep(1.0 * attempt)
-
-    logger.error(f"All {max_retries + 1} fallback Telegram delivery attempts failed for stage {stage}")
-    return False
+    now = datetime.now(IST)
+    title = f"Catalyst dispatch failed: {stage} {now:%Y-%m-%d} {'AM' if now.hour < 12 else 'PM'} IST"
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    try:
+        # Bound the lookup to this IST day; avoid search-index lag on retries.
+        since = now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+        query = urllib.parse.urlencode({"state": "all", "since": since.isoformat(), "per_page": 100})
+        page = 1
+        while True:
+            request = urllib.request.Request(f"{ISSUES_URL}?{query}&page={page}", headers=headers)
+            with urllib.request.urlopen(request, timeout=10) as response:
+                items = json.load(response)
+            if any(item.get("title") == title and "pull_request" not in item for item in items):
+                return True
+            if len(items) < 100:
+                break
+            page += 1
+        payload = {"title": title, "body": f"The {stage} dispatch failed after retries (HTTP {status_code}). Inspect the Catalyst job log."}
+        request = urllib.request.Request(ISSUES_URL, data=json.dumps(payload).encode(), headers=headers)
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.status == 201
+    except Exception as exc:
+        logger.error("GitHub incident reporting failed (%s); inspect failed Catalyst job", type(exc).__name__)
+        return False
 
 
 def dispatch_github_workflow(
@@ -193,7 +159,7 @@ def dispatch_github_workflow(
     if not token:
         err = "Missing GITHUB_DISPATCH_TOKEN (or GITHUB_PAT) in environment"
         logger.error(err)
-        send_telegram_fallback(stage, err, status_code=0)
+        report_dispatch_failure(stage, err, status_code=0)
         return {"success": False, "status": 0, "error": err, "attempts": 0}
 
     headers = {
@@ -245,7 +211,7 @@ def dispatch_github_workflow(
 
     # All attempts exhausted
     logger.error(f"All {max_retries + 1} dispatch attempts failed for stage '{stage}'. Triggering fallback.")
-    send_telegram_fallback(stage, last_error, status_code=last_status)
+    report_dispatch_failure(stage, last_error, status_code=last_status)
     return {"success": False, "status": last_status, "error": last_error, "attempts": max_retries + 1, "stage": stage}
 
 

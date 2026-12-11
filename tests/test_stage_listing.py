@@ -28,7 +28,7 @@ def test_format_listing_message_hd_fire():
         provenance_tier="1",
         provenance_digest="Verified",
     )
-    assert "🔔 OPI LISTING DAY OUTCOME: HD Fire Protect Limited" in msg
+    assert "🔔 OPI Result: HD Fire Protect Limited" in msg
     assert "• Issue Price: ₹271.00" in msg
     assert "• Official Listing Open: ₹334.40" in msg
     assert "• Actual Listing Gain: +23.39%" in msg
@@ -277,7 +277,7 @@ def test_format_listing_message_missing_actual_never_prints_nan_pp(bad_actual):
     assert "• Actual Listing Gain: N/A" in msg
     assert "• Raw GMP at Close: +25.00% (Error: N/A)" in msg
     assert "• Model Final Prediction: +20.50% (Error: N/A)" in msg
-    assert "• 12 PM Preview Estimate: N/A" in msg
+    assert "• Closing-day Preview Estimate: N/A" in msg
     assert "nan pp" not in msg.lower()
     assert "error: nan" not in msg.lower()
     assert "+nan%" not in msg.lower()
@@ -301,7 +301,7 @@ def test_format_listing_message_nan_signals_with_valid_actual():
     assert "• Actual Listing Gain: +15.00%" in msg
     assert "• Raw GMP at Close: N/A" in msg
     assert "• Model Final Prediction: N/A" in msg
-    assert "• 12 PM Preview Estimate: N/A" in msg
+    assert "• Closing-day Preview Estimate: N/A" in msg
     assert "nan pp" not in msg.lower()
     assert "+nan%" not in msg.lower()
 
@@ -425,7 +425,7 @@ def test_listing_stage_nan_and_none_inputs(mock_send, mock_chain, tmp_path, list
         msg = call.args[0]
         assert "• Raw GMP at Close: N/A" in msg
         assert "• Model Final Prediction: N/A" in msg
-        assert "• 12 PM Preview Estimate: N/A" in msg
+        assert "• Closing-day Preview Estimate: N/A" in msg
         assert "nan pp" not in msg.lower()
         assert "+nan%" not in msg.lower()
 
