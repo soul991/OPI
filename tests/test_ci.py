@@ -208,11 +208,15 @@ def test_canary_sole_require_hashes_exemption_and_python_311():
             assert steps[0]["shell"] == "python"
             assert "uses:" not in text and "pip " not in text
         else:
-            install_count = text.count("pip install --require-hashes -r requirements.lock")
-            assert install_count >= len(jobs), (
-                f"{wf.name} must use 'pip install --require-hashes -r requirements.lock' in every job "
-                f"(found {install_count} for {len(jobs)} job(s))"
-            )
+            for job_name, job in jobs.items():
+                if wf.name == "daily.yml" and job_name == "deploy-pages":
+                    # This action-and-curl job never checks out or runs repository code.
+                    assert len(job["steps"]) == 2
+                    assert job["steps"][0]["uses"].startswith("actions/deploy-pages@")
+                    assert "curl " in job["steps"][1]["run"]
+                    continue
+                assert any("pip install --require-hashes -r requirements.lock" in step.get("run", "")
+                           for step in job["steps"]), f"{wf.name}:{job_name} must install locked requirements"
             assert not re.search(r"pip\s+install\s+-r\s+requirements\.lock", text), (
                 f"{wf.name} must not run 'pip install -r requirements.lock' without --require-hashes"
             )
@@ -688,7 +692,9 @@ def test_pr_ci_is_read_only_and_runs_the_locked_suite():
     for step, action in [(checkout, "actions/checkout"), (setup, "actions/setup-python")]:
         assert re.fullmatch(action + r"@[0-9a-f]{40}", step["uses"])
         assert re.search(re.escape(step["uses"]) + r"\s+# v\d+\.\d+\.\d+", path.read_text())
-    assert [step["run"] for step in commands] == [
+    assert commands[-1]["uses"] == "./.github/actions/prepare-pages"
+    assert commands[-1]["if"] == "github.event_name == 'pull_request'"
+    assert [step["run"] for step in commands[:-1]] == [
         "python -m pip install --require-hashes -r requirements.lock",
         "python -m pytest -q",
         "python scripts/verify_all.py",

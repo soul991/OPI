@@ -3,16 +3,18 @@
 
 Companion verification script to verify_extra.py (Phase 12 Workstream D).
 Fetches https://soul991.github.io/OPI/dashboard/ and verifies HTTP 200 and
-that the rendered timestamp is not stale (>36 hours older than last scheduled run).
-If network is unreachable in sandbox, prints NOT_CHECKED and NEVER prints PASS.
+that the rendered timestamp is no more than 36 hours old.
+Network and HTTP failures return a nonzero status.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 from pathlib import Path
+from typing import Optional
 import re
 import subprocess
 import sys
@@ -21,7 +23,6 @@ import urllib.error
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DASHBOARD_URL = "https://soul991.github.io/OPI/dashboard/"
-LOCAL_DASHBOARD_PATH = ROOT_DIR / "dashboard" / "index.html"
 MAX_STALENESS_HOURS = 36.0
 
 
@@ -45,8 +46,8 @@ def get_last_scheduled_run_time() -> Optional[dt.datetime]:
     return None
 
 
-def verify_pages(save_path: Optional[Path] = None) -> int:
-    """Check dashboard deployment/content, verifying status 200/local file and freshness."""
+def verify_pages(save_path: Optional[Path] = None, *, expected_sha256: Optional[str] = None) -> int:
+    """Check public HTTP status, content freshness and optional expected byte digest."""
     req = urllib.request.Request(
         DASHBOARD_URL,
         headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) OPI-Pages-Verifier/1.0"}
@@ -62,23 +63,23 @@ def verify_pages(save_path: Optional[Path] = None) -> int:
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             http_code = resp.status
-            body = resp.read().decode("utf-8", errors="replace")
+            raw = resp.read()
+            actual_sha256 = hashlib.sha256(raw).hexdigest()
+            body = raw.decode("utf-8", errors="replace")
             source_desc = f"Live GitHub Pages (HTTP {http_code})"
     except urllib.error.HTTPError as he:
-        if he.code == 404 and LOCAL_DASHBOARD_PATH.exists():
-            # Private repository on GitHub Free: Pages is disabled, fall back to local committed dashboard
-            http_code = 200
-            body = LOCAL_DASHBOARD_PATH.read_text(encoding="utf-8", errors="replace")
-            source_desc = f"Local repository file ({LOCAL_DASHBOARD_PATH.relative_to(ROOT_DIR)}) [private repo fallback]"
-        else:
-            print(f"[FAIL] Live GitHub Pages returned HTTP {he.code}: {DASHBOARD_URL}")
-            return 1
+        print(f"[FAIL] Live GitHub Pages returned HTTP {he.code}: {DASHBOARD_URL}")
+        return 1
     except (urllib.error.URLError, TimeoutError, OSError) as ue:
         print(f"[FAIL] Live GitHub Pages unreachable from environment (network error): {ue}")
         return 1
 
     if http_code != 200 or not body:
         print(f"[FAIL] Dashboard content unavailable (status {http_code})")
+        return 1
+
+    if expected_sha256 and actual_sha256 != expected_sha256:
+        print(f"[FAIL] Live dashboard SHA-256 {actual_sha256}, expected {expected_sha256}")
         return 1
 
     # Extract timestamp from HTML
@@ -121,12 +122,13 @@ def verify_pages(save_path: Optional[Path] = None) -> int:
     if save_path:
         save_path.parent.mkdir(parents=True, exist_ok=True)
         report_lines = [
-            "# GitHub Pages / Local Dashboard Verification Output (D-050)",
+            "# GitHub Pages Dashboard Verification Output (D-050)",
             "",
             f"- Checked At: {now_str}",
             f"- Source: {source_desc}",
             f"- Dashboard URL: {DASHBOARD_URL}",
             f"- HTTP Status Code: {http_code}",
+            f"- Public Dashboard SHA-256: {actual_sha256}",
             f"- Page Generated Timestamp: {page_time_iso} IST",
             f"- Page UTC Timestamp: {page_dt_utc.isoformat() if page_dt_utc else 'UNKNOWN'}",
             f"- Last Scheduled Actions Run: {last_sched_utc.isoformat() if last_sched_utc else 'UNKNOWN'}",
@@ -154,10 +156,12 @@ def verify_pages(save_path: Optional[Path] = None) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify live GitHub Pages dashboard status & freshness")
     parser.add_argument("--save-check", default=None, help="Path to save check report")
+    parser.add_argument("--expected-file", type=Path, help="Require exact public bytes matching this reviewed render")
     args = parser.parse_args()
 
     save_p = Path(args.save_check).resolve() if args.save_check else None
-    return verify_pages(save_path=save_p)
+    digest = hashlib.sha256(args.expected_file.read_bytes()).hexdigest() if args.expected_file else None
+    return verify_pages(save_path=save_p, expected_sha256=digest)
 
 
 if __name__ == "__main__":

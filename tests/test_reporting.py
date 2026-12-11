@@ -453,9 +453,11 @@ def test_autopilot_docs_match_workflow_schedules():
     watchdog_cron = m_watchdog.group(1)
     assert "0 10 * * *" in watchdog_cron or "10" in watchdog_cron, f"Unexpected watchdog cron: {watchdog_cron}"
 
-    assert "06:00 UTC" in doc or "11:30 IST" in doc, "Daily pipeline morning run not documented in docs/AUTOPILOT.md"
-    assert "14:00 UTC" in doc or "19:30 IST" in doc, "Daily pipeline evening run not documented in docs/AUTOPILOT.md"
-    assert "10:00 UTC" in doc or "15:30 IST" in doc, "Watchdog pipeline run not documented in docs/AUTOPILOT.md"
+    daily_minute, daily_hours, *_ = daily_cron.split()
+    watchdog_minute, watchdog_hour, *_ = watchdog_cron.split()
+    for hour in daily_hours.split(","):
+        assert f"{int(hour):02d}:{int(daily_minute):02d} UTC" in doc
+    assert f"{int(watchdog_hour):02d}:{int(watchdog_minute):02d} UTC" in doc
 
 
 def test_readme_forward_status_up_to_date():

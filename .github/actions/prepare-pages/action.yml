@@ -1,0 +1,74 @@
+name: Prepare the OPI Pages site
+description: Build the public landing and docs, stage the committed dashboard, and verify output routes
+outputs:
+  dashboard_sha256:
+    description: SHA-256 of the exact checked-in dashboard bytes staged for Pages
+    value: ${{ steps.stage_pages.outputs.dashboard_sha256 }}
+runs:
+  using: composite
+  steps:
+    - name: Stage public landing and documentation source
+      id: stage_pages_docs
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir .opi-pages-source
+        # This list keeps linked public references without publishing the whole repo.
+        git archive HEAD -- README.md DEFECTS.md docs \
+          catalyst/ENV_SETUP.md catalyst/opi_job_trigger/main.py catalyst/opi_job_trigger/catalyst-config.json \
+          audit_codex/15_catalyst_notes.md 'phases/Phase 35/antigravity_report.md' \
+          predictions/accuracy_summary.md predictions/pre_listing_predictions.md \
+          predictions/accuracy_tracker.csv predictions/outcome_corrections.csv \
+          data/ipo_holdout_test.csv data/ipo_master.csv data/master_corrections.csv \
+          data/evidence/audit/phase35/2018-08-06_hdfc.json \
+          data/evidence/audit/phase35/2025-12-10_vidya.json \
+          scripts/apply_master_price_corrections.py scripts/promote_forward_rows.py \
+          tests/test_data_provenance.py | tar -x -C .opi-pages-source
+        cat > .opi-pages-source/_config.yml <<'EOF'
+        theme: jekyll-theme-primer
+        plugins:
+          - jekyll-readme-index
+          - jekyll-relative-links
+        relative_links:
+          enabled: true
+        EOF
+        echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+    - name: Render the existing public landing and documentation routes
+      id: build_pages_docs
+      uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697 # v1
+      with:
+        source: .opi-pages-source
+        destination: .opi-pages-rendered
+        build_revision: ${{ steps.stage_pages_docs.outputs.revision }}
+
+    - name: Stage the exact committed dashboard at its existing public path
+      id: stage_pages
+      shell: bash
+      run: |
+        set -euo pipefail
+        for route in index.html DEFECTS.html docs/AUTOPILOT.html docs/RUNBOOK.html \
+          docs/audits/governance_decision_D-156.html docs/data_provenance.html \
+          docs/evaluation_policy.html docs/retraining_policy.html \
+          catalyst/ENV_SETUP.html catalyst/opi_job_trigger/main.py catalyst/opi_job_trigger/catalyst-config.json \
+          audit_codex/15_catalyst_notes.html 'phases/Phase 35/antigravity_report.html' \
+          predictions/accuracy_summary.html predictions/pre_listing_predictions.html \
+          predictions/accuracy_tracker.csv predictions/outcome_corrections.csv \
+          data/ipo_holdout_test.csv data/ipo_master.csv data/master_corrections.csv \
+          data/evidence/audit/phase35/2018-08-06_hdfc.json \
+          data/evidence/audit/phase35/2025-12-10_vidya.json \
+          scripts/apply_master_price_corrections.py scripts/promote_forward_rows.py \
+          tests/test_data_provenance.py; do
+          if [ ! -s ".opi-pages-rendered/$route" ]; then
+            printf 'Missing expected public Pages route: %s\n' "$route" >&2
+            exit 1
+          fi
+        done
+        # The Jekyll container may own its output. Do not mutate it or preserve ownership.
+        mkdir .opi-pages-build
+        cp -R .opi-pages-rendered/. .opi-pages-build/
+        mkdir -p .opi-pages-build/dashboard
+        git show HEAD:dashboard/index.html > .opi-pages-build/dashboard/index.html
+        test -s .opi-pages-build/dashboard/index.html
+        dashboard_sha256=$(sha256sum .opi-pages-build/dashboard/index.html | cut -d ' ' -f 1)
+        echo "dashboard_sha256=$dashboard_sha256" >> "$GITHUB_OUTPUT"
