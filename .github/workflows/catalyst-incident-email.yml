@@ -1,0 +1,55 @@
+name: Catalyst incident email
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  notify:
+    if: github.repository == 'soul991/OPI' && github.event.issue.user.login == 'soul991' && startsWith(github.event.issue.title, 'Catalyst dispatch failed:')
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: catalyst-incident-email-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Comment once on an open Catalyst dispatch incident
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import datetime
+          import json
+          import os
+          import re
+          import subprocess
+
+          def matches(issue):
+              if issue["state"] != "open" or issue["user"]["login"] != "soul991":
+                  return False
+              title = re.fullmatch(r"Catalyst dispatch failed: (announce|preview|listing) ([0-9]{4}-[0-9]{2}-[0-9]{2}) (AM|PM) IST", issue["title"])
+              if not title:
+                  return False
+              try:
+                  datetime.date.fromisoformat(title[2])
+              except ValueError:
+                  return False
+              return re.fullmatch(
+                  rf"The {title[1]} dispatch failed after retries \(HTTP (?:0|[1-5][0-9]{{2}})\)\. Inspect the Catalyst job log\.",
+                  issue.get("body") or "",
+              ) is not None
+
+          def api(*args):
+              return subprocess.check_output(["gh", "api", *args], text=True)
+
+          with open(os.environ["GITHUB_EVENT_PATH"]) as stream:
+              event = json.load(stream)
+          if event["action"] == "opened" and event["repository"]["full_name"] == "soul991/OPI" and matches(event["issue"]):
+              number = int(event["issue"]["number"])
+              path = f"repos/soul991/OPI/issues/{number}"
+              message = "Catalyst could not dispatch the scheduled OPI workflow. Please inspect the Catalyst job log."
+              if matches(json.loads(api(path))):
+                  pages = json.loads(api("--paginate", "--slurp", path + "/comments?per_page=100"))
+                  if not any(c["user"]["login"] == "github-actions[bot]" and c["body"] == message for page in pages for c in page):
+                      api("--method", "POST", path + "/comments", "-f", "body=" + message)

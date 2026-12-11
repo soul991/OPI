@@ -201,6 +201,12 @@ def test_canary_sole_require_hashes_exemption_and_python_311():
                     blob = _step_blob(step)
                     for forbidden in ("git push", "git commit", "git add", "gh pr create"):
                         assert forbidden not in blob, f"canary.yml:{job_name} must not run '{forbidden}'"
+        elif wf.name == "catalyst-incident-email.yml":
+            # This issue-only job runs one inline script without a checkout or packages.
+            steps = jobs["notify"]["steps"]
+            assert len(jobs) == len(steps) == 1
+            assert steps[0]["shell"] == "python"
+            assert "uses:" not in text and "pip " not in text
         else:
             install_count = text.count("pip install --require-hashes -r requirements.lock")
             assert install_count >= len(jobs), (

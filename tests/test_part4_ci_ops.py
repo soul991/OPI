@@ -73,6 +73,9 @@ def test_all_workflows_pin_actions_to_commit_shas():
         unpinned = unpinned_regex.findall(content)
         assert not unpinned, f"{yml.name} contains unpinned actions: {unpinned}"
 
+        if yml.name == "catalyst-incident-email.yml":
+            assert "uses:" not in content
+            continue
         pinned = sha_regex.findall(content)
         assert len(pinned) > 0, f"{yml.name} must contain pinned actions"
 
