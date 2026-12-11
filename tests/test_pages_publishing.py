@@ -41,27 +41,34 @@ def test_daily_packages_committed_dashboard_and_retains_public_landing(tmp_path)
     action_steps = {step["id"]: step for step in composite["runs"]["steps"]}
     site = action_steps["build_pages_docs"]
     assert site["with"]["source"] == ".opi-pages-source"
-    assert site["with"]["destination"] == ".opi-pages-build"
+    assert site["with"]["destination"] == ".opi-pages-rendered"
     assert site["with"]["build_revision"] == "${{ steps.stage_pages_docs.outputs.revision }}"
     assert site["uses"].startswith("actions/jekyll-build-pages@")
     upload = steps[locations["upload_pages"]]
     assert upload["uses"].startswith("actions/upload-pages-artifact@")
-    assert upload["with"]["path"] == site["with"]["destination"]
+    assert upload["with"]["path"] == ".opi-pages-build"
+    assert upload["with"]["path"] != site["with"]["destination"]
 
-    docs = {
-        "README.md": "Root readme",
-        "docs/RUNBOOK.md": "Runbook",
-        "docs/evaluation_policy.md": "Policy",
-        "catalyst/ENV_SETUP.md": "Environment",
-        "predictions/accuracy_summary.md": "Summary",
-        "predictions/pre_listing_predictions.md": "Predictions",
-        "predictions/accuracy_tracker.csv": "Tracker",
-        "model/not-for-site.joblib": "Private staging boundary check",
-    }
-    for relative_path, value in docs.items():
+    source_paths = (
+        "README.md", "DEFECTS.md", "docs/AUTOPILOT.md", "docs/RUNBOOK.md",
+        "docs/audits/governance_decision_D-156.md", "docs/data_provenance.md",
+        "docs/evaluation_policy.md", "docs/retraining_policy.md",
+        "catalyst/ENV_SETUP.md", "catalyst/opi_job_trigger/main.py",
+        "catalyst/opi_job_trigger/catalyst-config.json",
+        "audit_codex/15_catalyst_notes.md", "phases/Phase 35/antigravity_report.md",
+        "predictions/accuracy_summary.md", "predictions/pre_listing_predictions.md",
+        "predictions/accuracy_tracker.csv", "predictions/outcome_corrections.csv",
+        "data/ipo_holdout_test.csv", "data/ipo_master.csv", "data/master_corrections.csv",
+        "data/evidence/audit/phase35/2018-08-06_hdfc.json",
+        "data/evidence/audit/phase35/2025-12-10_vidya.json",
+        "scripts/apply_master_price_corrections.py", "scripts/promote_forward_rows.py",
+        "tests/test_data_provenance.py",
+    )
+    excluded = ("model/not-for-site.joblib", "data/evidence/not-for-site.html")
+    for relative_path in (*source_paths, *excluded):
         path = tmp_path / relative_path
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(value)
+        path.write_text(relative_path)
     dashboard = tmp_path / "dashboard/index.html"
     dashboard.parent.mkdir()
     dashboard.write_bytes(b"old checkout")
@@ -74,27 +81,49 @@ def test_daily_packages_committed_dashboard_and_retains_public_landing(tmp_path)
     subprocess.run(["git", "commit", "-qam", "new"], check=True, cwd=tmp_path, env=env)
     dashboard.write_bytes(b"uncommitted bytes are not released")
 
-    def run_step(step, **more):
+    def run_step(step, expect=0, **more):
         result = subprocess.run(["bash", "-euc", action_steps[step]["run"]], cwd=tmp_path,
                                 env=dict(env, **more), capture_output=True, text=True)
-        assert result.returncode == 0, result.stderr
+        assert result.returncode == expect, result.stdout + result.stderr
+        return result
 
     run_step("stage_pages_docs", GITHUB_OUTPUT=str(tmp_path / "revision"))
     source = tmp_path / ".opi-pages-source"
-    assert (source / "README.md").read_text() == docs["README.md"]
-    assert (source / "catalyst/ENV_SETUP.md").is_file()
-    assert not (source / "model/not-for-site.joblib").exists()
+    for relative_path in source_paths:
+        assert (source / relative_path).read_text() == relative_path
+    assert all(not (source / relative_path).exists() for relative_path in excluded)
+
+    rendered = tmp_path / ".opi-pages-rendered"
     build = tmp_path / ".opi-pages-build"
-    for route in ("index.html", "docs/RUNBOOK.html", "docs/evaluation_policy.html",
-                  "predictions/accuracy_summary.html"):
-        path = build / route
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("simulated Jekyll output")
+    routes = [
+        "index.html" if p == "README.md" else Path(p).with_suffix(".html").as_posix()
+        if p.endswith(".md") else p
+        for p in source_paths
+    ]
     output = tmp_path / "output"
-    run_step("stage_pages", GITHUB_OUTPUT=str(output))
-    assert (build / "dashboard/index.html").read_bytes() == b"regenerated dashboard"
-    assert output.read_text() == "dashboard_sha256=" + hashlib.sha256(b"regenerated dashboard").hexdigest() + "\n"
-    assert (build / "index.html").read_text() == "simulated Jekyll output"
+    missing = routes[-1]
+    for route in routes[:-1]:
+        path = rendered / route
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(route)
+    failed = run_step("stage_pages", expect=1, GITHUB_OUTPUT=str(output))
+    assert f"Missing expected public Pages route: {missing}" in failed.stderr
+    assert not build.exists()
+    path = rendered / missing
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(missing)
+
+    # Simulate readable Jekyll output that the runner cannot change.
+    rendered.chmod(0o555)
+    try:
+        run_step("stage_pages", GITHUB_OUTPUT=str(output))
+        assert not (rendered / "dashboard").exists()
+        assert (build / "dashboard/index.html").read_bytes() == b"regenerated dashboard"
+        assert output.read_text() == "dashboard_sha256=" + hashlib.sha256(b"regenerated dashboard").hexdigest() + "\n"
+        for route in routes:
+            assert (build / route).read_text() == route
+    finally:
+        rendered.chmod(0o755)
 
     deploy = jobs["deploy-pages"]
     assert deploy["needs"] == "run-forward-test"
