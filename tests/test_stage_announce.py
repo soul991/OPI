@@ -27,7 +27,7 @@ def test_format_announce_message():
         "exchange": "NSE / BSE",
     }
     msg = format_announce_message(cand)
-    assert "📢 OPI IPO ANNOUNCEMENT: Tata Technologies Limited" in msg
+    assert "📢 OPI Announcement: Tata Technologies Limited" in msg
     assert "• Bidding Opens: 2026-11-20" in msg
     assert "• Bidding Closes: 2026-11-22" in msg
     assert "• Listing Date: 2026-11-30" in msg
@@ -229,7 +229,7 @@ def test_announce_handles_overview_fetch_failure_gracefully(mock_send, tmp_path)
     assert len(sent) == 1
     assert mock_send.call_count == 1
     msg_timeout = mock_send.call_args[0][0]
-    assert "📢 OPI IPO ANNOUNCEMENT: Timeout Overview Corp" in msg_timeout
+    assert "📢 OPI Announcement: Timeout Overview Corp" in msg_timeout
     assert "• Listing Date: TBD" in msg_timeout
     assert "• Price Band / Price: TBD" in msg_timeout
     assert "• Issue Size: TBD" in msg_timeout

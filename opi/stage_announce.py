@@ -16,7 +16,7 @@ from opi.alert_state import already_sent, claim_alert, record_alert_sent
 from opi.discover import discover_ipos
 from opi.ingest import DEFAULT_HEADERS, parse_chittorgarh_overview
 from opi.net_guard import NetworkGuardError, SAFE_UI_NET_ERROR, guarded_get
-from opi.notify import send_telegram
+from opi.notify import send_telegram, stage_route
 
 logger = logging.getLogger(__name__)
 
@@ -116,13 +116,13 @@ def format_announce_message(cand: Dict[str, Any]) -> str:
     min_bid = _compute_min_bid(price_raw, lot_raw)
 
     msg = (
-        f"📢 OPI IPO ANNOUNCEMENT: {company}\n\n"
+        f"📢 OPI Announcement: {company}\n\n"
+        f"  • Price Band / Price: {price_display}\n"
         f"📅 Issue Schedule:\n"
         f"  • Bidding Opens: {open_date}\n"
         f"  • Bidding Closes: {close_date}\n"
         f"  • Listing Date: {listing_date}\n"
         f"💰 Issue Structure:\n"
-        f"  • Price Band / Price: {price_display}\n"
         f"  • Lot Size: {lot_size} shares (Minimum Bid: {min_bid})\n"
         f"  • Issue Size: {issue_size_display} (Fresh: {fresh_display}, OFS: {ofs_display})\n"
         f"🏢 Exchange: {exchange}\n\n"
@@ -208,6 +208,7 @@ def run_announce_stage(
     """
     Run announce stage: find eligible Mainboard IPOs, filter duplicates, send alerts.
     """
+    route = stage_route("announce", dry_run)
     if candidates is None:
         if os.environ.get("OPI_OFFLINE") == "1" or os.environ.get("PYTEST_CURRENT_TEST"):
             raw_candidates = []
@@ -245,7 +246,7 @@ def run_announce_stage(
 
         if not dry_run and not claim_alert(company, "announce", alerts_csv):
             continue
-        success = send_telegram(message_text, dry_run=dry_run)
+        success = send_telegram(message_text, dry_run=dry_run, **route)
         if success:
             if not dry_run:
                 record_alert_sent(

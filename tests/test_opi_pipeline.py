@@ -267,12 +267,13 @@ def test_scoring_error_is_logged_and_pipeline_continues(tmp_path, monkeypatch, i
 def test_daily_closing_alert_retries_and_deduplicates(tmp_path, monkeypatch):
     from opi import run_daily
     monkeypatch.setattr(run_daily, "get_write_timestamp", lambda: "2026-11-23T21:00:00+05:30")
+    monkeypatch.setenv("OPI_REPORT_UNSCORED_CLOSINGS", "true")
     outcomes = iter([False, True])
     messages = []
-    def deliver(msg):
-        messages.append(msg)
+    def deliver(company, closing, listing):
+        messages.append(company)
         return next(outcomes)
-    monkeypatch.setattr(run_daily, "send_telegram", deliver)
+    monkeypatch.setattr(run_daily, "report_unscored_closing", deliver)
     log = tmp_path / "pred.csv"
     log.write_text("company,status,pred_gain_pct,close_date,listing_date,scored_at\n"
                    "Scored,FORWARD,0,2026-11-23,2026-11-27,2026-11-23T19:00:00+05:30\n")

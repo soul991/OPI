@@ -42,7 +42,7 @@ from opi.stage_announce import format_announce_message
 from opi.stage_preview import format_preview_message, parse_numeric_or_cutoff
 from opi.validate import determine_prediction_mode
 from scripts.preview_vs_forward import fmt_err, fmt_pct, main as preview_vs_forward_main
-from catalyst.opi_trigger.main import determine_stage, send_telegram_fallback
+from catalyst.opi_trigger.main import determine_stage, report_dispatch_failure
 
 
 def test_actuals_nse_primary_when_prices_equal():
@@ -403,20 +403,8 @@ def test_catalyst_trigger_stage_window_and_fallback_retries():
     t_preview = datetime(2026, 11, 20, 11, 45, tzinfo=IST)
     assert determine_stage(now=t_preview) == "preview"
 
-    # Fallback Telegram with {"ok": false} returns False
-    mock_fail_resp = MagicMock()
-    mock_fail_resp.status = 200
-    mock_fail_resp.code = 200
-    mock_fail_resp.read.return_value = json.dumps({"ok": False, "description": "Forbidden"}).encode("utf-8")
-    mock_fail_resp.__enter__.return_value = mock_fail_resp
-
-    env = {
-        "TELEGRAM_BOT_TOKEN": SAMPLE_TOKEN,
-        "TELEGRAM_CHAT_ID": "123456789",
-    }
-    with patch.dict(os.environ, env, clear=True), patch("urllib.request.urlopen", return_value=mock_fail_resp):
-        ok = send_telegram_fallback("preview", "Testing failure payload", max_retries=0)
-        assert ok is False
+    with patch.dict(os.environ, {}, clear=True):
+        assert report_dispatch_failure("preview", "dispatch failed") is False
 
 
 def test_preview_vs_forward_fmt_pct_nan_prevention():

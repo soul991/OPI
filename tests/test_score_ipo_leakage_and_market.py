@@ -249,7 +249,7 @@ def test_callers_forward_close_date_as_as_of_date_to_get_market_data(tmp_path, m
         )
     assert len(sent) == 1
     assert sent[0]["status"] == "SENT"
-    mock_preview_gmd.assert_called_once_with(as_of_date="2026-11-30")
+    mock_preview_gmd.assert_called_once_with(as_of_date="2026-11-30", save_evidence=True)
 
     # 2. score_and_log_ipo forwards as_of_date=close_date
     close_date = (ist_today - timedelta(days=2)).isoformat()

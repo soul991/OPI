@@ -86,7 +86,7 @@ def test_format_preview_message():
         suggestion_basis="Observed GMP (+14.5%) >= T1 (+10.0%)",
         n_listed=13,
     )
-    assert "🎯 OPI PREVIEW ALERT: Zetwerk Manufacturing Business Limited" in msg
+    assert "🎯 OPI Preview: Zetwerk Manufacturing Business Limited" in msg
     assert "• Grey Market Premium (GMP): +14.5% (Investorgain, as of 2026-11-20 11:30 IST)" in msg
     assert "• Model PREVIEW Estimate: +12.5% (live subscription; model trained on final figures)" in msg
     assert "💡 Decision Suggestion: APPLY" in msg
@@ -211,7 +211,7 @@ def test_preview_stage_dry_run_does_not_write_state(tmp_path):
         }
     ]
 
-    with patch("scripts.score_ipo.get_market_data", return_value=(2.0, 14.0, 10.0)):
+    with patch("scripts.score_ipo.get_market_data", return_value=(2.0, 14.0, 10.0)) as market:
         sent = run_preview_stage(
             candidates=candidates,
             alerts_csv=alerts_csv,
@@ -219,6 +219,7 @@ def test_preview_stage_dry_run_does_not_write_state(tmp_path):
             as_of_date="2026-11-20",
             dry_run=True,
         )
+    market.assert_called_once_with(as_of_date="2026-11-20", save_evidence=False)
     assert len(sent) == 1
     assert sent[0]["status"] == "DRY_RUN"
     assert not preview_csv.exists(), "preview_log.csv must NOT be written when dry_run=True"

@@ -25,7 +25,7 @@ from catalyst.opi_trigger.main import (
     get_secret,
     handler,
     sanitize_text,
-    send_telegram_fallback,
+    report_dispatch_failure,
     IST,
 )
 
@@ -132,7 +132,7 @@ def test_dispatch_github_workflow_exhausted_retries_calls_fallback():
 
     with patch("urllib.request.urlopen", side_effect=[fail_resp, fail_resp, fail_resp]), \
          patch("time.sleep"), \
-         patch("catalyst.opi_trigger.main.send_telegram_fallback") as mock_fallback:
+         patch("catalyst.opi_trigger.main.report_dispatch_failure") as mock_fallback:
         res = dispatch_github_workflow(stage="listing", dry_run=False, max_retries=2, dispatch_token="dummy_token")
         assert res["success"] is False
         assert res["status"] == 502
@@ -143,24 +143,21 @@ def test_dispatch_github_workflow_exhausted_retries_calls_fallback():
         assert "HTTP 502" in call_err
 
 
-def test_send_telegram_fallback():
-    mock_resp = _make_mock_response(200)
-
-    env = {
-        "TELEGRAM_BOT_TOKEN": SAMPLE_TOKEN,
-        "TELEGRAM_CHAT_ID": "123456789"
-    }
-    with patch.dict(os.environ, env, clear=True), \
-         patch("urllib.request.urlopen", return_value=mock_resp) as mock_urlopen:
-        ok = send_telegram_fallback("preview", "Simulated GitHub dispatch outage", status_code=503)
-        assert ok is True
-        mock_urlopen.assert_called_once()
-        req = mock_urlopen.call_args[0][0]
-        assert "api.telegram.org" in req.full_url
-        body = json.loads(req.data.decode("utf-8"))
-        assert body["chat_id"] == "123456789"
-        assert "preview" in body["text"]
-        assert "503" in body["text"]
+def test_report_dispatch_failure():
+    from io import BytesIO
+    new_issue = _make_mock_response(201)
+    with patch.dict(os.environ, {"OPI_INCIDENT_ISSUES_TOKEN":"dummy"}, clear=True), patch(
+            "urllib.request.urlopen", side_effect=[BytesIO(b"[]"), new_issue]) as http:
+        assert report_dispatch_failure("preview", "failed", 503)
+        req = http.call_args.args[0]
+        assert req.full_url.endswith("/issues")
+        body = json.loads(req.data)
+        assert "503" in body["body"]
+    existing = BytesIO(json.dumps([{"title": body["title"]}]).encode())
+    with patch.dict(os.environ, {"OPI_INCIDENT_ISSUES_TOKEN":"dummy"}, clear=True), patch(
+            "urllib.request.urlopen", return_value=existing) as http:
+        assert report_dispatch_failure("preview", "failed", 503)
+        assert http.call_count == 1
 
 
 def test_handler_with_cron_details_mock():
@@ -193,7 +190,7 @@ def test_handler_with_cron_details_mock_failure():
 
     with patch("urllib.request.urlopen", side_effect=[fail_resp, fail_resp, fail_resp]), \
          patch("time.sleep"), \
-         patch("catalyst.opi_trigger.main.send_telegram_fallback"), \
+         patch("catalyst.opi_trigger.main.report_dispatch_failure"), \
          patch.dict(os.environ, {"GITHUB_DISPATCH_TOKEN": "dummy_token"}, clear=True):
         res = handler(cron_mock, context_mock)
         assert res["success"] is False
@@ -296,7 +293,7 @@ def test_handler_with_job_request_mock_failure():
 
     with patch("urllib.request.urlopen", side_effect=[fail_resp, fail_resp, fail_resp]), \
          patch("time.sleep"), \
-         patch("catalyst.opi_trigger.main.send_telegram_fallback"), \
+         patch("catalyst.opi_trigger.main.report_dispatch_failure"), \
          patch.dict(os.environ, {"GITHUB_DISPATCH_TOKEN": "dummy_token"}, clear=True):
         res = handler(job_req, context_mock)
         assert res["success"] is False

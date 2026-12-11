@@ -20,7 +20,7 @@ import pandas as pd
 
 from opi.alert_state import already_sent, claim_alert, record_alert_sent
 from opi.discover import discover_ipos, get_today_ist
-from opi.notify import send_telegram
+from opi.notify import send_telegram, stage_route
 from opi.score import score_ipo
 from opi.validate import determine_prediction_mode
 
@@ -330,7 +330,8 @@ def format_preview_message(
 
     msg = (
         f"{banner_prefix}"
-        f"🎯 OPI PREVIEW ALERT: {company}\n"
+        f"🎯 OPI Preview: {company}\n"
+        f"  • Model PREVIEW Estimate: {model_line}\n"
         f"Status: Bidding Closes Today (11:45 AM IST Snapshot)\n\n"
         f"📅 Key Dates:\n"
         f"  • Bidding Closes: Today ({close_date})\n"
@@ -343,7 +344,6 @@ def format_preview_message(
         f"  • Total: {fmt_sub(sub_total)}\n\n"
         f"📈 Market Signals:\n"
         f"  • Grey Market Premium (GMP): {gmp_line}\n"
-        f"  • Model PREVIEW Estimate: {model_line}\n"
         f"  • Calibrated P(Gain > 10%): {prob_line}\n"
         f"  • 80% Conformal Prediction Interval: {pi_line}\n"
         f"{disclosure_section}\n"
@@ -601,6 +601,7 @@ def run_preview_stage(
     4. Log exclusively to preview_log.csv (never prediction_log.csv).
     5. Deliver alert and record in alerts_sent.csv.
     """
+    route = stage_route("preview", dry_run)
     today_ist_str = get_today_ist()
     raw_as_of = as_of_date.strip() if isinstance(as_of_date, str) else as_of_date
     today_str = raw_as_of or today_ist_str
@@ -769,7 +770,7 @@ def run_preview_stage(
         if any(_is_missing(v) for v in (nifty_30d, vix_val, recent_avg)):
             try:
                 from scripts.score_ipo import MarketDataUnavailable, get_market_data
-                fetched_nifty, fetched_vix, fetched_recent = get_market_data(as_of_date=close_date)
+                fetched_nifty, fetched_vix, fetched_recent = get_market_data(as_of_date=close_date, save_evidence=not dry_run)
                 if _is_missing(nifty_30d) and not _is_missing(fetched_nifty):
                     nifty_30d, nifty_src = fetched_nifty, "live"
                 if _is_missing(vix_val) and not _is_missing(fetched_vix):
@@ -907,7 +908,7 @@ def run_preview_stage(
         # Deliver message
         if not dry_run and not claim_alert(company, "preview", alerts_csv):
             continue
-        success = send_telegram(message_text, dry_run=dry_run)
+        success = send_telegram(message_text, dry_run=dry_run, **route)
         if success:
             delivery_state = "DRY_RUN" if dry_run else "SENT"
             result_status = "INCOMPLETE_INPUTS" if prep["status"] == "INCOMPLETE_INPUTS" else delivery_state

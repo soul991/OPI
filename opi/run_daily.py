@@ -15,7 +15,7 @@ from datetime import datetime, date
 from pathlib import Path
 import pandas as pd
 
-from opi.notify import send_telegram
+from scripts.manage_alerts import report_unscored_closing
 from opi.discover import normalize_company_name, discover_ipos, is_company_in_master, get_today_ist
 from opi.ingest import ingest_ipo_data, IngestionError
 from opi.validate import validate_timing_and_leakage, validate_ipo_features
@@ -28,7 +28,7 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 
 
 def _alert_unscored_closings(candidates, log_path, run_log_path, run_id):
-    if not candidates:
+    if not candidates or os.environ.get("OPI_REPORT_UNSCORED_CLOSINGS") != "true":
         return
     scored = set()
     if log_path.exists():
@@ -56,11 +56,7 @@ def _alert_unscored_closings(candidates, log_path, run_log_path, run_id):
             continue
         if not validate_timing_and_leakage(closing, listing, get_write_timestamp())[0]:
             continue
-        try:
-            delivered = send_telegram(f"{company} closed on {closing} and lists on {listing}. "
-                                      "No scoreable FORWARD forecast was recorded.")
-        except ValueError:
-            delivered = False  # Missing local credentials. Retry on the next eligible run.
+        delivered = report_unscored_closing(company, closing, listing)
         status = "CLOSING_ALERT_SENT" if delivered else "CLOSING_ALERT_FAILED"
         append_run_log(run_id, "ALERT", company, status, listing, run_log_path=run_log_path)
         if delivered:
