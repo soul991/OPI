@@ -208,11 +208,15 @@ def test_canary_sole_require_hashes_exemption_and_python_311():
             assert steps[0]["shell"] == "python"
             assert "uses:" not in text and "pip " not in text
         else:
-            install_count = text.count("pip install --require-hashes -r requirements.lock")
-            assert install_count >= len(jobs), (
-                f"{wf.name} must use 'pip install --require-hashes -r requirements.lock' in every job "
-                f"(found {install_count} for {len(jobs)} job(s))"
-            )
+            for job_name, job in jobs.items():
+                if wf.name == "daily.yml" and job_name == "deploy-pages":
+                    # This action-and-curl job never checks out or runs repository code.
+                    assert len(job["steps"]) == 2
+                    assert job["steps"][0]["uses"].startswith("actions/deploy-pages@")
+                    assert "curl " in job["steps"][1]["run"]
+                    continue
+                assert any("pip install --require-hashes -r requirements.lock" in step.get("run", "")
+                           for step in job["steps"]), f"{wf.name}:{job_name} must install locked requirements"
             assert not re.search(r"pip\s+install\s+-r\s+requirements\.lock", text), (
                 f"{wf.name} must not run 'pip install -r requirements.lock' without --require-hashes"
             )

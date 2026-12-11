@@ -14,7 +14,7 @@ Every day, running in GitHub Actions cloud infrastructure (independent of any pe
 - **Extracts & Grounded Scores** features (issue parameters, subscription levels, market macro indices, and pre-listing grey market quotes).
 - **Prospectively Logs Predictions** in `predictions/prediction_log.csv` strictly before listing.
 - **Records Actual Outcomes** from verified official exchange opening price notices.
-- **Updates the Live Audit Dashboard** at `dashboard/index.html` (public GitHub Pages URL [https://soul991.github.io/OPI/dashboard/](https://soul991.github.io/OPI/dashboard/) is inactive while the repository is private — `has_pages: false`, returning HTTP 404; `scripts/verify_pages.py` falls back to local `dashboard/index.html`).
+- **Updates the Live Audit Dashboard** at `dashboard/index.html` (public GitHub Pages URL [https://soul991.github.io/OPI/dashboard/](https://soul991.github.io/OPI/dashboard/); a failing live check is not masked by the local copy).
 
 ---
 

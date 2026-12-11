@@ -16,13 +16,17 @@ concurrency:
   group: opi-predictions-writer
   cancel-in-progress: false
 
-permissions:
-  contents: write
-  issues: write
-  pages: write
+permissions: {}
 
 jobs:
   run-forward-test:
+    permissions:
+      contents: write
+      issues: write
+      actions: read
+    outputs:
+      pages_artifact_id: ${{ steps.upload_pages.outputs.artifact_id }}
+      dashboard_sha256: ${{ steps.stage_pages.outputs.dashboard_sha256 }}
     runs-on: ubuntu-24.04
     env:
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -92,7 +96,7 @@ jobs:
 
       - name: Commit and Push Updated Predictions & Dashboard
         id: commit_and_push
-        if: steps.run_tests.outcome == 'success' && steps.verify_all.outcome == 'success' && steps.run_daily.outcome == 'success' && steps.accuracy_tracker.outcome == 'success'
+        if: github.ref == 'refs/heads/main' && steps.run_tests.outcome == 'success' && steps.verify_all.outcome == 'success' && steps.run_daily.outcome == 'success' && steps.accuracy_tracker.outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -116,22 +120,60 @@ jobs:
               if ! git diff --cached --quiet; then
                 git commit -m "chore(auto): refresh tracker after updating main"
               fi
-              publish_base=$(git rev-parse origin/main)
               if git push origin HEAD:main 2>&1 | tee -a step_output.txt; then
                 break
               fi
               if [ "$attempt" -eq 3 ]; then exit 1; fi
               sleep "$((attempt * 2))"
             done
-            if ! git diff --quiet "$publish_base" HEAD -- dashboard/; then
-              if gh api "/repos/${{ github.repository }}/pages" >/dev/null 2>&1; then
-                echo "Dashboard modified in push; requesting GitHub Pages deployment..."
-                gh api --method POST /repos/${{ github.repository }}/pages/builds || echo "Pages build request returned non-zero, continuing."
-              else
-                echo "GitHub Pages not enabled on this repository; skipping Pages build trigger."
-              fi
-            fi
           fi
+
+      - name: Stage public landing and documentation source
+        id: stage_pages_docs
+        if: github.ref == 'refs/heads/main' && steps.commit_and_push.outcome == 'success'
+        run: |
+          set -euo pipefail
+          mkdir .opi-pages-source
+          git archive HEAD README.md docs catalyst/ENV_SETUP.md \
+            predictions/accuracy_summary.md predictions/pre_listing_predictions.md \
+            predictions/accuracy_tracker.csv | tar -x -C .opi-pages-source
+          cat > .opi-pages-source/_config.yml <<'EOF'
+          theme: jekyll-theme-primer
+          plugins:
+            - jekyll-readme-index
+            - jekyll-relative-links
+          relative_links:
+            enabled: true
+          EOF
+
+      - name: Render the existing public landing and documentation routes
+        id: build_pages_docs
+        if: github.ref == 'refs/heads/main' && steps.stage_pages_docs.outcome == 'success'
+        uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697 # v1
+        with:
+          source: .opi-pages-source
+          destination: .opi-pages-build
+
+      - name: Stage the exact committed dashboard at its existing public path
+        id: stage_pages
+        if: github.ref == 'refs/heads/main' && steps.build_pages_docs.outcome == 'success'
+        run: |
+          set -euo pipefail
+          for route in index.html docs/RUNBOOK.html docs/evaluation_policy.html predictions/accuracy_summary.html; do
+            test -s ".opi-pages-build/$route"
+          done
+          mkdir -p .opi-pages-build/dashboard
+          git show HEAD:dashboard/index.html > .opi-pages-build/dashboard/index.html
+          test -s .opi-pages-build/dashboard/index.html
+          dashboard_sha256=$(sha256sum .opi-pages-build/dashboard/index.html | cut -d ' ' -f 1)
+          echo "dashboard_sha256=$dashboard_sha256" >> "$GITHUB_OUTPUT"
+
+      - name: Package generated Pages site
+        id: upload_pages
+        if: github.ref == 'refs/heads/main' && steps.stage_pages.outcome == 'success'
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: .opi-pages-build
 
       - name: Check overdue outcomes and coverage
         id: check_overdue_outcomes_and_coverage
@@ -162,6 +204,9 @@ jobs:
             FAILED_STEP="Rebuild prediction accuracy tracker"
           elif [ "${{ steps.commit_and_push.outcome }}" = "failure" ]; then
             FAILED_STEP="Commit and Push Updated Predictions & Dashboard"
+          elif [ "${{ steps.stage_pages_docs.outcome }}" = "failure" ] || [ "${{ steps.build_pages_docs.outcome }}" = "failure" ] || [ "${{ steps.stage_pages.outcome }}" = "failure" ] || [ "${{ steps.upload_pages.outcome }}" = "failure" ]; then
+            FAILED_STEP="Build or package public Pages site"
+            printf '%s\n' 'Pages preparation failed after checkout; inspect the failed Pages step.' > step_output.txt
           elif [ "${{ steps.check_overdue_outcomes_and_coverage.outcome }}" = "failure" ]; then
             FAILED_STEP="Check overdue outcomes and coverage"
           fi
@@ -187,3 +232,37 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python scripts/manage_alerts.py --on-success --run-id "${{ github.run_id }}" --workflow-name "daily.yml"
+
+  deploy-pages:
+    needs: run-forward-test
+    # An overdue-outcome alert after packaging must not suppress a verified artifact.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.run-forward-test.outputs.pages_artifact_id != '' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy the packaged Pages site
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+
+      - name: Verify the public dashboard matches the deployed bytes
+        env:
+          EXPECTED_DASHBOARD_SHA: ${{ needs.run-forward-test.outputs.dashboard_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_DASHBOARD_SHA" =~ ^[[:xdigit:]]{64}$ ]]
+          url="https://soul991.github.io/OPI/dashboard/?opi=${EXPECTED_DASHBOARD_SHA}"
+          for attempt in {1..8}; do
+            if actual=$(curl --fail --silent --show-error --max-time 15 "$url" | sha256sum | cut -d ' ' -f 1) &&
+               [[ "$actual" == "$EXPECTED_DASHBOARD_SHA" ]]; then
+              echo "Public dashboard SHA-256 matches the committed artifact: $actual"
+              exit 0
+            fi
+            if [[ "$attempt" != 8 ]]; then sleep 15; fi
+          done
+          echo "::error::Public dashboard did not match the packaged SHA-256: $EXPECTED_DASHBOARD_SHA"
+          exit 1
