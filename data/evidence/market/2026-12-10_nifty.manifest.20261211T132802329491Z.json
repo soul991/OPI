@@ -1,0 +1,29 @@
+{
+  "as_of_date": "2026-12-10",
+  "nifty_close": 25719.45,
+  "nifty_prev_close": 25963.35,
+  "nifty_day_return_pct": -0.94,
+  "india_vix": null,
+  "source": "NSE daily index closing archives",
+  "accessed_at": "2026-12-11T13:28:02.298880+00:00",
+  "sources": [
+    {
+      "file": "2026-12-10_nse_indices.6f2bc484057eed18.raw",
+      "date": "2026-12-10",
+      "url": "https://archives.nseindia.com/content/indices/ind_close_all_10122026.csv",
+      "sha256": "6f2bc484057eed18eeeb5d502c1bc310993b10eb2915c0a2ea46b404136dc321"
+    },
+    {
+      "file": "2026-12-09_nse_indices.c94bc55f3096e9d6.raw",
+      "date": "2026-12-09",
+      "url": "https://archives.nseindia.com/content/indices/ind_close_all_09122026.csv",
+      "sha256": "c94bc55f3096e9d664d28bbe096ff06f161452cd9f796c55f544857f9f3549d1"
+    }
+  ],
+  "raw_file": "2026-12-10_nse_indices.6f2bc484057eed18.raw",
+  "snapshot_file": "2026-12-10_nse_indices.6f2bc484057eed18.raw",
+  "snapshot_sha256": "6f2bc484057eed18eeeb5d502c1bc310993b10eb2915c0a2ea46b404136dc321",
+  "sha256": "6f2bc484057eed18eeeb5d502c1bc310993b10eb2915c0a2ea46b404136dc321",
+  "supersedes": null,
+  "written_at": "2026-12-11T13:28:02.329491+00:00"
+}
