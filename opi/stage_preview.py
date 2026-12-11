@@ -22,7 +22,7 @@ from opi.alert_state import already_sent, claim_alert, record_alert_sent
 from opi.discover import discover_ipos, get_today_ist
 from opi.notify import send_telegram, stage_route
 from opi.score import score_ipo
-from opi.validate import determine_prediction_mode
+from opi.validate import determine_prediction_mode, validate_mainboard_issue_class
 
 logger = logging.getLogger(__name__)
 
@@ -629,11 +629,11 @@ def run_preview_stage(
         close_date = "" if _is_missing(cand.get("close_date")) else str(cand.get("close_date")).strip()
         listing_date = "" if _is_missing(cand.get("listing_date")) else str(cand.get("listing_date")).strip()
         status = str(cand.get("status") or "").strip().upper()
-        ipo_type = cand.get("type") or "Mainboard"
 
         if not company or close_date != today_str:
             continue
-        if ipo_type and "sme" in str(ipo_type).lower():
+        eligible, _ = validate_mainboard_issue_class(cand)
+        if not eligible:
             continue
         if status not in ("BIDDING_OPEN", "UPCOMING"):
             continue
