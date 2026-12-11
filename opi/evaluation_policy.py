@@ -30,7 +30,9 @@ def cohort_key(row):
     return day, issuer
 
 
-def cohort_snapshot(root=ROOT, as_of=None, prediction_log=None):
+def cohort_snapshot(root=ROOT, as_of=None, prediction_log=None, batch=1):
+    if not isinstance(batch, int) or batch < 1:
+        raise ValueError("Batch must be a positive integer.")
     # The CSV is a view, not an input: always revalidate current evidence.
     from scripts.build_accuracy_tracker import IST, convert, load_corrections, read_rows
 
@@ -45,7 +47,8 @@ def cohort_snapshot(root=ROOT, as_of=None, prediction_log=None):
         if CUTOFF < key[0] <= as_of:
             listings.setdefault(key, row["company"])
     # Resolve a same-day boundary deterministically before looking at outcomes.
-    reserved = {key: listings[key] for key in sorted(listings)[:COHORT_SIZE]}
+    keys = sorted(listings)[(batch - 1) * COHORT_SIZE:batch * COHORT_SIZE]
+    reserved = {key: listings[key] for key in keys}
     corrections = load_corrections(pred / "outcome_corrections.csv")
     eligible = {}
     for row in logs:

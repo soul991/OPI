@@ -1,7 +1,7 @@
 # Retraining Governance & Champion-Challenger Policy
 
 > Governs model retraining, validation standards, and promotion workflows for the OPI system.  
-> Automatic registration, champion replacement, or any training before the reserved forward cohort is complete is prohibited. The isolated one-time artifact fit below does not register or promote a model.
+> Automatic registration, champion replacement, or any training before the reserved forward cohort is complete is prohibited. The isolated recurring cohort fits below do not register or promote a model.
 
 ---
 
@@ -96,25 +96,27 @@ Following Audit Finding `A08` and Governance Decision `D-156` (`docs/audits/gove
 6. **Defense-in-Depth Execution Gate (`opi/retrain.py`)**: `python -m opi.retrain` defaults to strictly read-only dry-run mode (never modifying `model/registry.json`, `model/challengers/`, or `model/promotions_log.csv`). Passing `--execute` enforces `validate_execute_environment()`: it refuses execution (`RuntimeError` / exit code `1`) whenever `GITHUB_EVENT_NAME=schedule` (even if `OPI_PROMOTION_APPROVED=1` is set) or unless `OPI_PROMOTION_APPROVED=1` is explicitly set.
 
 
-## 7. One-time reserved-cohort challenger artifact
+## 7. Consecutive verified-cohort challenger artifacts
 
-The first 30 mainboard listing slots after 4 December 2026 still follow the
-[independent cohort policy](evaluation_policy.md). Daily automation already
-maintains [one model-performance CSV](../predictions/accuracy_tracker.csv)
-and the [summary](../predictions/accuracy_summary.md). The reserved numerator is
-separate from the descriptive lifetime count; an occupied slot without an eligible
-pre-listing forecast or verified opening cannot be replaced by a later IPO.
+GitHub Actions checks chronologically ordered, non-overlapping batches of 30 mainboard listing slots after 4 December 2026. Missing, unverified or ineligible results retain their original slots; later listings cannot substitute. All 30 must have verified outcomes and eligible pre-listing forecasts. The first batch is permanently held out as the independent evaluation set. From batch 2 onward, a newly completed batch can enter the candidate fit and calibration after its original frozen forecasts have been evaluated; that new candidate must never be evaluated retrospectively on any rows it trained on. Later batches remain excluded.
 
-On the default branch, the reserved-cohort workflow revalidates original
-snapshots and correction-aware outcomes every evening, independently of the
-monthly workflow. Once all 30 reserved results qualify, it records a durable
-GitHub issue claim before fitting a challenger on training data that excludes
-both the holdout and the reserved cohort. The model binary and its provenance
-receipt are retained as a GitHub Actions artifact for 30 days. The job does not
-change the live registry, training data, forecast ledger, or champion.
+The historical training base is a digest-verified copy of the master at Git commit `ca57c294433db481f0fc02b58b5d3f3a099faa62` (4 December 2026, 14:35 IST), SHA-256 `cd5f2c850b8c92cebb8cd543da186089c277aba001e784206604c21fdc6aac87`. It is historical training data, not prospective evaluation evidence, and the Git snapshot cannot prove when all older underlying facts first became available. From batch 2 onward, individually verified and governed rows in completed batches 2..N may be used. They are reconstructed from frozen pre-listing feature snapshots and recorded opening evidence, not the mutable master. A claim pins the source commit and a UTC fit-as-of time; verified evidence and corrections received after the batch started but before that claim may be admitted. Missing, ambiguous, or post-claim timestamps block use rather than silently leaking later corrections into the fit. The artifact receipt records each admitted issuer, frozen-feature digest, evidence-manifest digest, evidence timestamp, and relevant corrections. Batch 1 necessarily uses only the pinned historical base because that cohort is a permanent independent holdout. Starting with batch 2, each completed later batch is eligible for its own candidate fit, subject to the controls above. The independent first batch remains excluded permanently, as does the existing test holdout.
 
-Closing the claim issue does not re-arm training. Leave the claim in place and
-review the run if execution was interrupted or failed. A subsequent correction
-does not silently retrain; review the candidate against the new evidence before
-use. The protected manual model-promotion workflow and all paired-forward
-evaluation thresholds are unchanged.
+The workflow records a durable issue claim with the source SHA and fit-as-of timestamp, and a successful completion receipt containing candidate and provenance hashes. It retries automatically only against that exact same source and as-of time, where the preceding run is conclusively finished, the artifact-upload step was skipped, and no artifacts exist. A later main checkout can recover that source only after confirming it is an ancestor of current main and that the prior Actions run identifies this repository, main branch, workflow and claimed SHA; full Git history is required. After checkout, the workflow selects that revision's Python version and installs its hash-locked requirements into a fresh isolated environment used by both fit and completion. An ambiguous upload or failed/incomplete predecessor blocks subsequent batches until reviewed, rather than risking duplicate candidates or loss. Closing an issue does not re-arm a fit. A correction that breaks validation also blocks processing until reconciled.
+
+The candidate and its receipt are available as a GitHub Actions artifact for a requested 30 days, subject to repository or organization limits. Review or download within that window: the issue retains the candidate digest after expiry, but cannot restore the binary. Later batches use pinned data and do not depend on retaining older candidates. Existing challenger binaries are approximately 833–894 KiB; future size and account quota are not guaranteed. The job does not change the production registry, forecast ledger, training master or champion, and does not send Telegram alerts. Candidate registration and champion promotion remain separate manual, independently gated decisions. The disabled monthly workflow and Catalyst schedules are not changed.
+
+The existing promotion policy separately requires paired prospective predictions in the first reserved cohort. A candidate first trained after that cohort closed cannot supply a new prospective prediction for those past listings. This is an existing promotion-policy limitation, not a reason to change the gate or represent trained-on outcomes as prospective. Candidate generation does not imply that promotion will be possible under the current policy.
+### Model identity and prediction attribution
+
+New fitted artifacts should retain their assigned `model_version`, `model_name`,
+UTC fit-completion timestamp and unique build ID in their serialized metadata.
+Every build needs its own canonical version ID, including repeat fits on the
+same day; the full build ID distinguishes them. Prediction snapshots record the
+version that actually scored each IPO. The accuracy tracker displays its exact
+registry name when available, otherwise explicitly labels its recorded legacy
+version as having an unknown training date (or identifies an unknown model when
+the snapshot has no ID). Registry creation dates are not assumed to be fit
+completion dates. Existing historical prediction snapshots remain unchanged.
+
+If an upload succeeds but the completion comment has a failed or lost response, the writer checks for the exact bot-authored receipt and retries at most three times. Identical duplicate receipts are accepted as the same completion. If still unconfirmed, the prior run's upload step is not `skipped`, so automation will not fit that batch again. An operator must inspect the original run and retained artifact, verify its receipt, candidate SHA-256, claimed source SHA and fit-as-of against the claim, then reconcile the completion through a reviewed, bot-authenticated recovery procedure. A personal comment alone does not satisfy the bot-owned completion guard; do not delete the claim or rerun a fit merely to clear it. No automated completion-only recovery is currently provided.

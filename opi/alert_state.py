@@ -59,10 +59,19 @@ def load_sent_keys(csv_path: Optional[Path] = None) -> Set[Tuple[str, str, str]]
     from opi.discover import normalize_company_name
 
     target_path = Path(csv_path) if csv_path else DEFAULT_ALERTS_CSV
-    if not target_path.exists() or target_path.stat().st_size == 0:
+    if not target_path.exists():
         return set()
     try:
+        if target_path.stat().st_size == 0:
+            raise ValueError("alert ledger is empty; expected CSV headers")
         df = pd.read_csv(target_path, dtype=str).fillna("")
+        required = {"company", "close_date", "alert_type"}
+        if not required.issubset(df.columns):
+            raise ValueError("alert ledger is missing required identity columns")
+        if any(not str(v).strip() for v in df["company"]):
+            raise ValueError("alert ledger contains a row without an issuer")
+        if any(str(v).strip().lower() not in VALID_ALERT_TYPES for v in df["alert_type"]):
+            raise ValueError("alert ledger contains an invalid alert type")
         keys = set()
         for _, row in df.iterrows():
             comp_norm = normalize_company_name(row.get("company", ""))

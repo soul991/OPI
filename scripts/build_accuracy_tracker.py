@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from opi.evaluation_policy import COHORT_SIZE, CUTOFF, cohort_key, cohort_snapshot
+from opi.model_identity import prediction_model_name
 from opi.outcomes import effective_outcome, load_corrections
 from scripts.apply_master_price_corrections import compute_listing_gain_pct
 from scripts.forward_mae import _extract_outcome_source
@@ -26,7 +27,7 @@ from scripts.promote_forward_rows import _resolve_and_validate_manifest
 
 IST = ZoneInfo("Asia/Kolkata")
 COLUMNS = (
-    "company listing_date exchange predicted_at_utc model_version predicted_gain_pct "
+    "company listing_date exchange predicted_at_utc model_version model_name predicted_gain_pct "
     "pred_prob_gt10 interval_low_pct interval_high_pct status actual_listing_price "
     "actual_gain_pct actual_label_good actual_source evidence_file verification_status "
     "error_pct abs_error_pct direction_correct within_interval prediction_made_before_listing "
@@ -71,7 +72,7 @@ def atomic_write(path, content):
         pending.unlink(missing_ok=True)
 
 
-def convert(row, root, corrections, master, price_changes, as_of):
+def convert(row, root, corrections, master, price_changes, as_of, models=None):
     listing = date.fromisoformat(row["listing_date"][:10])
     notes = []
     try:
@@ -101,10 +102,11 @@ def convert(row, root, corrections, master, price_changes, as_of):
         notes.append("Inverted interval")
     eff = effective_outcome(row, corrections_df=corrections)
     ok, reason, manifest = _resolve_and_validate_manifest(row, root)
+    version = snap.get("_model_version") or row.get("model_version") or ""
     result = dict.fromkeys(COLUMNS, "")
     result.update(company=row["company"], listing_date=listing.isoformat(),
                   predicted_at_utc=utc, exchange=snap.get("exchange", ""),
-                  model_version=row.get("model_version") or snap.get("_model_version", ""),
+                  model_version=version, model_name=prediction_model_name(version, models),
                   predicted_gain_pct=pred, pred_prob_gt10=number(row.get("pred_prob_gt10")),
                   interval_low_pct=low, interval_high_pct=high,
                   prediction_made_before_listing=flag(before), outcome_corrected=flag(eff["is_corrected"]),
@@ -173,10 +175,18 @@ def collect_accuracy(root, day):
     master = {key(r): r for r in read_rows(root / "data/ipo_master.csv")}
     price_changes = {key(r) for r in read_rows(root / "data/master_corrections.csv") if r["column"] == "listing_price"}
     logged = read_rows(pred / "prediction_log.csv")
+    registry_path = root / "model" / "registry.json"
+    try:
+        registry = json.loads(registry_path.read_text(encoding="utf-8"))
+        models = registry.get("models", {}) if isinstance(registry, dict) else {}
+        if not isinstance(models, dict):
+            models = {}
+    except (OSError, ValueError):
+        models = {}
     records = []
     published_errors = []
     for r in logged:
-        records.append((r["status"], convert(r, root, corrections, master, price_changes, day)))
+        records.append((r["status"], convert(r, root, corrections, master, price_changes, day, models)))
         if r["status"] == "FORWARD":
             actual = number(effective_outcome(r, corrections_df=corrections)["actual_gain_pct"])
             predicted = number(r["pred_gain_pct"])

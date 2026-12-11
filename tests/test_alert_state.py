@@ -83,3 +83,23 @@ def test_no_preview_or_alert_in_real_prediction_log():
         statuses = df["status"].astype(str).str.upper()
         assert not (statuses == "PREVIEW").any(), "prediction_log.csv must NEVER contain PREVIEW status rows!"
         assert not statuses.str.contains("ALERT").any(), "prediction_log.csv must NEVER contain ALERT rows!"
+
+
+@pytest.mark.parametrize("content", [
+    "",
+    "company,close_date\nExample,2026-12-10\n",
+    "company,close_date,alert_type\n,2026-12-10,announce\n",
+    "company,close_date,alert_type\nExample,2026-12-10,unexpected\n",
+])
+def test_existing_malformed_ledger_fails_closed(tmp_path, content):
+    ledger = tmp_path / "alerts.csv"
+    ledger.write_text(content)
+    with pytest.raises(RuntimeError, match="Corrupted or unreadable alert state"):
+        already_sent("Example", "2026-12-10", "announce", ledger)
+
+
+def test_absent_and_valid_header_only_ledger_remain_empty(tmp_path):
+    ledger = tmp_path / "alerts.csv"
+    assert load_sent_keys(ledger) == set()
+    ensure_alerts_file(ledger)
+    assert load_sent_keys(ledger) == set()

@@ -31,7 +31,7 @@ The model was evaluated using a strict expanding walk-forward protocol across 20
 - **Independent evaluation** has 1 of 30 verified listings after 4 December 2026. Performance claims, retraining and promotion require the completed cohort. [Evaluation policy](docs/evaluation_policy.md)
 
 ### 4a. Champion Replay and Live Accuracy Dashboard
-- **Live Dashboard (`dashboard/index.html`)**: [https://soul991.github.io/OPI/dashboard/](https://soul991.github.io/OPI/dashboard/) (GitHub Pages is inactive while the repository is private — `has_pages: false`, public URL returns HTTP 404; the live dashboard is committed at `dashboard/index.html` and checked via `scripts/verify_pages.py`'s private-repo local fallback).
+- **Live Dashboard (`dashboard/index.html`)**: [https://soul991.github.io/OPI/dashboard/](https://soul991.github.io/OPI/dashboard/) The normal Daily workflow publishes the committed dashboard through GitHub Actions Pages. Live verification does not fall back to the local HTML.
 - **Autopilot Operations Guide**: [docs/AUTOPILOT.md](docs/AUTOPILOT.md) (autonomous cloud operations, scheduled pipelines, alert explanations, and human intervention points).
 - **Operational Runbook**: [docs/RUNBOOK.md](docs/RUNBOOK.md) (maintainer operational manual, alerting guide, key rotation, and monthly handover checklist).
 - **Data Provenance Policy**: [docs/data_provenance.md](docs/data_provenance.md) (legacy vs evidenced master tiers, `Paras Healthcare Limited` exception, `data/master_corrections.csv` audit trail, and frozen holdout rules).

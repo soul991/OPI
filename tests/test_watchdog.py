@@ -271,57 +271,14 @@ def test_verify_pages_measures_age_against_now(capsys, fixed_utc_now):
         assert vp.verify_pages() == 1
 
 
-def test_verify_pages_private_repo_404_fallback(capsys, fixed_utc_now):
-    """When GitHub Pages returns HTTP 404 on private repo, falls back to local dashboard/index.html."""
-    import scripts.verify_pages as vp
+def test_verify_pages_live_404_fails_even_with_local_dashboard(capsys):
     import urllib.error
-    ist = dt.timezone(dt.timedelta(hours=5, minutes=30))
-    now_ist = fixed_utc_now.astimezone(ist)
-    fresh_time = (now_ist - dt.timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S.000000")
-    fresh_html = f"<html>Generated automatically by <code>opi.report</code> at {fresh_time} IST</html>"
-    stale_time = (now_ist - dt.timedelta(hours=50)).strftime("%Y-%m-%dT%H:%M:%S.000000")
-    stale_html = f"<html>Generated automatically by <code>opi.report</code> at {stale_time} IST</html>"
+    import scripts.verify_pages as vp
 
-    err_404 = urllib.error.HTTPError("http://example.com", 404, "Not Found", {}, None)
-
-    mock_fresh = MagicMock()
-    mock_fresh.exists.return_value = True
-    mock_fresh.read_text.return_value = fresh_html
-
-    mock_stale = MagicMock()
-    mock_stale.exists.return_value = True
-    mock_stale.read_text.return_value = stale_html
-
-    mock_missing = MagicMock()
-    mock_missing.exists.return_value = False
-
-    # 1. 404 with fresh local file -> PASS (0)
-    with patch("urllib.request.urlopen", side_effect=err_404), \
-         patch.object(vp, "LOCAL_DASHBOARD_PATH", mock_fresh), \
-         patch.object(vp, "get_last_scheduled_run_time", return_value=None):
-        assert vp.verify_pages() == 0
-    out = capsys.readouterr().out
-    assert "[PASS]" in out
-    assert "private repo fallback" in out
-    assert "FRESH" in out
-
-    # 2. 404 with stale local file -> FAIL (1)
-    with patch("urllib.request.urlopen", side_effect=err_404), \
-         patch.object(vp, "LOCAL_DASHBOARD_PATH", mock_stale), \
-         patch.object(vp, "get_last_scheduled_run_time", return_value=None):
+    error = urllib.error.HTTPError(vp.DASHBOARD_URL, 404, "Not Found", {}, None)
+    with patch("urllib.request.urlopen", side_effect=error):
         assert vp.verify_pages() == 1
-    out = capsys.readouterr().out
-    assert "[FAIL]" in out
-    assert "STALE" in out
-
-    # 3. 404 with missing local file -> FAIL (1)
-    with patch("urllib.request.urlopen", side_effect=err_404), \
-         patch.object(vp, "LOCAL_DASHBOARD_PATH", mock_missing), \
-         patch.object(vp, "get_last_scheduled_run_time", return_value=None):
-        assert vp.verify_pages() == 1
-    out = capsys.readouterr().out
-    assert "[FAIL]" in out
-
+    assert "HTTP 404" in capsys.readouterr().out
 
 
 def test_alert_reason_file_is_used(tmp_path):
@@ -1033,3 +990,14 @@ def test_watchdog_detects_missing_notification_dispatch(tmp_path, monkeypatch, d
     assert watchdog.run_watchdog() == expected
     if expected:
         assert (tmp_path / "watchdog_failed_step.txt").read_text().strip() == "notification dispatch freshness"
+
+
+def test_live_pages_wrong_revision_fails_before_freshness(capsys):
+    import hashlib
+    import scripts.verify_pages as vp
+    response = MagicMock()
+    response.__enter__.return_value.status = 200
+    response.__enter__.return_value.read.return_value = b"old live render"
+    with patch("urllib.request.urlopen", return_value=response):
+        assert vp.verify_pages(expected_sha256=hashlib.sha256(b"candidate").hexdigest()) == 1
+    assert "Live dashboard SHA-256" in capsys.readouterr().out

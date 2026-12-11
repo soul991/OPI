@@ -94,10 +94,10 @@ def format_listing_message(
 
     msg = (
         f"🔔 OPI Result: {company}\n"
-        f"  • Official Listing Open: ₹{listing_open:,.2f} (Exchange: {exchange})\n"
+        f"  • Verified Listing Open: ₹{listing_open:,.2f} (Exchange: {exchange})\n"
         f"  • Actual Listing Gain: {act_gain_str}\n"
         f"  • Model Final Prediction: {model_str}\n"
-        f"Status: Official Exchange Listing Verified\n\n"
+        f"Status: Listing outcome verified against recorded evidence\n\n"
         f"💰 Outcome & Per-Lot Return:\n"
         f"  • Issue Price: ₹{issue_price:,.2f}\n"
         f"  • Profit / Loss per Lot: {pnl_str} ({lot_size} shares)\n\n"
