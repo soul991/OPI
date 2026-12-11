@@ -1,0 +1,28 @@
+{
+  "company": "Encube Ethicals",
+  "listing_date": "2026-12-10",
+  "source_role": "tier2b_independent_second_source",
+  "source_name": "Groww Financial Research Listing News",
+  "source_url": "https://groww.in/blog/encube-ethicals-ipo-lists-at-45-premium-on-bse",
+  "accessed_at": "2026-12-11T18:51:47.345212+05:30",
+  "http_status": 200,
+  "content_sha256": "9f6243bb2fc92a14c802e14a7a6ede3c2e435bed7d580d0c24f788f49a752522",
+  "snapshot_file": "2026-12-10_encube-ethicals_groww_tier2b.9f6243bb2fc92a14.txt",
+  "snapshot_path": "data/evidence/actuals/2026-12-10_encube-ethicals_groww_tier2b.9f6243bb2fc92a14.txt",
+  "snapshot_sha256": "9f6243bb2fc92a14c802e14a7a6ede3c2e435bed7d580d0c24f788f49a752522",
+  "exchange": "NSE",
+  "quantity": "open",
+  "source_publisher": "Groww",
+  "source_values": [
+    {
+      "publisher": "Groww",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-10",
+      "value": 945.0
+    }
+  ],
+  "parsed_listing_price": 945.0,
+  "supersedes": null,
+  "written_at": "2026-12-11T13:21:47.345922+00:00"
+}

@@ -1,0 +1,28 @@
+{
+  "company": "Monomark Engineering (India)",
+  "listing_date": "2026-12-09",
+  "source_role": "tier2b_independent_second_source",
+  "source_name": "Groww Financial Research Listing News",
+  "source_url": "https://groww.in/blog/monomark-engineering-ipo-lists-at-24-premium-on-bse",
+  "accessed_at": "2026-12-11T18:51:46.915325+05:30",
+  "http_status": 200,
+  "content_sha256": "c9e4f1a3f052d5a7aa55bc0331cd4b8322caf2a452e6e23220ba84ad8ae7e300",
+  "snapshot_file": "2026-12-09_monomark-engineering-india_groww_tier2b.c9e4f1a3f052d5a7.txt",
+  "snapshot_path": "data/evidence/actuals/2026-12-09_monomark-engineering-india_groww_tier2b.c9e4f1a3f052d5a7.txt",
+  "snapshot_sha256": "c9e4f1a3f052d5a7aa55bc0331cd4b8322caf2a452e6e23220ba84ad8ae7e300",
+  "exchange": "NSE",
+  "quantity": "listing_price",
+  "source_publisher": "Groww",
+  "source_values": [
+    {
+      "publisher": "Groww",
+      "exchange": "NSE",
+      "quantity": "listing_price",
+      "bar_date": "2026-12-09",
+      "value": 77.0
+    }
+  ],
+  "parsed_listing_price": 77.0,
+  "supersedes": null,
+  "written_at": "2026-12-11T13:21:46.916043+00:00"
+}

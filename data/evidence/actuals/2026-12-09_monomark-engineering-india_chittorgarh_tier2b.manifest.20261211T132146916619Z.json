@@ -1,0 +1,44 @@
+{
+  "company": "Monomark Engineering (India)",
+  "listing_date": "2026-12-09",
+  "source_role": "tier2b_primary",
+  "source_name": "Chittorgarh Listing Section",
+  "source_url": "https://www.chittorgarh.com/ipo/monomark-engineering-ipo/2972/",
+  "accessed_at": "2026-12-11T18:51:46.916189+05:30",
+  "http_status": 200,
+  "page_date": "2026-12-09",
+  "final_url": "https://www.chittorgarh.com/ipo/monomark-engineering-ipo/2972/",
+  "snapshot_file": "2026-12-09_monomark-engineering-india_chittorgarh_tier2b.44f8f18aa71e70a8.txt",
+  "snapshot_path": "data/evidence/actuals/2026-12-09_monomark-engineering-india_chittorgarh_tier2b.44f8f18aa71e70a8.txt",
+  "snapshot_sha256": "44f8f18aa71e70a8c3d77bd5749e880461ab25fd0e9e211274494934612e6504",
+  "outcome_source": "tier2b",
+  "exchange": "NSE",
+  "quantity": "open",
+  "source_publisher": "Chittorgarh / Groww (Tier 2b)",
+  "source_values": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-09",
+      "value": 77.0
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "NSE",
+      "quantity": "listing_price",
+      "bar_date": "2026-12-09",
+      "value": 77.0
+    }
+  ],
+  "issue_price_in_prediction": 65.0,
+  "official_opening_price": 77.0,
+  "computed_listing_gain_pct": 18.46,
+  "relative_difference_pct": 0.0,
+  "second_source_name": "Groww Financial Research Listing News",
+  "second_source_url": "https://groww.in/blog/monomark-engineering-ipo-lists-at-24-premium-on-bse",
+  "second_source_open": 77.0,
+  "verification_status": "VERIFIED_TIER2B_DUAL_SOURCE",
+  "supersedes": null,
+  "written_at": "2026-12-11T13:21:46.916619+00:00"
+}
