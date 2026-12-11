@@ -44,3 +44,9 @@ scored_at,company,listing_date,model_version,role,pred_gain_pct,pred_prob_gt10,b
 2026-12-11T04:41:47.516938+05:30,Milestone Gears,2026-12-15,v4.0.0-champion,champion,-4.65,0.0596,False
 2026-12-11T04:41:47.516938+05:30,Milestone Gears,2026-12-15,v4.2.0-202611,shadow,-5.68,0.0018,False
 2026-12-11T04:41:47.516938+05:30,Milestone Gears,2026-12-15,v4.3.0-202612,shadow,-6.4,0.0084,False
+2026-12-12T05:19:52.677616+05:30,InCred Holdings,2026-12-16,v4.0.0-champion,champion,1.21,0.1333,False
+2026-12-12T05:19:52.677616+05:30,InCred Holdings,2026-12-16,v4.2.0-202611,shadow,4.55,0.023,False
+2026-12-12T05:19:52.677616+05:30,InCred Holdings,2026-12-16,v4.3.0-202612,shadow,3.08,0.047,False
+2026-12-12T05:21:15.791037+05:30,Veritas Finance,2026-12-16,v4.0.0-champion,champion,-3.82,0.0465,False
+2026-12-12T05:21:15.791037+05:30,Veritas Finance,2026-12-16,v4.2.0-202611,shadow,-2.74,0.0027,False
+2026-12-12T05:21:15.791037+05:30,Veritas Finance,2026-12-16,v4.3.0-202612,shadow,-2.49,0.0078,False
