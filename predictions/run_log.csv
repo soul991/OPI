@@ -1809,3 +1809,16 @@ issue_price.value
 2026-12-12T16:32:38.070235+05:30,stage_listing,STAGE_LISTING,Encube Ethicals,SKIPPED_UNVERIFIED_OUTCOME,"Tier 2 primary source (ENCUBE.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-11, listing date 2026-12-10; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/encube-ethicals-ipo) unparseable price"
 2026-12-12T16:32:44.212357+05:30,stage_listing,STAGE_LISTING,Travelstack Tech,SKIPPED_UNVERIFIED_OUTCOME,Tier 2 primary source (TRAVELPLUS.NS) failed: yfinance returned empty price history for TRAVELPLUS.NS; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/travelstack-tech-ipo) unparseable price
 2026-12-12T16:32:48.893424+05:30,stage_listing,STAGE_LISTING,Integris Medtech,SKIPPED_UNVERIFIED_OUTCOME,Tier 2 primary source (INTEGRIS.NS) failed: yfinance returned empty price history for INTEGRIS.NS; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/integris-medtech-ipo) unparseable price
+2026-12-13T04:02:59.423730+05:30,run_20261212_223259,START,ALL,STARTED,dry_run=False
+2026-12-13T04:03:09.669076+05:30,run_20261212_223259,DISCOVERY,Atomberg Technologies,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-15; score only post-close
+2026-12-13T04:03:09.710001+05:30,run_20261212_223259,DISCOVERY,Oravel Stays (OYO),SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-15; score only post-close
+2026-12-13T04:03:09.749657+05:30,run_20261212_223259,DISCOVERY,Social Worth Technologies,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-14; score only post-close
+2026-12-13T04:03:09.789533+05:30,run_20261212_223259,DISCOVERY,Lalbaba Engineering,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-14; score only post-close
+2026-12-13T04:03:10.041618+05:30,run_20261212_223259,DISCOVERY,TMC Transformers (India),SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-13T04:03:10.084041+05:30,run_20261212_223259,DISCOVERY,Travelstack Tech,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-13T04:03:10.126908+05:30,run_20261212_223259,DISCOVERY,Integris Medtech,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-13T04:03:10.168240+05:30,run_20261212_223259,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-13T04:03:11.958642+05:30,run_20261212_223259,ACTUALS,Travelstack Tech,RECORDED,Recorded opening price ₹173.89999389648438 via tier2
+2026-12-13T04:03:13.640917+05:30,run_20261212_223259,ACTUALS,Integris Medtech,RECORDED,Recorded opening price ₹480.0 via tier2
+2026-12-13T04:03:13.800139+05:30,run_20261212_223259,MARKET_EVIDENCE,2026-12-11,RECORDED,Recorded Nifty evidence for 2026-12-11
+2026-12-13T04:03:18.553835+05:30,run_20261212_223259,FINISH,ALL,SUCCESS,

@@ -1,0 +1,46 @@
+{
+  "company": "Integris Medtech",
+  "listing_date": "2026-12-11",
+  "page_date": "2026-12-11",
+  "accessed_at": "2026-12-13T04:03:13.632200+05:30",
+  "source_url": "https://finance.yahoo.com/quote/INTEGRIS.NS",
+  "final_url": "https://finance.yahoo.com/quote/INTEGRIS.NS",
+  "source_host": "finance.yahoo.com",
+  "exchange_used": "NSE",
+  "exchange": "NSE",
+  "quantity": "open",
+  "source_publisher": "Yahoo Finance",
+  "source_values": [
+    {
+      "publisher": "Yahoo Finance",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-11",
+      "value": 480.0
+    },
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-11",
+      "value": 480.0
+    }
+  ],
+  "content_type": "text/plain",
+  "snapshot_file": "2026-12-11_integris-medtech_tier2.cce97d1645dd6906.txt",
+  "snapshot_path": "data/evidence/actuals/2026-12-11_integris-medtech_tier2.cce97d1645dd6906.txt",
+  "snapshot_sha256": "cce97d1645dd6906f3abf28fa00fb3e3ecc2bdc16f7dcb7277136ae3c402def5",
+  "outcome_source": "tier2",
+  "yfinance_symbol": "INTEGRIS.NS",
+  "yfinance_open": 480.0,
+  "second_source_name": "Chittorgarh Listing Section",
+  "second_source_url": "https://www.chittorgarh.com/ipo/integris-medtech-ipo/2774/",
+  "second_source_open": 480.0,
+  "relative_difference_pct": 0.0,
+  "issue_price_in_prediction": 473.0,
+  "official_opening_price": 480.0,
+  "computed_listing_gain_pct": 1.48,
+  "verification_status": "VERIFIED_TIER2_CROSS_CHECKED",
+  "supersedes": null,
+  "written_at": "2026-12-12T22:33:13.632931+00:00"
+}

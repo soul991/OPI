@@ -2,14 +2,14 @@
 
 Listing reporting date (IST): 2026-12-13
 
-Reserved cohort after 2026-12-04: **5/30 verified** (7/30 listing slots observed). Early results are descriptive; later IPOs cannot replace a missed slot.
+Reserved cohort after 2026-12-04: **7/30 verified** (7/30 listing slots observed). Early results are descriptive; later IPOs cannot replace a missed slot.
 
 Only the earliest eligible FORWARD prediction per IPO with verified evidence and a pre-listing timestamp counts. Direction compares positive versus non-positive gains. Interval coverage uses available recorded bounds.
 
 | Cohort | n | MAE (pp) | Median absolute error (pp) | Bias (pp) | Direction | Within interval |
 |---|---:|---:|---:|---:|---:|---:|
-| All | 18 | 7.2222 | 5.2550 | +2.3589 | 77.8% | — (0) |
-| Last 5 | 5 | 13.1180 | 7.7500 | +5.0660 | 60.0% | — (0) |
-| Last 10 | 10 | 8.3810 | 6.1900 | +1.1150 | 80.0% | — (0) |
+| All | 20 | 6.7860 | 4.6600 | +1.8370 | 80.0% | — (0) |
+| Last 5 | 5 | 7.0560 | 5.7900 | -0.6480 | 100.0% | — (0) |
+| Last 10 | 10 | 7.5360 | 5.1950 | +1.9600 | 80.0% | — (0) |
 
-Published forward-report comparison: n=19, MAE=7.1821 pp. This comparison includes logged FORWARD outcomes regardless of strict evidence eligibility or timing.
+Published forward-report comparison: n=21, MAE=6.7705 pp. This comparison includes logged FORWARD outcomes regardless of strict evidence eligibility or timing.

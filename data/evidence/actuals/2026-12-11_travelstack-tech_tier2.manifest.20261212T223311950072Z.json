@@ -1,0 +1,46 @@
+{
+  "company": "Travelstack Tech",
+  "listing_date": "2026-12-11",
+  "page_date": "2026-12-11",
+  "accessed_at": "2026-12-13T04:03:11.949302+05:30",
+  "source_url": "https://finance.yahoo.com/quote/TRAVELPLUS.NS",
+  "final_url": "https://finance.yahoo.com/quote/TRAVELPLUS.NS",
+  "source_host": "finance.yahoo.com",
+  "exchange_used": "NSE",
+  "exchange": "NSE",
+  "quantity": "open",
+  "source_publisher": "Yahoo Finance",
+  "source_values": [
+    {
+      "publisher": "Yahoo Finance",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-11",
+      "value": 173.89999389648438
+    },
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-11",
+      "value": 173.9
+    }
+  ],
+  "content_type": "text/plain",
+  "snapshot_file": "2026-12-11_travelstack-tech_tier2.77d27d6b2b54ef10.txt",
+  "snapshot_path": "data/evidence/actuals/2026-12-11_travelstack-tech_tier2.77d27d6b2b54ef10.txt",
+  "snapshot_sha256": "77d27d6b2b54ef1045d21fd921d801c96d459b322dbab93def2b53754e47d7a2",
+  "outcome_source": "tier2",
+  "yfinance_symbol": "TRAVELPLUS.NS",
+  "yfinance_open": 173.89999389648438,
+  "second_source_name": "Chittorgarh Listing Section",
+  "second_source_url": "https://www.chittorgarh.com/ipo/travelstack-tech-ipo/2811/",
+  "second_source_open": 173.9,
+  "relative_difference_pct": 0.0,
+  "issue_price_in_prediction": 175.0,
+  "official_opening_price": 173.89999389648438,
+  "computed_listing_gain_pct": -0.63,
+  "verification_status": "VERIFIED_TIER2_CROSS_CHECKED",
+  "supersedes": null,
+  "written_at": "2026-12-12T22:33:11.950072+00:00"
+}
