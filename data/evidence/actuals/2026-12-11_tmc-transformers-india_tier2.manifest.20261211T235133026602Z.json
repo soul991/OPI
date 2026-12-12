@@ -1,0 +1,46 @@
+{
+  "company": "TMC Transformers (India)",
+  "listing_date": "2026-12-11",
+  "page_date": "2026-12-11",
+  "accessed_at": "2026-12-12T05:21:33.025713+05:30",
+  "source_url": "https://finance.yahoo.com/quote/TMCINDIA.NS",
+  "final_url": "https://finance.yahoo.com/quote/TMCINDIA.NS",
+  "source_host": "finance.yahoo.com",
+  "exchange_used": "NSE",
+  "exchange": "NSE",
+  "quantity": "open",
+  "source_publisher": "Yahoo Finance",
+  "source_values": [
+    {
+      "publisher": "Yahoo Finance",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-11",
+      "value": 700.0
+    },
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-11",
+      "value": 700.0
+    }
+  ],
+  "content_type": "text/plain",
+  "snapshot_file": "2026-12-11_tmc-transformers-india_tier2.0d10cc3b3289fffa.txt",
+  "snapshot_path": "data/evidence/actuals/2026-12-11_tmc-transformers-india_tier2.0d10cc3b3289fffa.txt",
+  "snapshot_sha256": "0d10cc3b3289fffabe97b6dc802bade7a36c1f7185b1219c51349c2ff77cda83",
+  "outcome_source": "tier2",
+  "yfinance_symbol": "TMCINDIA.NS",
+  "yfinance_open": 700.0,
+  "second_source_name": "Chittorgarh Listing Section",
+  "second_source_url": "https://www.chittorgarh.com/ipo/tmc-transformers-india-ipo/3177/",
+  "second_source_open": 700.0,
+  "relative_difference_pct": 0.0,
+  "issue_price_in_prediction": 642.0,
+  "official_opening_price": 700.0,
+  "computed_listing_gain_pct": 9.03,
+  "verification_status": "VERIFIED_TIER2_CROSS_CHECKED",
+  "supersedes": null,
+  "written_at": "2026-12-11T23:51:33.026602+00:00"
+}
