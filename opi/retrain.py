@@ -2,7 +2,7 @@
 
 Authoritative module for Workstreams E and F:
 1. Retrains monthly candidate model on all verified rows except data/ipo_holdout_test.csv.
-2. Names model vMAJOR.MINOR.0-<yyyymm> and registers it as 'shadow' in model/registry.json.
+2. Names model vMAJOR.MINOR.0-<yyyymm>-<build-id> and registers it as 'shadow' in model/registry.json.
 3. Evaluates shadow models on paired prospective forward predictions using pre-registered rules.
 4. Logs promotion evaluations and decisions to model/promotions_log.csv.
 5. On PROMOTE, elevates candidate to active_champion and retires prior champion.
@@ -19,6 +19,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import uuid
 from datetime import datetime, timezone, timedelta, date
 from pathlib import Path
 from typing import Dict, Any, List, Mapping, Optional, Set, Tuple
@@ -148,6 +149,7 @@ def train_monthly_shadow_model(
     challengers_dir: Optional[Path] = None,
     as_of_date: Optional[date] = None,
     dry_run: bool = False,
+    policy_root: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Train new candidate model on all verified master rows excluding holdout (D-107).
 
@@ -166,7 +168,7 @@ def train_monthly_shadow_model(
     if not h_path.exists():
         raise FileNotFoundError(f"Holdout dataset not found: {h_path}")
 
-    reserved = require_verified_cohort(m_path.parent.parent)
+    reserved = require_verified_cohort(policy_root or m_path.parent.parent)
     master_df = pd.read_csv(m_path, parse_dates=["listing_date"]).dropna(subset=["listing_gain_pct"]).reset_index(drop=True)
     holdout_df = pd.read_csv(h_path, parse_dates=["listing_date"])
 
@@ -257,7 +259,12 @@ def train_monthly_shadow_model(
 
     now_ist = datetime.now(IST)
     ym = as_of_date.strftime("%Y%m") if as_of_date else now_ist.strftime("%Y%m")
-    version_name = get_next_minor_version(registry, year_month=ym)
+    build_id = uuid.uuid4().hex
+    version_name = f"{get_next_minor_version(registry, year_month=ym)}-{build_id}"
+    if version_name in registry.get("models", {}):
+        raise ValueError(f"Refusing to overwrite existing model identity {version_name}")
+    from opi.model_identity import new_model_identity
+    identity = new_model_identity(version_name, datetime.now(timezone.utc), build_id)
 
     artifact_filename = f"{version_name}.joblib"
     artifact_rel_path = f"model/challengers/{artifact_filename}"
@@ -281,7 +288,7 @@ def train_monthly_shadow_model(
         "conformal_half_width_80": half_width_80,
         "conformal_cal_coverage": round(cal_coverage, 4),
         "created_at": now_ist.isoformat(),
-        "model_version": version_name,
+        **identity,
     }
 
     with (tempfile.TemporaryDirectory() if dry_run else contextlib.nullcontext(c_dir)) as target_dir_raw:
@@ -290,7 +297,9 @@ def train_monthly_shadow_model(
             target_dir.mkdir(parents=True, exist_ok=True)
         artifact_full_path = target_dir / artifact_filename
 
-        # Save artifact
+        # Never replace an existing binary, even if a random identifier collides.
+        if artifact_full_path.exists():
+            raise ValueError(f"Refusing to overwrite existing artifact {artifact_full_path}")
         joblib.dump(artifact_dict, artifact_full_path)
 
         # Verify artifact exists on disk before proceeding
@@ -360,7 +369,7 @@ def train_monthly_shadow_model(
             registry["models"] = {}
 
         registry["models"][version_name] = {
-            "model_version": version_name,
+            **identity,
             "artifact_path": artifact_rel_path,
             "training_window": training_window,
             "train_rows": len(train_df),
@@ -378,7 +387,7 @@ def train_monthly_shadow_model(
             json.dump(registry, f, indent=2)
 
     return {
-        "model_version": version_name,
+        **identity,
         "artifact_path": artifact_rel_path,
         "sha256": sha256_hash,
         "train_rows": len(train_df),

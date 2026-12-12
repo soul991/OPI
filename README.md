@@ -26,7 +26,7 @@ The model was evaluated using a strict expanding walk-forward protocol across 20
 
 ### 4. Forward Test Status
 
-- **Verified forward headline** on 9 December 2026 was 14 eligible IPOs with MAE **6.7036 percentage points**. Direction matched on 11 of 14 listings (78.6%). [Generated accuracy summary](predictions/accuracy_summary.md)
+- **Verified forward headline** on 9 December 2026 was 14 eligible IPOs with MAE **6.7036 percentage points**. Direction matched on 11 of 14 listings (78.6%). [Generated accuracy summary](predictions/accuracy_summary.md) · [Per-IPO model performance CSV](predictions/accuracy_tracker.csv)
 - **Historical comparison** includes the grandfathered Paras outcome, bringing the total to 15 with MAE **6.6873 percentage points**. Matangi Rubber opened on NSE at its ₹172 issue price. Six logged FORWARD predictions await verified outcomes. [Upcoming listings](predictions/pre_listing_predictions.md)
 - **Independent evaluation** has 1 of 30 verified listings after 4 December 2026. Performance claims, retraining and promotion require the completed cohort. [Evaluation policy](docs/evaluation_policy.md)
 

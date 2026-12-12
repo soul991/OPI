@@ -685,6 +685,23 @@ def parse_source_value_metadata(
                 value = _parse_strict_price(other[2])
                 if value is not None:
                     exch_prices[other[1].upper()] = float(value)
+    if not exch_prices and publisher == "Groww":
+        prose = _extract_clean_visible_text(text)
+        quotes = re.findall(
+            r"\bOn the (NSE|BSE), (?:the shares|the stock|it) "
+            r"(?:debuted|opened|listed) at ₹\s*([\d,]+(?:\.\d+)?)\b",
+            prose, re.I,
+        )
+        for amount, venue in re.findall(
+            r"\b(?:the shares|the stock|it) (?:debuted|opened|listed) at "
+            r"₹\s*([\d,]+(?:\.\d+)?) (?:apiece |per share )?on the (NSE|BSE)\b",
+            prose, re.I,
+        ):
+            quotes.append((venue, amount))
+        for venue, amount in quotes:
+            value = _parse_strict_price(amount)
+            if value is not None:
+                exch_prices[venue.upper()] = float(value)
     if exch_prices:
         # Determine target exchange per Phase 20 exchange policy
         if preferred_exchange:

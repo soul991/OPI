@@ -108,6 +108,22 @@ def test_holdout_exclusion_via_normalize_company_name(tmp_path):
     # 60 total rows - 1 holdout row = 59 training rows
     assert res["train_rows"] == 59
 
+    # Repeat against the same initial registry and synthetic inputs: each fitted artifact
+    # must have a unique machine identity and the saved metadata must agree exactly.
+    import joblib
+    second_registry = tmp_path / "registry2.json"
+    second_registry.write_text(json.dumps({"active_champion": "v4.0.0-champion", "models": {}}))
+    second = train_monthly_shadow_model(master_path=master_csv, holdout_path=holdout_csv,
+        registry_path=second_registry, challengers_dir=tmp_path / "challengers2")
+    assert res["model_version"] != second["model_version"]
+    assert res["build_id"] != second["build_id"]
+    saved = joblib.load(challengers_dir / (res["model_version"] + ".joblib"))
+    registered = json.loads(reg_file.read_text())["models"][res["model_version"]]
+    for field in ("model_version", "model_name", "trained_at_utc", "build_id"):
+        assert saved[field] == registered[field] == res[field]
+    assert res["model_version"].endswith(res["build_id"])
+    assert res["model_name"].count(res["build_id"]) == 1
+
 
 @pytest.mark.usefixtures("synthetic_verified_cohort")
 def test_holdout_company_different_date_warning(tmp_path, capsys):

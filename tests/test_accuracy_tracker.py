@@ -27,6 +27,7 @@ def case(tmp_path):
     write_csv(data / "ipo_master.csv", ["company", "listing_date", "listing_price"], [])
     write_csv(data / "master_corrections.csv", ["company", "listing_date", "column"], [])
     write_csv(pred / "outcome_corrections.csv", CORRECTIONS_COLUMNS, [])
+    write_csv(pred / "missed_forward.csv", ["company", "listing_date"], [])
     row = dict(company="Fixture Co", listing_date="2026-11-20", scored_at="2026-11-18T13:00:00Z",
                pred_gain_pct=17, actual_gain_pct=20, pred_prob_gt10=.8, status="FORWARD",
                features_snapshot_json=json.dumps({"issue_price": 100, "_model_version": "v-test",
@@ -130,3 +131,33 @@ def test_atomic_write_preserves_old_file(tmp_path, monkeypatch):
     with pytest.raises(OSError, match="injected failure"):
         tracker.atomic_write(path, "replacement")
     assert path.read_bytes() == b"previous" and list(tmp_path.iterdir()) == [path]
+
+
+def test_tracker_resolves_recorded_model_not_current_champion(case):
+    root, row = case
+    registry = root / "model" / "registry.json"
+    registry.parent.mkdir()
+    registry.write_text(json.dumps({"active_champion": "other", "models": {
+        "v-test": {"model_version": "v-test", "model_name": "OPI-v-test-2026-11-01-" + "a" * 32},
+        "other": {"model_version": "other", "model_name": "OPI-other"},
+    }}))
+    before = row["features_snapshot_json"]
+    record = run(case)[0][0]
+    assert record["model_version"] == "v-test"
+    assert record["model_name"] == "OPI-v-test-2026-11-01-" + "a" * 32
+    assert row["features_snapshot_json"] == before
+
+
+def test_tracker_unknown_model_without_recorded_id(case):
+    root, row = case
+    row["features_snapshot_json"] = "{}"
+    record = run(case)[0][0]
+    assert record["model_version"] == ""
+    assert record["model_name"] == "OPI unknown model (no recorded model version)"
+
+
+def test_tracker_frozen_snapshot_id_wins_over_unfrozen_row_field(case):
+    root, row = case
+    result = tracker.convert(dict(row, model_version="other"), root, None, {}, set(), date(2026, 11, 19))
+    assert result["model_version"] == "v-test"
+    assert "training date unknown" in result["model_name"]
