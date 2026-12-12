@@ -1,0 +1,45 @@
+{
+  "company": "Encube Ethicals",
+  "listing_date": "2026-12-10",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (ENCUBE.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-11, listing date 2026-12-10; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/encube-ethicals-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-10",
+      "value": 945.0,
+      "url": "https://www.chittorgarh.com/ipo/encube-ethicals-ipo/3211/",
+      "accessed_at": "2026-12-12T11:02:38.065177+00:00",
+      "sha256": "03b089528b26b3a6867e5167291b030802cea605653d74c9c83e018b02f72d6b",
+      "file": "data/evidence/actuals/pending/2026-12-10_encube-ethicals_chittorgarh.03b089528b26b3a6.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-10",
+      "value": null,
+      "url": "https://groww.in/ipo/encube-ethicals-ipo",
+      "accessed_at": "2026-12-12T11:02:38.066460+00:00",
+      "sha256": "083c207fad0ae48476ad33aa507efc08a78cdb108d04eab847848d8135d263a1",
+      "file": "data/evidence/actuals/pending/2026-12-10_encube-ethicals_groww.083c207fad0ae484.html"
+    },
+    {
+      "publisher": "Yahoo Finance",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-10",
+      "value": null,
+      "url": "https://finance.yahoo.com/quote/ENCUBE.NS",
+      "accessed_at": "2026-12-12T11:02:38.066959+00:00",
+      "sha256": "c11110f4994c32a81264e9e014656a0afbd6a9e1658940a5f4abc4d3638a1236",
+      "file": "data/evidence/actuals/pending/2026-12-10_encube-ethicals_yahoo-finance.c11110f4994c32a8.json"
+    }
+  ],
+  "snapshot_file": "2026-12-10_encube-ethicals_chittorgarh.03b089528b26b3a6.html",
+  "snapshot_sha256": "03b089528b26b3a6867e5167291b030802cea605653d74c9c83e018b02f72d6b",
+  "supersedes": "2026-12-10_encube-ethicals.manifest.20261211T235132205062Z.json",
+  "written_at": "2026-12-12T11:02:38.068886+00:00"
+}
