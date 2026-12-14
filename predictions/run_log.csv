@@ -1834,3 +1834,4 @@ issue_price.value
 2026-12-14T03:31:50.335157+05:30,run_20261213_220138,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
 2026-12-14T03:31:50.683873+05:30,run_20261213_220138,MARKET_EVIDENCE,2026-12-14,SKIPPED_UNAVAILABLE,Market data unavailable for 2026-12-14
 2026-12-14T03:31:55.434439+05:30,run_20261213_220138,FINISH,ALL,SUCCESS,
+2026-12-14T11:32:07.626190+05:30,stage_listing,STAGE_LISTING,Gujarat Victory Forging,SKIPPED_UNVERIFIED_OUTCOME,"Listing date 2026-12-14 is today, but market session is in progress (current IST: 11:32, required >= 16:00)."
