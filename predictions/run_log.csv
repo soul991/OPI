@@ -1835,3 +1835,4 @@ issue_price.value
 2026-12-14T03:31:50.683873+05:30,run_20261213_220138,MARKET_EVIDENCE,2026-12-14,SKIPPED_UNAVAILABLE,Market data unavailable for 2026-12-14
 2026-12-14T03:31:55.434439+05:30,run_20261213_220138,FINISH,ALL,SUCCESS,
 2026-12-14T11:32:07.626190+05:30,stage_listing,STAGE_LISTING,Gujarat Victory Forging,SKIPPED_UNVERIFIED_OUTCOME,"Listing date 2026-12-14 is today, but market session is in progress (current IST: 11:32, required >= 16:00)."
+2026-12-14T16:32:30.834060+05:30,stage_listing,STAGE_LISTING,Gujarat Victory Forging,SKIPPED_UNVERIFIED_OUTCOME,Tier 2 primary source (GUJVICTORY.NS) failed: yfinance returned empty price history for GUJVICTORY.NS; Tier 2b fallback failed: Tier 2b Source A (Chittorgarh) unavailable: Could not extract listing opening price from second source; Tier 2b Source B (https://groww.in/ipo/gujarat-victory-forging-ipo) unparseable price
