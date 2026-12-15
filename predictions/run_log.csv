@@ -1852,3 +1852,6 @@ issue_price.value
 2026-12-15T07:48:24.836858+05:30,run_20261215_021105,MARKET_EVIDENCE,2026-12-14,SKIPPED_UNAVAILABLE,Market data unavailable for 2026-12-14
 2026-12-15T07:48:24.928254+05:30,run_20261215_021105,MARKET_EVIDENCE,2026-12-15,SKIPPED_UNAVAILABLE,Market data unavailable for 2026-12-15
 2026-12-15T07:48:28.660619+05:30,run_20261215_021105,FINISH,ALL,SUCCESS,
+2026-12-15T11:32:35.312450+05:30,stage_listing,STAGE_LISTING,Gujarat Victory Forging,SKIPPED_UNVERIFIED_OUTCOME,Tier 2 primary source (GUJVICTORY.NS) failed: yfinance returned empty price history for GUJVICTORY.NS; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/gujarat-victory-forging-ipo) unparseable price
+2026-12-15T11:32:35.316278+05:30,stage_listing,STAGE_LISTING,Mehta Hitech Industries,SKIPPED_UNVERIFIED_OUTCOME,"Listing date 2026-12-15 is today, but market session is in progress (current IST: 11:32, required >= 16:00)."
+2026-12-15T11:32:35.319008+05:30,stage_listing,STAGE_LISTING,Milestone Gears,SKIPPED_UNVERIFIED_OUTCOME,"Listing date 2026-12-15 is today, but market session is in progress (current IST: 11:32, required >= 16:00)."
