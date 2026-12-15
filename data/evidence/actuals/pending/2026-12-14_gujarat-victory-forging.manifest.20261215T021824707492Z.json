@@ -1,0 +1,34 @@
+{
+  "company": "Gujarat Victory Forging",
+  "listing_date": "2026-12-14",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (GUJVICTORY.NS) failed: yfinance returned empty price history for GUJVICTORY.NS; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/gujarat-victory-forging-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-14",
+      "value": 152.0,
+      "url": "https://www.chittorgarh.com/ipo/gujarat-victory-forging-ipo/2975/",
+      "accessed_at": "2026-12-15T02:18:24.705408+00:00",
+      "sha256": "5645de4dcacd4b24456d013574baf252d1b770c677329bbf4b5147f66b993b1c",
+      "file": "data/evidence/actuals/pending/2026-12-14_gujarat-victory-forging_chittorgarh.5645de4dcacd4b24.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-14",
+      "value": null,
+      "url": "https://groww.in/ipo/gujarat-victory-forging-ipo",
+      "accessed_at": "2026-12-15T02:18:24.706170+00:00",
+      "sha256": "17b7f4f32a2680003864c09f4d5911133638b42319e076f8166387cbfbe1a66b",
+      "file": "data/evidence/actuals/pending/2026-12-14_gujarat-victory-forging_groww.17b7f4f32a268000.html"
+    }
+  ],
+  "snapshot_file": "2026-12-14_gujarat-victory-forging_chittorgarh.5645de4dcacd4b24.html",
+  "snapshot_sha256": "5645de4dcacd4b24456d013574baf252d1b770c677329bbf4b5147f66b993b1c",
+  "supersedes": "2026-12-14_gujarat-victory-forging.manifest.20261214T110230832839Z.json",
+  "written_at": "2026-12-15T02:18:24.707492+00:00"
+}

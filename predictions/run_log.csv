@@ -1836,3 +1836,19 @@ issue_price.value
 2026-12-14T03:31:55.434439+05:30,run_20261213_220138,FINISH,ALL,SUCCESS,
 2026-12-14T11:32:07.626190+05:30,stage_listing,STAGE_LISTING,Gujarat Victory Forging,SKIPPED_UNVERIFIED_OUTCOME,"Listing date 2026-12-14 is today, but market session is in progress (current IST: 11:32, required >= 16:00)."
 2026-12-14T16:32:30.834060+05:30,stage_listing,STAGE_LISTING,Gujarat Victory Forging,SKIPPED_UNVERIFIED_OUTCOME,Tier 2 primary source (GUJVICTORY.NS) failed: yfinance returned empty price history for GUJVICTORY.NS; Tier 2b fallback failed: Tier 2b Source A (Chittorgarh) unavailable: Could not extract listing opening price from second source; Tier 2b Source B (https://groww.in/ipo/gujarat-victory-forging-ipo) unparseable price
+2026-12-15T07:41:05.641162+05:30,run_20261215_021105,START,ALL,STARTED,dry_run=False
+2026-12-15T07:41:08.737000+05:30,run_20261215_021105,DISCOVERY,Atomberg Technologies,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-15; score only post-close
+2026-12-15T07:41:08.759061+05:30,run_20261215_021105,DISCOVERY,Oravel Stays (OYO),SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-15; score only post-close
+2026-12-15T07:42:42.466547+05:30,run_20261215_021105,RESEARCH_AGENT,Social Worth Technologies,STATS,provider=openrouter;model=nvidia/nemotron-3.5-super-vl:free;requests=1;proposed=2;grounded=2;grounding_rate=100.0
+2026-12-15T07:48:13.047591+05:30,run_20261215_021105,RESEARCH_AGENT,Lalbaba Engineering,STATS,provider=openrouter;model=nvidia/nemotron-3.5-super-vl:free;requests=1;proposed=2;grounded=2;grounding_rate=100.0
+2026-12-15T07:48:17.228461+05:30,run_20261215_021105,DISCOVERY,Mehta Hitech Industries,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-15T07:48:17.250345+05:30,run_20261215_021105,DISCOVERY,Milestone Gears,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-15T07:48:17.272440+05:30,run_20261215_021105,DISCOVERY,Gujarat Victory Forging,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-15T07:48:17.294298+05:30,run_20261215_021105,DISCOVERY,TMC Transformers (India),SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-15T07:48:17.316334+05:30,run_20261215_021105,DISCOVERY,Travelstack Tech,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-15T07:48:17.338149+05:30,run_20261215_021105,DISCOVERY,Integris Medtech,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-15T07:48:17.360058+05:30,run_20261215_021105,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-15T07:48:24.709337+05:30,run_20261215_021105,ACTUALS,Gujarat Victory Forging,SKIPPED_FETCH_FAILED,SKIPPED_TIER2B_UNAVAILABLE: Tier 2 primary source (GUJVICTORY.NS) failed: yfinance returned empty price history for GUJVICTORY.NS; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/gujarat-victory-forging-ipo) unparseable price
+2026-12-15T07:48:24.836858+05:30,run_20261215_021105,MARKET_EVIDENCE,2026-12-14,SKIPPED_UNAVAILABLE,Market data unavailable for 2026-12-14
+2026-12-15T07:48:24.928254+05:30,run_20261215_021105,MARKET_EVIDENCE,2026-12-15,SKIPPED_UNAVAILABLE,Market data unavailable for 2026-12-15
+2026-12-15T07:48:28.660619+05:30,run_20261215_021105,FINISH,ALL,SUCCESS,
