@@ -1,0 +1,34 @@
+{
+  "company": "Milestone Gears",
+  "listing_date": "2026-12-15",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (MILEGEARS.NS) failed: yfinance returned empty price history for MILEGEARS.NS; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/milestone-gears-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-15",
+      "value": 227.0,
+      "url": "https://www.chittorgarh.com/ipo/milestone-gears-ipo/2799/",
+      "accessed_at": "2026-12-16T06:02:23.515869+00:00",
+      "sha256": "85c5faf64c00932f007b5cfdbbac4fde16ed32843e5fb41773d5241bdff7d963",
+      "file": "data/evidence/actuals/pending/2026-12-15_milestone-gears_chittorgarh.85c5faf64c00932f.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-15",
+      "value": null,
+      "url": "https://groww.in/ipo/milestone-gears-ipo",
+      "accessed_at": "2026-12-16T06:02:23.516887+00:00",
+      "sha256": "6f84f75f13c05c985d7f9f08da83d3d54ff5aebb12322fbe01840790fda1ab44",
+      "file": "data/evidence/actuals/pending/2026-12-15_milestone-gears_groww.6f84f75f13c05c98.html"
+    }
+  ],
+  "snapshot_file": "2026-12-15_milestone-gears_chittorgarh.85c5faf64c00932f.html",
+  "snapshot_sha256": "85c5faf64c00932f007b5cfdbbac4fde16ed32843e5fb41773d5241bdff7d963",
+  "supersedes": "2026-12-15_milestone-gears.manifest.20261216T023653796605Z.json",
+  "written_at": "2026-12-16T06:02:23.518604+00:00"
+}

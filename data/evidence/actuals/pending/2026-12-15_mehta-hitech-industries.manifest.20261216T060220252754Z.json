@@ -1,0 +1,34 @@
+{
+  "company": "Mehta Hitech Industries",
+  "listing_date": "2026-12-15",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (MEHTAHITEC.NS) failed: yfinance returned empty price history for MEHTAHITEC.NS; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/mehta-hitech-industries-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-15",
+      "value": 270.0,
+      "url": "https://www.chittorgarh.com/ipo/mehta-hitech-ipo/2833/",
+      "accessed_at": "2026-12-16T06:02:20.249954+00:00",
+      "sha256": "b669344010c040053aee8a0807f9c3b839e2567efde8c64537af6e013eeca35f",
+      "file": "data/evidence/actuals/pending/2026-12-15_mehta-hitech-industries_chittorgarh.b669344010c04005.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-15",
+      "value": null,
+      "url": "https://groww.in/ipo/mehta-hitech-industries-ipo",
+      "accessed_at": "2026-12-16T06:02:20.251015+00:00",
+      "sha256": "d1afc9d22eb114b9eae88fe2ba1df938e209bdadb10be95f22b4e630fd0db14b",
+      "file": "data/evidence/actuals/pending/2026-12-15_mehta-hitech-industries_groww.d1afc9d22eb114b9.html"
+    }
+  ],
+  "snapshot_file": "2026-12-15_mehta-hitech-industries_chittorgarh.b669344010c04005.html",
+  "snapshot_sha256": "b669344010c040053aee8a0807f9c3b839e2567efde8c64537af6e013eeca35f",
+  "supersedes": "2026-12-15_mehta-hitech-industries.manifest.20261216T023649990682Z.json",
+  "written_at": "2026-12-16T06:02:20.252754+00:00"
+}
