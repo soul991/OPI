@@ -1858,3 +1858,25 @@ issue_price.value
 2026-12-15T16:32:33.955150+05:30,stage_listing,STAGE_LISTING,Gujarat Victory Forging,SKIPPED_UNVERIFIED_OUTCOME,"Tier 2 primary source (GUJVICTORY.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-15, listing date 2026-12-14; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/gujarat-victory-forging-ipo) unparseable price"
 2026-12-15T16:32:40.447601+05:30,stage_listing,STAGE_LISTING,Mehta Hitech Industries,SKIPPED_UNVERIFIED_OUTCOME,Tier 2 primary source (MEHTAHITEC.NS) failed: yfinance returned empty price history for MEHTAHITEC.NS; Tier 2b fallback failed: Tier 2b Source A (Chittorgarh) unavailable: Could not extract listing opening price from second source; Tier 2b Source B (https://groww.in/ipo/mehta-hitech-industries-ipo) unparseable price
 2026-12-15T16:32:43.889608+05:30,stage_listing,STAGE_LISTING,Milestone Gears,SKIPPED_UNVERIFIED_OUTCOME,Tier 2 primary source (MILEGEARS.NS) failed: yfinance returned empty price history for MILEGEARS.NS; Tier 2b fallback failed: Tier 2b Source A (Chittorgarh) unavailable: Could not extract listing opening price from second source; Tier 2b Source B (https://groww.in/ipo/milestone-gears-ipo) unparseable price
+2026-12-16T08:02:55.880130+05:30,run_20261216_023255,START,ALL,STARTED,dry_run=False
+2026-12-16T08:02:59.782499+05:30,run_20261216_023255,DISCOVERY,Svatantra Microfin,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-18; score only post-close
+2026-12-16T08:02:59.805035+05:30,run_20261216_023255,DISCOVERY,Sillverton Industries,SKIPPED_BIDDING_OPEN,Bidding window open until 2026-12-18; score only post-close
+2026-12-16T08:05:02.555433+05:30,run_20261216_023255,RESEARCH_AGENT,Atomberg Technologies,STATS,provider=openrouter;model=nvidia/nemotron-3.5-super-vl:free;requests=1;proposed=2;grounded=2;grounding_rate=100.0
+2026-12-16T08:06:30.654831+05:30,run_20261216_023255,RESEARCH_AGENT,Oravel Stays (OYO),STATS,provider=openrouter;model=nvidia/nemotron-3.5-super-vl:free;requests=1;proposed=1;grounded=1;grounding_rate=100.0
+2026-12-16T08:06:34.784226+05:30,run_20261216_023255,DISCOVERY,InCred Holdings,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-16T08:06:34.805695+05:30,run_20261216_023255,DISCOVERY,Veritas Finance,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-16T08:06:34.827300+05:30,run_20261216_023255,DISCOVERY,Mehta Hitech Industries,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-16T08:06:34.848877+05:30,run_20261216_023255,DISCOVERY,Milestone Gears,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-16T08:06:34.870414+05:30,run_20261216_023255,DISCOVERY,Gujarat Victory Forgings,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-16T08:06:34.891952+05:30,run_20261216_023255,DISCOVERY,TMC Transformers (India),SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-16T08:06:34.913505+05:30,run_20261216_023255,DISCOVERY,Travelstack Tech,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-16T08:06:34.935215+05:30,run_20261216_023255,DISCOVERY,Integris Medtech,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-16T08:06:34.956595+05:30,run_20261216_023255,DISCOVERY,Fusion CX Limited,SKIPPED_ALREADY_LISTED,Company already listed in ipo_master or market
+2026-12-16T08:06:42.251489+05:30,run_20261216_023255,ACTUALS,Gujarat Victory Forging,SKIPPED_FETCH_FAILED,"SKIPPED_TIER2B_UNAVAILABLE: Tier 2 primary source (GUJVICTORY.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-15, listing date 2026-12-14; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/gujarat-victory-forging-ipo) unparseable price"
+2026-12-16T08:06:49.992424+05:30,run_20261216_023255,ACTUALS,Mehta Hitech Industries,SKIPPED_FETCH_FAILED,SKIPPED_TIER2B_UNAVAILABLE: Tier 2 primary source (MEHTAHITEC.NS) failed: yfinance returned empty price history for MEHTAHITEC.NS; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/mehta-hitech-industries-ipo) unparseable price
+2026-12-16T08:06:53.798759+05:30,run_20261216_023255,ACTUALS,Milestone Gears,SKIPPED_FETCH_FAILED,SKIPPED_TIER2B_UNAVAILABLE: Tier 2 primary source (MILEGEARS.NS) failed: yfinance returned empty price history for MILEGEARS.NS; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/milestone-gears-ipo) unparseable price
+2026-12-16T08:06:53.917083+05:30,run_20261216_023255,MARKET_EVIDENCE,2026-12-14,RECORDED,Recorded Nifty evidence for 2026-12-14
+2026-12-16T08:06:54.005432+05:30,run_20261216_023255,MARKET_EVIDENCE,2026-12-15,SKIPPED_UNAVAILABLE,Market data unavailable for 2026-12-15
+2026-12-16T08:06:54.098293+05:30,run_20261216_023255,MARKET_EVIDENCE,2026-12-16,SKIPPED_UNAVAILABLE,Market data unavailable for 2026-12-16
+2026-12-16T08:06:57.940012+05:30,run_20261216_023255,FINISH,ALL,SUCCESS,
+2026-12-16T08:06:58.053531+05:30,run_20261216_023255,ALERT,Gujarat Victory Forgings,COVERAGE_ALERT,Gujarat Victory Forgings listed on 2026-12-14 (2 days ago) without forward prediction; recorded as MISSED_FORWARD.
