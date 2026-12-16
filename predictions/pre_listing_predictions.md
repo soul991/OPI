@@ -2,7 +2,7 @@
 
 > ⚠️ **PROVISIONAL STATUS: n listed = 21 lifetime outcomes**. Decision aid only, not financial advice.
 > Per pre-registered protocol, all model outputs are descriptive estimates, never guarantees.
-> **Coverage Ledger**: Active logged forward predictions: 6 | Missed forward rows: 2
+> **Coverage Ledger**: Active logged forward predictions: 6 | Missed forward rows: 3
 
 ## Active Forward Predictions (Awaiting Listing)
 
@@ -19,9 +19,9 @@
 
 | Company | Listing Date | Days Since Listing | Last Logged Status | Reason / Detail |
 |---|:---:|:---:|:---:|---|
-| **Gujarat Victory Forging** | 2026-12-14 | 2 | SKIPPED_FETCH_FAILED | SKIPPED_TIER2B_UNAVAILABLE: Tier 2 primary source (GUJVICTORY.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-15, listing date 2026-12-14; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/gujarat-victory-forging-ipo) unparseable price |
-| **Mehta Hitech Industries** | 2026-12-15 | 1 | SKIPPED_FETCH_FAILED | SKIPPED_TIER2B_UNAVAILABLE: Tier 2 primary source (MEHTAHITEC.NS) failed: yfinance returned empty price history for MEHTAHITEC.NS; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/mehta-hitech-industries-ipo) unparseable price |
-| **Milestone Gears** | 2026-12-15 | 1 | SKIPPED_FETCH_FAILED | SKIPPED_TIER2B_UNAVAILABLE: Tier 2 primary source (MILEGEARS.NS) failed: yfinance returned empty price history for MILEGEARS.NS; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/milestone-gears-ipo) unparseable price |
+| **Gujarat Victory Forging** | 2026-12-14 | 2 | SKIPPED_FETCH_FAILED | SKIPPED_TIER2B_UNAVAILABLE: Tier 2 primary source (GUJVICTORY.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-16, listing date 2026-12-14; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/gujarat-victory-forging-ipo) unparseable price |
+| **Mehta Hitech Industries** | 2026-12-15 | 1 | SKIPPED_FETCH_FAILED | SKIPPED_TIER2B_UNAVAILABLE: Tier 2 primary source (MEHTAHITEC.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-16, listing date 2026-12-15; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/mehta-hitech-industries-ipo) unparseable price |
+| **Milestone Gears** | 2026-12-15 | 1 | SKIPPED_FETCH_FAILED | SKIPPED_TIER2B_UNAVAILABLE: Tier 2 primary source (MILEGEARS.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-16, listing date 2026-12-15; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/milestone-gears-ipo) unparseable price |
 
 ## Bidding Open (Scored After Close)
 

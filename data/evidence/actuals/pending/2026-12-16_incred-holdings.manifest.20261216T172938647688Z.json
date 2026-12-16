@@ -1,0 +1,34 @@
+{
+  "company": "InCred Holdings",
+  "listing_date": "2026-12-16",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (INCRDFIN.NS) failed: yfinance returned empty price history for INCRDFIN.NS; Tier 2b fallback failed: Tier 2b Source A (Chittorgarh) unavailable: Could not extract listing opening price from second source; Tier 2b Source B (https://groww.in/ipo/incred-holdings-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-16",
+      "value": null,
+      "url": "https://www.chittorgarh.com/ipo/incred-holdings-ipo/2797/",
+      "accessed_at": "2026-12-16T17:29:38.644288+00:00",
+      "sha256": "2e133451643ffdf5ae077497782accc158d8ad6d52ecac839f2923b53ffa374b",
+      "file": "data/evidence/actuals/pending/2026-12-16_incred-holdings_chittorgarh.2e133451643ffdf5.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-16",
+      "value": null,
+      "url": "https://groww.in/ipo/incred-holdings-ipo",
+      "accessed_at": "2026-12-16T17:29:38.645367+00:00",
+      "sha256": "ca314f0ba5f3120a5b6b49a9d826c91b9ee8478a9d5dc9beb4b832a4247b6c36",
+      "file": "data/evidence/actuals/pending/2026-12-16_incred-holdings_groww.ca314f0ba5f3120a.html"
+    }
+  ],
+  "snapshot_file": "2026-12-16_incred-holdings_chittorgarh.2e133451643ffdf5.html",
+  "snapshot_sha256": "2e133451643ffdf5ae077497782accc158d8ad6d52ecac839f2923b53ffa374b",
+  "supersedes": "2026-12-16_incred-holdings.manifest.20261216T110302913931Z.json",
+  "written_at": "2026-12-16T17:29:38.647688+00:00"
+}

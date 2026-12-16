@@ -1,0 +1,34 @@
+{
+  "company": "Veritas Finance",
+  "listing_date": "2026-12-16",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (VERITASFIN.NS) failed: yfinance returned empty price history for VERITASFIN.NS; Tier 2b fallback failed: Tier 2b Source A (Chittorgarh) unavailable: Could not extract listing opening price from second source; Tier 2b Source B (https://groww.in/ipo/veritas-finance-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-16",
+      "value": null,
+      "url": "https://www.chittorgarh.com/ipo/veritas-finance-ipo/2006/",
+      "accessed_at": "2026-12-16T17:29:43.403335+00:00",
+      "sha256": "07e6fe2d618c616f236cc5c26c1dbc47116d972cafd82bc0636d8fa979a23d45",
+      "file": "data/evidence/actuals/pending/2026-12-16_veritas-finance_chittorgarh.07e6fe2d618c616f.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-16",
+      "value": null,
+      "url": "https://groww.in/ipo/veritas-finance-ipo",
+      "accessed_at": "2026-12-16T17:29:43.404338+00:00",
+      "sha256": "2072d18e35092c83b81e22bc304f050eab8d9baa3bc0ee319a77fcd14ed78a87",
+      "file": "data/evidence/actuals/pending/2026-12-16_veritas-finance_groww.2072d18e35092c83.html"
+    }
+  ],
+  "snapshot_file": "2026-12-16_veritas-finance_chittorgarh.07e6fe2d618c616f.html",
+  "snapshot_sha256": "07e6fe2d618c616f236cc5c26c1dbc47116d972cafd82bc0636d8fa979a23d45",
+  "supersedes": "2026-12-16_veritas-finance.manifest.20261216T110313037586Z.json",
+  "written_at": "2026-12-16T17:29:43.406669+00:00"
+}

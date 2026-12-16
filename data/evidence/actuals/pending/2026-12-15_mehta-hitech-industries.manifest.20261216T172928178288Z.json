@@ -1,0 +1,45 @@
+{
+  "company": "Mehta Hitech Industries",
+  "listing_date": "2026-12-15",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (MEHTAHITEC.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-16, listing date 2026-12-15; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/mehta-hitech-industries-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-15",
+      "value": 270.0,
+      "url": "https://www.chittorgarh.com/ipo/mehta-hitech-ipo/2833/",
+      "accessed_at": "2026-12-16T17:29:28.174749+00:00",
+      "sha256": "ac9b3742b9c6e08403df30a9adab03d75e1afdc21ce31297d3ac04823ef5fac6",
+      "file": "data/evidence/actuals/pending/2026-12-15_mehta-hitech-industries_chittorgarh.ac9b3742b9c6e084.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-15",
+      "value": null,
+      "url": "https://groww.in/ipo/mehta-hitech-industries-ipo",
+      "accessed_at": "2026-12-16T17:29:28.175877+00:00",
+      "sha256": "192e75c87546930b587659fd12c2db1ba8fc8f74d6cf746048ee3c76a3d66ac3",
+      "file": "data/evidence/actuals/pending/2026-12-15_mehta-hitech-industries_groww.192e75c87546930b.html"
+    },
+    {
+      "publisher": "Yahoo Finance",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-15",
+      "value": null,
+      "url": "https://finance.yahoo.com/quote/MEHTAHITEC.NS",
+      "accessed_at": "2026-12-16T17:29:28.176361+00:00",
+      "sha256": "d6c8c57f0d92e6c8979d8e6cd8950386f7e4945f1fb9743df3f480e3222d5171",
+      "file": "data/evidence/actuals/pending/2026-12-15_mehta-hitech-industries_yahoo-finance.d6c8c57f0d92e6c8.json"
+    }
+  ],
+  "snapshot_file": "2026-12-15_mehta-hitech-industries_chittorgarh.ac9b3742b9c6e084.html",
+  "snapshot_sha256": "ac9b3742b9c6e08403df30a9adab03d75e1afdc21ce31297d3ac04823ef5fac6",
+  "supersedes": "2026-12-15_mehta-hitech-industries.manifest.20261216T110251122189Z.json",
+  "written_at": "2026-12-16T17:29:28.178288+00:00"
+}
