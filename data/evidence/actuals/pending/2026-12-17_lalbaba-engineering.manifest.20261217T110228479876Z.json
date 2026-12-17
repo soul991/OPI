@@ -1,0 +1,34 @@
+{
+  "company": "Lalbaba Engineering",
+  "listing_date": "2026-12-17",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (LALBABA.NS) failed: yfinance returned empty price history for LALBABA.NS; Tier 2b fallback failed: Tier 2b Source A (Chittorgarh) unavailable: Could not extract listing opening price from second source; Tier 2b Source B (https://groww.in/ipo/lalbaba-engineering-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-17",
+      "value": null,
+      "url": "https://www.chittorgarh.com/ipo/lalbaba-engineering-ipo/2660/",
+      "accessed_at": "2026-12-17T11:02:28.476671+00:00",
+      "sha256": "c29416c0f7050b7776d0bfe0e87594909e7135aba27917aa2b3532c6f1644724",
+      "file": "data/evidence/actuals/pending/2026-12-17_lalbaba-engineering_chittorgarh.c29416c0f7050b77.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-17",
+      "value": null,
+      "url": "https://groww.in/ipo/lalbaba-engineering-ipo",
+      "accessed_at": "2026-12-17T11:02:28.477490+00:00",
+      "sha256": "18ee52f400d394d58043ad0129e56f3c7e593a2b748440e3f486be0a23d2d496",
+      "file": "data/evidence/actuals/pending/2026-12-17_lalbaba-engineering_groww.18ee52f400d394d5.html"
+    }
+  ],
+  "snapshot_file": "2026-12-17_lalbaba-engineering_chittorgarh.c29416c0f7050b77.html",
+  "snapshot_sha256": "c29416c0f7050b7776d0bfe0e87594909e7135aba27917aa2b3532c6f1644724",
+  "supersedes": null,
+  "written_at": "2026-12-17T11:02:28.479876+00:00"
+}
