@@ -1,0 +1,34 @@
+{
+  "company": "Social Worth Technologies",
+  "listing_date": "2026-12-17",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (FIBE.NS) failed: yfinance returned empty price history for FIBE.NS; Tier 2b fallback failed: Tier 2b Source A (Chittorgarh) unavailable: Could not extract listing opening price from second source; Tier 2b Source B (https://groww.in/ipo/social-worth-technologies-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-17",
+      "value": null,
+      "url": "https://www.chittorgarh.com/ipo/social-worth-technologies-ipo/3164/",
+      "accessed_at": "2026-12-17T13:29:47.177347+00:00",
+      "sha256": "715a4368861041f16b0ca1c3159c477eab1abce8a12ab5f799a0098bd4ef907d",
+      "file": "data/evidence/actuals/pending/2026-12-17_social-worth-technologies_chittorgarh.715a4368861041f1.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-17",
+      "value": null,
+      "url": "https://groww.in/ipo/social-worth-technologies-ipo",
+      "accessed_at": "2026-12-17T13:29:47.178302+00:00",
+      "sha256": "568f99b5ee93a1cccf65b3f9e6cbb3455f57b1c1dfc1a6a4e72af9dc352d0e37",
+      "file": "data/evidence/actuals/pending/2026-12-17_social-worth-technologies_groww.568f99b5ee93a1cc.html"
+    }
+  ],
+  "snapshot_file": "2026-12-17_social-worth-technologies_chittorgarh.715a4368861041f1.html",
+  "snapshot_sha256": "715a4368861041f16b0ca1c3159c477eab1abce8a12ab5f799a0098bd4ef907d",
+  "supersedes": "2026-12-17_social-worth-technologies.manifest.20261217T110223294928Z.json",
+  "written_at": "2026-12-17T13:29:47.180598+00:00"
+}
