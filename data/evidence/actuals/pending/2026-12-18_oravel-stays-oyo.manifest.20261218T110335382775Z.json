@@ -1,0 +1,23 @@
+{
+  "company": "Oravel Stays (OYO)",
+  "listing_date": "2026-12-18",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (PRISMOYO.NS) failed: yfinance returned empty price history for PRISMOYO.NS; Tier 2b fallback failed: Tier 2b Source A (Chittorgarh) unavailable: Could not extract listing opening price from second source; Tier 2b independent second source unavailable or unparseable",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-18",
+      "value": null,
+      "url": "https://www.chittorgarh.com/ipo/oyo-ipo/2843/",
+      "accessed_at": "2026-12-18T11:03:35.377282+00:00",
+      "sha256": "93b1a8f639c1a210b186ac93f4092cc3638a115af341e2993f3a5947563f2cf3",
+      "file": "data/evidence/actuals/pending/2026-12-18_oravel-stays-oyo_chittorgarh.93b1a8f639c1a210.html"
+    }
+  ],
+  "snapshot_file": "2026-12-18_oravel-stays-oyo_chittorgarh.93b1a8f639c1a210.html",
+  "snapshot_sha256": "93b1a8f639c1a210b186ac93f4092cc3638a115af341e2993f3a5947563f2cf3",
+  "supersedes": null,
+  "written_at": "2026-12-18T11:03:35.382775+00:00"
+}
