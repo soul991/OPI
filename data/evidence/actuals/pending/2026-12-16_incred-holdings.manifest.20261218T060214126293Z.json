@@ -1,0 +1,45 @@
+{
+  "company": "InCred Holdings",
+  "listing_date": "2026-12-16",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (INCRDFIN.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-18, listing date 2026-12-16; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/incred-holdings-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-16",
+      "value": 129.8,
+      "url": "https://www.chittorgarh.com/ipo/incred-holdings-ipo/2797/",
+      "accessed_at": "2026-12-18T06:02:14.122335+00:00",
+      "sha256": "725bb077652ff6ef8c1cf2f223626f3e9cc9f89f9c0d891a9dc6872124f3499d",
+      "file": "data/evidence/actuals/pending/2026-12-16_incred-holdings_chittorgarh.725bb077652ff6ef.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-16",
+      "value": null,
+      "url": "https://groww.in/ipo/incred-holdings-ipo",
+      "accessed_at": "2026-12-18T06:02:14.123434+00:00",
+      "sha256": "f10519033b2ff2caad1a0d2fa171f6cd04c5f0ee08c749200aae37fc5c2fa419",
+      "file": "data/evidence/actuals/pending/2026-12-16_incred-holdings_groww.f10519033b2ff2ca.html"
+    },
+    {
+      "publisher": "Yahoo Finance",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-16",
+      "value": null,
+      "url": "https://finance.yahoo.com/quote/INCRDFIN.NS",
+      "accessed_at": "2026-12-18T06:02:14.123874+00:00",
+      "sha256": "743dc447f8c79070a21b36a5765ced510447fc6ce295a447f8a823f4dbd51c1f",
+      "file": "data/evidence/actuals/pending/2026-12-16_incred-holdings_yahoo-finance.743dc447f8c79070.json"
+    }
+  ],
+  "snapshot_file": "2026-12-16_incred-holdings_chittorgarh.725bb077652ff6ef.html",
+  "snapshot_sha256": "725bb077652ff6ef8c1cf2f223626f3e9cc9f89f9c0d891a9dc6872124f3499d",
+  "supersedes": "2026-12-16_incred-holdings.manifest.20261217T191102804287Z.json",
+  "written_at": "2026-12-18T06:02:14.126293+00:00"
+}
