@@ -1,6 +1,6 @@
 # Prediction accuracy
 
-Listing reporting date (IST): 2026-12-18
+Listing reporting date (IST): 2026-12-19
 
 Reserved cohort after 2026-12-04: **7/30 verified** (17/30 listing slots observed). Early results are descriptive; later IPOs cannot replace a missed slot.
 

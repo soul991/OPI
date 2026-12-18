@@ -1,0 +1,45 @@
+{
+  "company": "Gujarat Victory Forging",
+  "listing_date": "2026-12-14",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (GUJVICTORY.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-18, listing date 2026-12-14; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/gujarat-victory-forging-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-14",
+      "value": 152.0,
+      "url": "https://www.chittorgarh.com/ipo/gujarat-victory-forging-ipo/2975/",
+      "accessed_at": "2026-12-18T19:05:29.522507+00:00",
+      "sha256": "d76df2087715277a18966f9f032ff99dbdfeec0217c4b29f8685cb2448c944e8",
+      "file": "data/evidence/actuals/pending/2026-12-14_gujarat-victory-forging_chittorgarh.d76df2087715277a.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-14",
+      "value": null,
+      "url": "https://groww.in/ipo/gujarat-victory-forging-ipo",
+      "accessed_at": "2026-12-18T19:05:29.523496+00:00",
+      "sha256": "766c2a67399d41d4f5b7c13f162547cf0b73a1ed702b85bf04ab8c70ee34cbda",
+      "file": "data/evidence/actuals/pending/2026-12-14_gujarat-victory-forging_groww.766c2a67399d41d4.html"
+    },
+    {
+      "publisher": "Yahoo Finance",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-14",
+      "value": null,
+      "url": "https://finance.yahoo.com/quote/GUJVICTORY.NS",
+      "accessed_at": "2026-12-18T19:05:29.524009+00:00",
+      "sha256": "8610bd08dcc7a675554755ee8a6484226a11e5a1fb1767ff17645cbf55274b15",
+      "file": "data/evidence/actuals/pending/2026-12-14_gujarat-victory-forging_yahoo-finance.8610bd08dcc7a675.json"
+    }
+  ],
+  "snapshot_file": "2026-12-14_gujarat-victory-forging_chittorgarh.d76df2087715277a.html",
+  "snapshot_sha256": "d76df2087715277a18966f9f032ff99dbdfeec0217c4b29f8685cb2448c944e8",
+  "supersedes": "2026-12-14_gujarat-victory-forging.manifest.20261218T130252520964Z.json",
+  "written_at": "2026-12-18T19:05:29.527911+00:00"
+}

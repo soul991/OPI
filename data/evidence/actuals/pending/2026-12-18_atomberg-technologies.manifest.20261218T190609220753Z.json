@@ -1,0 +1,34 @@
+{
+  "company": "Atomberg Technologies",
+  "listing_date": "2026-12-18",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (ATOMBERG.NS) failed: yfinance returned empty price history for ATOMBERG.NS; Tier 2b fallback failed: Tier 2b Source A (Chittorgarh) unavailable: Could not extract listing opening price from second source; Tier 2b Source B (https://groww.in/ipo/atomberg-technologies-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-18",
+      "value": null,
+      "url": "https://www.chittorgarh.com/ipo/atomberg-technologies-ipo/3227/",
+      "accessed_at": "2026-12-18T19:06:09.215424+00:00",
+      "sha256": "eadd01b6d236acd867c9ca9c3c60521c53b33dc24fe6fd5083a63bc5fe52644d",
+      "file": "data/evidence/actuals/pending/2026-12-18_atomberg-technologies_chittorgarh.eadd01b6d236acd8.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-18",
+      "value": null,
+      "url": "https://groww.in/ipo/atomberg-technologies-ipo",
+      "accessed_at": "2026-12-18T19:06:09.216550+00:00",
+      "sha256": "f4ad01f07647a2e0ba37e6cd0caee747d0eb165400a0c8d9e023451cc6fd0e4d",
+      "file": "data/evidence/actuals/pending/2026-12-18_atomberg-technologies_groww.f4ad01f07647a2e0.html"
+    }
+  ],
+  "snapshot_file": "2026-12-18_atomberg-technologies_chittorgarh.eadd01b6d236acd8.html",
+  "snapshot_sha256": "eadd01b6d236acd867c9ca9c3c60521c53b33dc24fe6fd5083a63bc5fe52644d",
+  "supersedes": "2026-12-18_atomberg-technologies.manifest.20261218T130332378477Z.json",
+  "written_at": "2026-12-18T19:06:09.220753+00:00"
+}
