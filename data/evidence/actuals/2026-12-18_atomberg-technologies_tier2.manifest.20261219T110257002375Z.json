@@ -1,0 +1,46 @@
+{
+  "company": "Atomberg Technologies",
+  "listing_date": "2026-12-18",
+  "page_date": "2026-12-18",
+  "accessed_at": "2026-12-19T16:32:57.001542+05:30",
+  "source_url": "https://finance.yahoo.com/quote/ATOMBERG.NS",
+  "final_url": "https://finance.yahoo.com/quote/ATOMBERG.NS",
+  "source_host": "finance.yahoo.com",
+  "exchange_used": "NSE",
+  "exchange": "NSE",
+  "quantity": "open",
+  "source_publisher": "Yahoo Finance",
+  "source_values": [
+    {
+      "publisher": "Yahoo Finance",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-18",
+      "value": 166.0
+    },
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-18",
+      "value": 166.0
+    }
+  ],
+  "content_type": "text/plain",
+  "snapshot_file": "2026-12-18_atomberg-technologies_tier2.1b78fa71bb6a7927.txt",
+  "snapshot_path": "data/evidence/actuals/2026-12-18_atomberg-technologies_tier2.1b78fa71bb6a7927.txt",
+  "snapshot_sha256": "1b78fa71bb6a79278ab9aa42634a3ea0fb8c0b0b9c006e256166df255d7da574",
+  "outcome_source": "tier2",
+  "yfinance_symbol": "ATOMBERG.NS",
+  "yfinance_open": 166.0,
+  "second_source_name": "Chittorgarh Listing Section",
+  "second_source_url": "https://www.chittorgarh.com/ipo/atomberg-technologies-ipo/3227/",
+  "second_source_open": 166.0,
+  "relative_difference_pct": 0.0,
+  "issue_price_in_prediction": 127.0,
+  "official_opening_price": 166.0,
+  "computed_listing_gain_pct": 30.71,
+  "verification_status": "VERIFIED_TIER2_CROSS_CHECKED",
+  "supersedes": null,
+  "written_at": "2026-12-19T11:02:57.002375+00:00"
+}

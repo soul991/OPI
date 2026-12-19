@@ -1,0 +1,46 @@
+{
+  "company": "Oravel Stays (OYO)",
+  "listing_date": "2026-12-18",
+  "page_date": "2026-12-18",
+  "accessed_at": "2026-12-19T16:32:59.548013+05:30",
+  "source_url": "https://finance.yahoo.com/quote/PRISMOYO.NS",
+  "final_url": "https://finance.yahoo.com/quote/PRISMOYO.NS",
+  "source_host": "finance.yahoo.com",
+  "exchange_used": "NSE",
+  "exchange": "NSE",
+  "quantity": "open",
+  "source_publisher": "Yahoo Finance",
+  "source_values": [
+    {
+      "publisher": "Yahoo Finance",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-18",
+      "value": 13.5
+    },
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-18",
+      "value": 13.5
+    }
+  ],
+  "content_type": "text/plain",
+  "snapshot_file": "2026-12-18_oravel-stays-oyo_tier2.29959b96ab0bd0f6.txt",
+  "snapshot_path": "data/evidence/actuals/2026-12-18_oravel-stays-oyo_tier2.29959b96ab0bd0f6.txt",
+  "snapshot_sha256": "29959b96ab0bd0f6b117927dcc9b484478afbc38a0e39e5ba1646c1729517833",
+  "outcome_source": "tier2",
+  "yfinance_symbol": "PRISMOYO.NS",
+  "yfinance_open": 13.5,
+  "second_source_name": "Chittorgarh Listing Section",
+  "second_source_url": "https://www.chittorgarh.com/ipo/oyo-ipo/2843/",
+  "second_source_open": 13.5,
+  "relative_difference_pct": 0.0,
+  "issue_price_in_prediction": 13.0,
+  "official_opening_price": 13.5,
+  "computed_listing_gain_pct": 3.85,
+  "verification_status": "VERIFIED_TIER2_CROSS_CHECKED",
+  "supersedes": null,
+  "written_at": "2026-12-19T11:02:59.548771+00:00"
+}
