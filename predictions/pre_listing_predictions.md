@@ -1,6 +1,6 @@
 # Pre-Listing Predictions (Awaiting Listing)
 
-> ⚠️ **PROVISIONAL STATUS: n listed = 21 lifetime outcomes**. Decision aid only, not financial advice.
+> ⚠️ **PROVISIONAL STATUS: n listed = 23 lifetime outcomes**. Decision aid only, not financial advice.
 > Per pre-registered protocol, all model outputs are descriptive estimates, never guarantees.
 > **Coverage Ledger**: Active logged forward predictions: 0 | Missed forward rows: 3
 
@@ -19,8 +19,6 @@ No active forward predictions awaiting listing.
 | **Veritas Finance** | 2026-12-16 | 3 | SKIPPED_FETCH_FAILED | SKIPPED_TIER2B_UNAVAILABLE: Tier 2 primary source (VERITASFIN.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-18, listing date 2026-12-16; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/veritas-finance-ipo) unparseable price |
 | **Social Worth Technologies** | 2026-12-17 | 2 | SKIPPED_FETCH_FAILED | SKIPPED_TIER2B_UNAVAILABLE: Tier 2 primary source (FIBE.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-18, listing date 2026-12-17; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/social-worth-technologies-ipo) unparseable price |
 | **Lalbaba Engineering** | 2026-12-17 | 2 | SKIPPED_FETCH_FAILED | SKIPPED_TIER2B_UNAVAILABLE: Tier 2 primary source (LALBABA.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-18, listing date 2026-12-17; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/lalbaba-engineering-ipo) unparseable price |
-| **Atomberg Technologies** | 2026-12-18 | 1 | SKIPPED_FETCH_FAILED | SKIPPED_TIER2B_UNAVAILABLE: Tier 2 primary source (ATOMBERG.NS) failed: yfinance returned empty price history for ATOMBERG.NS; Tier 2b fallback failed: Tier 2b Source A (Chittorgarh) unavailable: Could not extract listing opening price from second source; Tier 2b Source B (https://groww.in/ipo/atomberg-technologies-ipo) unparseable price |
-| **Oravel Stays (OYO)** | 2026-12-18 | 1 | SKIPPED_FETCH_FAILED | SKIPPED_TIER2B_UNAVAILABLE: Tier 2 primary source (PRISMOYO.NS) failed: yfinance returned empty price history for PRISMOYO.NS; Tier 2b fallback failed: Tier 2b Source A (Chittorgarh) unavailable: Could not extract listing opening price from second source; Tier 2b independent second source unavailable or unparseable |
 
 ## Bidding Open (Scored After Close)
 
