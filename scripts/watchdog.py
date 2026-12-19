@@ -348,7 +348,8 @@ def check_unlogged_closing_ipos(
 
     - If closed and unlogged with listing_date <= today + threshold_days: FAIL (urgent alert).
     - If closed and unlogged with listing_date > today + threshold_days: PASS with WARN.
-    - At the listing-date cutoff, record MISSED_FORWARD and FAIL. Later repeats warn.
+    - A tentative cutoff alone requires confirmation and fails without a permanent record.
+    - At a confirmed cutoff, record MISSED_FORWARD and FAIL. Later repeats warn.
     - If closed and unlogged with missing/invalid listing_date: attempt overview confirmation;
       if still unknown, FAIL (UNKNOWN_LISTING_DATE_UNSCORED) when >= 2 days past close or
       close_date is missing, else PASS with WARN.
@@ -408,6 +409,7 @@ def check_unlogged_closing_ipos(
             continue
 
         ld = _parse_iso_date(raw_ld)
+        tentative = cand.get("listing_date_source") == "reviewed_schedule"
         if ld is None:
             overview_url = str(cand.get("overview_url") or "").strip()
             if overview_url:
@@ -423,6 +425,7 @@ def check_unlogged_closing_ipos(
                     ld = _parse_iso_date(resolved)
             if ld is None:
                 ld = reviewed_listing_date(cand, today)
+                tentative = ld is not None
             if ld is not None:
                 raw_ld = ld.isoformat()
 
@@ -452,7 +455,17 @@ def check_unlogged_closing_ipos(
 
         days_to_listing = (ld - today).days
 
-        if days_to_listing <= 0:
+        if days_to_listing <= 0 and tentative:
+            urgent_issues.append({
+                "company": comp,
+                "close_date": raw_cd,
+                "listing_date": raw_ld,
+                "days_to_listing": days_to_listing,
+                "type": "TENTATIVE_CUTOFF_UNCONFIRMED",
+                "message": (f"{comp} has no forward prediction at the tentative cutoff ({raw_ld} IST). "
+                            "Confirm the listing schedule before recording a miss."),
+            })
+        elif days_to_listing <= 0:
             # The scoring window ends at midnight IST, irrespective of actual trading.
             newly_recorded = record_missed_forward(
                 company=comp,

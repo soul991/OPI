@@ -533,7 +533,7 @@ def test_preview_stage_derives_sub_url_and_preserves_zero_subs_and_ofs(tmp_path)
 
     mock_ingest.assert_called_once_with(
         company="Pure Fresh Zero Sub Corp",
-        listing_date="2026-11-30",
+        listing_date="",  # No listing date was supplied. The close date is not a schedule.
         close_date="2026-11-30",
         overview_url="https://www.chittorgarh.com/ipo/pure-fresh-corp/9999/",
         subscription_url="https://www.chittorgarh.com/ipo_subscription/pure-fresh-corp/9999/",

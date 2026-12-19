@@ -298,3 +298,51 @@ def test_missing_forecast_issue_survives_local_ledger_loss(monkeypatch):
     for _ in range(2):
         assert manage_alerts.report_unscored_closing("Example", "2026-12-08", "2026-12-11")
     assert created == [title]
+
+
+@pytest.mark.parametrize("comments,expected", [
+    ([], True),
+    ([{"body": "Investigating. Preview ran fine."}], True),
+    ([{"body": "### Failure Streak Continues: Run 5"}], False),
+    ([{"body": "Workflow notify.yml failed at stage preview."}], False),
+    ([{"body": "- **Failed Step / Component**: `Alert Runner (preview)`"}], False),
+    ([{"body": "- **Failed Step / Component**: `Alert Runner (listing)`"}], True),
+    ([{}], False),
+    ([{"body": None}], False),
+    (None, False),
+    ("", False),
+])
+def test_notify_history_must_be_complete_and_unambiguous(comments, expected):
+    from scripts.manage_alerts import _matches_notify_stage
+
+    legacy = dict(title="Notify run failed: 48939172293",
+                  body="- **Failed Step / Component**: `Alert Runner (listing)`")
+    assert not _matches_notify_stage(legacy, "listing")
+    for title in (legacy["title"], "Notify run failed: [listing] 42"):
+        issue = dict(legacy, title=title, comments=comments)
+        assert _matches_notify_stage(issue, "listing") is expected
+        assert not _matches_notify_stage(issue, "preview")
+
+
+@pytest.mark.parametrize("metadata,pages", [
+    ({}, None),
+    ({"comments": None}, None),
+    ({"comments": 2}, [[{"body": "Investigating."}]]),
+    ({"comments": 1}, None),
+    ({"comments": 1}, []),
+    ({"comments": 1}, [[{}]]),
+    ({"comments": 1}, [[{"body": ""}]]),
+])
+@pytest.mark.parametrize("handler", [handle_failure, handle_success])
+def test_notify_history_lookup_failure_never_mutates(handler, metadata, pages, monkeypatch):
+    legacy = dict(number=71, title="Notify run failed: 48939172293",
+                  body="- **Failed Step / Component**: `Alert Runner (listing)`", **metadata)
+
+    def github(args):
+        assert args[:3] == ["api", "--paginate", "--slurp"]
+        if "/comments?" in args[-1]:
+            return subprocess.CompletedProcess(args, int(pages is None), json.dumps(pages))
+        return subprocess.CompletedProcess(args, 0, json.dumps([[legacy]]))
+
+    monkeypatch.setattr("scripts.manage_alerts.run_gh_command", github)
+    assert handler("owner/repo", "notify.yml", "42", stage="listing") == 1

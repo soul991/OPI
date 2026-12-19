@@ -129,16 +129,29 @@ def _valid_alert_stage(label: str, stage: Optional[str]) -> bool:
     return False
 
 
+def _has_body(item: dict) -> bool:
+    return isinstance(item, dict) and isinstance(item.get("body"), str) and bool(item["body"].strip())
+
+
 def _matches_notify_stage(issue: dict, stage: str) -> bool:
     """Old streaks could mix stages across comments. Require unambiguous evidence throughout."""
     title = re.fullmatch(r"Notify run failed: (?:\[(\w+)\] )?\d+", issue.get("title", ""))
     if not title or title[1] not in (None, stage):
         return False
-    comments = issue.get("comments") or []
-    if len(comments) >= 100:  # gh can truncate the comment connection
+    comments = issue.get("comments")
+    if not isinstance(comments, list):
         return False
     for item in [issue, *comments]:
-        body = item.get("body") or ""
+        if not _has_body(item):
+            return False
+        body = item["body"]
+        # Owner discussion carries no stage. A damaged automation record is
+        # different: never silently discard its potentially conflicting stage.
+        if item is not issue and not re.search(
+            r"Failure Streak Continues|Automated (?:Workflow Failure|Resolution)|"
+            r"Failed Step / Component|Alert Runner\s*\(|notify\.yml failed at stage", body, re.I
+        ):
+            continue
         steps = re.findall(r"^- \*\*Failed Step / Component\*\*: `Alert Runner \((\w+)\)`\s*$", body, re.M)
         reasons = re.findall(r"Workflow notify\.yml failed at stage (\w+)", body)
         runners = re.findall(r"Alert Runner \(([^)]*)\)", body)
@@ -147,10 +160,43 @@ def _matches_notify_stage(issue: dict, stage: str) -> bool:
     return True
 
 
-def list_open_alert_issues(repo: str, title_prefix: str, stage: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Query open alert issues matching a title prefix."""
-    fields = "number,title,body,comments" if stage else "number,title,body"
-    res = run_gh_command(["issue", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", fields])
+def _github_pages(endpoint: str) -> list[dict]:
+    response = run_gh_command(["api", "--paginate", "--slurp", endpoint])
+    if response.returncode:
+        raise RuntimeError("GitHub history request failed")
+    pages = json.loads(response.stdout)
+    if not isinstance(pages, list) or not pages or not all(isinstance(page, list) for page in pages):
+        raise ValueError("Incomplete GitHub history response")
+    return [item for page in pages for item in page]
+
+
+def _notify_issues(repo: str, title_prefix: str, stage: str) -> list[dict]:
+    """Fetch complete histories, verifying the REST comment count before matching."""
+    matches = []
+    for issue in _github_pages(f"repos/{repo}/issues?state=open&per_page=100"):
+        if "pull_request" in issue or not issue["title"].startswith(title_prefix):
+            continue
+        count = issue.get("comments")
+        if type(count) is not int or count < 0:
+            raise ValueError("Missing comment count")
+        number = issue["number"]
+        comments = _github_pages(f"repos/{repo}/issues/{number}/comments?per_page=100") if count else []
+        if len(comments) != count or not all(_has_body(item) for item in [issue, *comments]):
+            raise ValueError("Incomplete or changed comment history")
+        if _matches_notify_stage(dict(issue, comments=comments), stage):
+            matches.append(issue)
+    return matches
+
+
+def list_open_alert_issues(repo: str, title_prefix: str, stage: Optional[str] = None) -> Optional[List[Dict[str, Any]]]:
+    """None signals an incomplete lookup. Do not create duplicates or claim a recovery."""
+    if stage is not None:
+        try:
+            return _notify_issues(repo, title_prefix, stage)
+        except (RuntimeError, ValueError, TypeError, KeyError, AttributeError):
+            print("[ERROR] Could not verify notification issue history. No issue changes.", file=sys.stderr)
+            return None
+    res = run_gh_command(["issue", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", "number,title,body"])
     if res.returncode != 0:
         print(f"[WARN] Failed to list issues: {res.stderr.strip()}", file=sys.stderr)
         return []
@@ -159,7 +205,6 @@ def list_open_alert_issues(repo: str, title_prefix: str, stage: Optional[str] = 
         matches = [
             iss for iss in issues
             if str(iss.get("title", "")).startswith(title_prefix)
-            and (stage is None or _matches_notify_stage(iss, stage))
         ]
         return matches
     except Exception as e:
@@ -210,6 +255,8 @@ def handle_failure(
     now_utc = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     open_issues = list_open_alert_issues(repo, title_prefix, stage)
+    if open_issues is None:
+        return 1
 
     # D-091: If failed_step is unstated or generic Execution, infer the specific failing check from output/reason
     effective_step = f"Alert Runner ({stage})" if stage else failed_step
@@ -294,6 +341,8 @@ def handle_success(
     title_prefix = f"{wf_label} run failed:"
 
     open_issues = list_open_alert_issues(repo, title_prefix, stage)
+    if open_issues is None:
+        return 1
     if not open_issues:
         print(f"[OK] No open alert issues matching prefix '{title_prefix}'.")
         return 0

@@ -84,13 +84,11 @@ def test_cutoff_is_midnight_ist_and_no_backfill(pipeline, monkeypatch, capsys, d
         assert not missed.exists()
     else:
         score.assert_not_called()
-        assert "MISSED_FORWARD" in output and "IMPENDING_LISTING_UNSCORED" not in output
-        if day == 23:
-            assert result == 1
-        with missed.open() as stream:
-            assert [(r["company"], r["status"]) for r in csv.DictReader(stream)] == [
-                (name, "MISSED_FORWARD") for name in NAMES
-            ]
+        assert result == 1
+        assert "MISSED_FORWARD" not in output and "ALREADY_LISTED" not in output
+        assert output.count("[TENTATIVE_CUTOFF_UNCONFIRMED]") >= 4
+        assert "TENTATIVE_CUTOFF_UNCONFIRMED" in run_daily.RUN_LOG_PATH.read_text()
+        assert not missed.exists()
     assert not run_daily.LOG_PATH.exists()
 
 
@@ -135,3 +133,67 @@ def test_fresh_ingestion_refuses_conflicting_exchange(pipeline, monkeypatch, tmp
     market.assert_not_called()
     assert run_daily.RUN_LOG_PATH.read_text().count("Refused mismatch for 'exchange'") == 2
     assert not run_daily.LOG_PATH.exists()
+
+
+@pytest.mark.parametrize("revised", ["Dec 22, 2026", "2026-12-24", "22 December 2026",
+                                     "December 23, 2026 (revised to December 24, 2026)"])
+def test_conflicting_fresh_date_stops_before_scoring(pipeline, monkeypatch, tmp_path, revised):
+    from opi import ingest
+
+    monkeypatch.setattr(ingest, "ROOT_DIR", tmp_path)
+    html = (f"<table><tr><td>Listing Date</td><td>{revised}</td></tr>"
+            "<tr><td>Listing At</td><td>NSE, BSE</td></tr></table>")
+    fetch = Mock(side_effect=lambda url, **kw: (html, url))
+    monkeypatch.setattr(ingest, "_fetch_live_html_with_meta", fetch)
+    market = Mock(side_effect=AssertionError("market lookup must not run"))
+    monkeypatch.setattr(score_ipo, "get_market_data", market)
+    assert pipeline(22) == 1
+    market.assert_not_called()
+    assert fetch.call_count == 2
+    assert run_daily.RUN_LOG_PATH.read_text().count("Refused mismatch for 'listing_date'") == 2
+    assert not run_daily.LOG_PATH.exists()
+    assert not (tmp_path / "data" / "evidence").exists()
+
+
+def test_postponement_then_confirmed_cutoff(pipeline, monkeypatch):
+    score = Mock()
+    monkeypatch.setattr(score_ipo, "score_and_log_ipo", score)
+    missed = run_daily.LOG_PATH.with_name("missed_forward.csv")
+    assert pipeline(23) == 1
+    score.assert_not_called()
+    assert not missed.exists()
+    monkeypatch.setattr(discover, "confirm_listing_date_from_overview", lambda url: date(2026, 12, 24))
+    assert pipeline(23) == 1
+    assert [c.kwargs["listing_date"] for c in score.call_args_list] == ["2026-12-24"] * 2
+    assert not missed.exists()
+    assert pipeline(24) == 1
+    assert score.call_count == 2
+    with missed.open() as stream:
+        assert [(r["company"], r["listing_date"], r["status"]) for r in csv.DictReader(stream)] == [
+            (name, "2026-12-24", "MISSED_FORWARD") for name in NAMES
+        ]
+
+
+@pytest.mark.parametrize("extra,expected", [
+    ("<td>150 Shares</td><td>NSE, BSE</td><td>Open</td>", "BOTH"),
+    ("<td>150 Shares</td><td>Open</td>", ""),
+    ("<td>NSE</td><td>150 Shares</td>", "NSE"),
+    ("<td>BSE / NSE</td>", "BOTH"),
+])
+def test_exchange_uses_only_venue_cells(pipeline, extra, expected):
+    html = f"""<table><tr><td>Example Company</td><td>2026-12-20</td><td>2026-12-22</td>
+    <td>2026-12-24</td><td>100</td><td>500</td><td>Mainboard</td>{extra}</tr></table>"""
+    assert discover.parse_discovery_html(html, as_of_date="2026-12-20")[0]["exchange"] == expected
+
+
+@pytest.mark.parametrize("save,offline", [(False, False), (True, True)])
+def test_cached_and_unsaved_conflicting_overviews_are_rejected(monkeypatch, save, offline):
+    from opi import ingest
+
+    html = "<table><tr><td>Listed On</td><td>Tue, Dec 22, 2026</td></tr></table>"
+    retrieve = Mock(return_value=(html, None))
+    monkeypatch.setattr(ingest, "_retrieve_html_with_manifest", retrieve)
+    with pytest.raises(ingest.IngestionError, match="listing_date.*2026-12-23.*2026-12-22"):
+        ingest.ingest_ipo_data("Example", "2026-12-23", "2026-12-18", "overview", "subscription",
+                               save_evidence=save, offline_cache=offline)
+    retrieve.assert_called_once()

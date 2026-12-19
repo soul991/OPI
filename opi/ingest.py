@@ -287,6 +287,42 @@ def _format_price_band(nums: list[str]) -> str:
     return nums[0]
 
 
+_LISTING_DATE = re.compile(
+    rf"\b(?:\d{{4}}-\d{{2}}-\d{{2}}|(?:{_MONTH_PATTERN})\s+\d{{1,2}},?\s+\d{{4}}"
+    rf"|\d{{1,2}}[- ](?:{_MONTH_PATTERN}),?[- ]\d{{4}})\b", re.I
+)
+
+
+def overview_listing_dates(html_text: str) -> set[date]:
+    """Read explicit listing rows only. Keep conflicting dates for the ingestion guard."""
+    dates = set()
+    for row in BeautifulSoup(html_text, "html.parser").find_all("tr"):
+        cells = row.find_all(["td", "th"], recursive=False)
+        if not cells or not re.search(r"\b(listing\s+date|listed\s+on)\b", cells[0].get_text(" ", strip=True), re.I):
+            continue
+        for token in _LISTING_DATE.findall(row.get_text(" ", strip=True)):
+            parts = token.replace(",", "").replace("-", " ").split()
+            try:
+                if len(parts[0]) == 4:
+                    dates.add(date.fromisoformat(token))
+                else:
+                    if parts[0].isalpha():
+                        parts[0], parts[1] = parts[1], parts[0]
+                    dates.add(date(int(parts[2]), _MONTH_MAP[parts[1][:3].lower()], int(parts[0])))
+            except ValueError:
+                continue
+    return dates
+
+
+def _check_listing_date(html: str, listing_date: str) -> None:
+    if not listing_date:
+        return
+    dates = overview_listing_dates(html)
+    if dates and {d.isoformat() for d in dates} != {listing_date}:
+        actual = ", ".join(str(d) for d in sorted(dates))
+        raise IngestionError(f"Refused mismatch for 'listing_date': expected {listing_date}, overview gives {actual}")
+
+
 def parse_chittorgarh_overview(html_text: str) -> Dict[str, Any]:
     """Deterministically parse IPO parameters from Chittorgarh overview page."""
     soup = BeautifulSoup(html_text, "html.parser")
@@ -510,6 +546,9 @@ def fetch_and_save_evidence(
             return cached_path, cached_sha, cached_html
 
     html, final_url = _fetch_live_html_with_meta(url, timeout=timeout)
+    # A conflicting fresh page must never seed the cache under the stale date.
+    if category == "research":
+        _check_listing_date(html, listing_date)
     html_bytes = html.encode("utf-8", errors="replace")
     sha256 = hashlib.sha256(html_bytes).hexdigest()
 
@@ -615,6 +654,9 @@ def ingest_ipo_data(
     overview_html, overview_manifest = _retrieve_html_with_manifest(
         overview_url, "research", listing_date, company, save_evidence, offline_cache=offline_cache
     )
+    # Fresh snapshots were checked before writing. Also cover unsaved and cached reads.
+    if not save_evidence or offline_cache:
+        _check_listing_date(overview_html, listing_date)
     parsed_overview = parse_chittorgarh_overview(overview_html)
     if overview_manifest is not None:
         evidence_manifests["overview"] = overview_manifest

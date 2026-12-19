@@ -36,7 +36,7 @@ class _FakeResp:
             self.url = url
 
 
-def _overview_html(price: int = 272, listing_text: str = "Thursday, November 26, 2026") -> str:
+def _overview_html(price: int = 272, listing_text: str = "Thursday, December 3, 2026") -> str:
     return f"""
     <html><body>
       <table>
@@ -346,7 +346,7 @@ def test_score_ipo_records_nested_evidence_manifests_and_resolves_verified_agent
         "<html><body>POISONED_LEGACY_CONTENT</body></html>", encoding="utf-8"
     )
 
-    ov_html = _overview_html(price=200)
+    ov_html = _overview_html(price=200, listing_text=listing_date)
     sb_html = _sub_html(8.5)
 
     def fake_get(req_url, headers=None, timeout=15, **kwargs):

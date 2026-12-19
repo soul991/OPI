@@ -679,7 +679,7 @@ def run_preview_stage(
                 from opi.ingest import ingest_ipo_data
                 parsed = ingest_ipo_data(
                     company=company,
-                    listing_date=listing_date or close_date,
+                    listing_date=listing_date,
                     close_date=close_date,
                     overview_url=overview_url,
                     subscription_url=sub_url,

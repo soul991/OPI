@@ -142,6 +142,12 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
             append_run_log(run_id, "DISCOVERY", company, "REVIEWED_LISTING_SCHEDULE",
                            f"Tentative NSE/BSE date {listing_date} from Zerodha and Anand Rathi (#72)",
                            run_log_path=target_run_log)
+        if cand_status == "TENTATIVE_CUTOFF_UNCONFIRMED":
+            reason = f"Tentative cutoff {listing_date} reached. Confirm schedule before classifying a miss."
+            print(f"\nCandidate: {company} | {reason}")
+            if not dry_run:
+                append_run_log(run_id, "DISCOVERY", company, cand_status, reason, run_log_path=target_run_log)
+            continue
         if in_master or cand_status == "LISTED":
             reason = "Company in ipo_master or scheduled listing cutoff reached"
             print(f"\nCandidate: {company} | Status: ALREADY_LISTED. {reason}")

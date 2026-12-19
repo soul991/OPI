@@ -66,11 +66,16 @@ def test_notify_issue_steps_only_mutate_matching_streaks(tmp_path):
 
     steps = _load_workflow_yaml(WORKFLOW)["jobs"]["run-notify"]["steps"]
     fake = tmp_path / "gh"
-    fake.write_text("""#!/bin/sh
-if [ "$2" = list ]; then
-  cat "$ISSUES"
+    fake.write_text(r"""#!/bin/sh
+if [ "$1" = api ]; then
+  [ "$2" = --paginate ] && [ "$3" = --slurp ] || exit 2
+  case "$4" in
+    */issues\?state=open*) cat "$ISSUES" ;;
+    */issues/*/comments\?*) cat "$ISSUES.$(echo "$4" | cut -d/ -f5)" ;;
+    *) exit 2 ;;
+  esac
 else
-  printf '%s\\n' "$@" >> "$ACTIONS"
+  printf '%s\n' "$@" >> "$ACTIONS"
 fi
 """)
     fake.chmod(0o755)
@@ -81,10 +86,17 @@ fi
     open_issues = [dict(legacy, number=1, body="unknown stage"),
                    dict(legacy, number=2, comments=[{"body": legacy["body"].replace("listing", "preview")}]),
                    dict(legacy, number=3, body=legacy["body"] + "\nWorkflow notify.yml failed at stage announce."),
-                   dict(legacy, number=4, title="Notify run failed: [preview] 123"), legacy]
+                   dict(legacy, number=4, title="Notify run failed: [preview] 123"),
+                   dict(legacy, comments=[{"body": "Investigating."}, {"body": legacy["body"]}])]
 
     def run(outcome, stage):
-        issues.write_text(json.dumps(open_issues))
+        rows = []
+        for issue in open_issues:
+            comments = issue.get("comments", [])
+            rows.append(dict(issue, comments=len(comments)))
+            # Split both issues and comments across fake REST pages.
+            (tmp_path / f"issues.{issue['number']}").write_text(json.dumps([[c] for c in comments]))
+        issues.write_text(json.dumps([rows[:1], rows[1:]]))
         actions.write_text("")
         step = next(s for s in steps if f"--on-{outcome}" in s.get("run", ""))
         assert step["env"]["OPI_STAGE"] == "${{ inputs.stage }}"

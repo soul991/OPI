@@ -19,7 +19,7 @@ import pandas as pd
 import requests
 from bs4 import BeautifulSoup
 
-from opi.ingest import normalize_url, resolve_verified_cached_snapshot, url_cache_hash
+from opi.ingest import normalize_url, overview_listing_dates, resolve_verified_cached_snapshot, url_cache_hash
 from opi.net_guard import NetworkGuardError, SAFE_UI_NET_ERROR, guarded_get
 from opi.validate import validate_mainboard_issue_class
 
@@ -119,25 +119,9 @@ def is_company_in_master(
 
 
 def parse_listing_date_from_overview_html(html_text: str) -> Optional[date]:
-    """Parse listing date from Chittorgarh overview page HTML."""
-    soup = BeautifulSoup(html_text, "html.parser")
-    for tr in soup.find_all("tr"):
-        row_text = tr.get_text(" | ", strip=True)
-        if re.search(r"\b(listing\s+date|listed\s+on)\b", row_text, re.I):
-            m = re.search(r"(?:[A-Za-z]+,\s*)?([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(\d{4})", row_text)
-            if m:
-                mon, day, yr = m.groups()
-                try:
-                    return datetime.strptime(f"{day} {mon[:3]} {yr}", "%d %b %Y").date()
-                except Exception:
-                    pass
-            m2 = re.search(r"(\d{4})-(\d{2})-(\d{2})", row_text)
-            if m2:
-                try:
-                    return datetime.strptime(m2.group(0), "%Y-%m-%d").date()
-                except Exception:
-                    pass
-    return None
+    """An ambiguous overview cannot establish a single scoring cutoff."""
+    dates = overview_listing_dates(html_text)
+    return next(iter(dates)) if len(dates) == 1 else None
 
 
 def derive_subscription_url(overview_url: Optional[str]) -> Optional[str]:
@@ -276,6 +260,18 @@ def reviewed_listing_date(candidate: dict, as_of: date) -> Optional[date]:
     return listing
 
 
+def _schedule_exchange(cells: list[str]) -> str:
+    """Read complete venue values, ignoring unrelated lot size and status columns."""
+    venues = set()
+    for cell in cells:
+        value = re.sub(r"[,/\s&]+", " ", cell.upper()).strip()
+        if value in ("NSE BSE", "BSE NSE", "BOTH"):
+            return "BOTH"
+        if value in ("NSE", "BSE"):
+            venues.add(value)
+    return "BOTH" if len(venues) == 2 else next(iter(venues), "")
+
+
 def parse_discovery_html(
     html_text: str,
     as_of_date: Optional[str] = None,
@@ -401,7 +397,7 @@ def parse_discovery_html(
             "type": "Mainboard",
             "issue_price": issue_price_str,
             "issue_size_cr": issue_size_str,
-            "exchange": " ".join(cell_texts[7:]).strip(),
+            "exchange": _schedule_exchange(cell_texts[6:]),
         })
 
     # Strategy 2: Check 2-column dashboard tables (Chittorgarh ipo_dashboard.asp Table 0)
@@ -524,7 +520,7 @@ def parse_discovery_html(
                 if reviewed:
                     cand["listing_date"] = reviewed.isoformat()
                     cand["listing_date_source"] = "reviewed_schedule"
-                    cand["status"] = "CLOSED_UNLISTED" if ref_date < reviewed else "LISTED"
+                    cand["status"] = "CLOSED_UNLISTED" if ref_date < reviewed else "TENTATIVE_CUTOFF_UNCONFIRMED"
 
     try:
         from opi.gmp import discover_gmp_url
