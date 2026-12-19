@@ -161,8 +161,10 @@ jobs:
 
       - name: Auto-close open failure alerts on success
         if: success() && github.ref == 'refs/heads/main' && !inputs.preflight_only && !inputs.dry_run
+        env:
+          OPI_STAGE: ${{ inputs.stage }}
         run: |
-          python scripts/manage_alerts.py --on-success --run-id "${{ github.run_id }}" --workflow-name "notify.yml"
+          python scripts/manage_alerts.py --on-success --stage "$OPI_STAGE" --run-id "${{ github.run_id }}" --workflow-name "notify.yml"
 
       - name: Alert on Failure
         if: failure() && github.ref == 'refs/heads/main' && !inputs.preflight_only && !inputs.dry_run
@@ -172,5 +174,6 @@ jobs:
           python scripts/manage_alerts.py --on-failure \
             --run-id "${{ github.run_id }}" \
             --workflow-name "notify.yml" \
+            --stage "$OPI_STAGE" \
             --failed-step "Alert Runner ($OPI_STAGE)" \
             --reason "Workflow notify.yml failed at stage $OPI_STAGE. Run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"

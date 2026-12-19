@@ -76,28 +76,40 @@ BOT_IDENTITIES = {
 }
 
 
-def verify_split_destinations():
-    """Read-only identity and private chat checks, before the dispatcher can claim a send."""
+def _preflight_read(stage: str, route: dict, method: str, body: Optional[dict] = None) -> dict:
+    # Never propagate request URLs, response bodies or exception messages.
+    error = "invalid API response"
+    try:
+        url = f"https://api.telegram.org/bot{route['token']}/{method}"
+        req = urllib.request.Request(url, data=json.dumps(body).encode() if body else None,
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=DEFAULT_TIMEOUT_SEC) as response:
+            result = json.load(response)
+        if isinstance(result, dict):
+            if result.get("ok") is True and isinstance(result.get("result"), dict):
+                return result["result"]
+            if type(result.get("error_code")) is int:
+                error = f"API {result['error_code']}"
+    except urllib.error.HTTPError as exc:
+        error = f"HTTP {exc.code}" if type(exc.code) is int else "HTTP error"
+    except Exception as exc:
+        error = type(exc).__name__
+    raise ValueError(f"{stage} {method} preflight failed ({error})")
+
+
+def verify_split_destinations(active_stage: Optional[str] = None):
+    """Validate all settings, then probe only the active route or all routes for --preflight."""
     routes = split_routes()
-    for stage, route in routes.items():
+    stages = routes.keys() if active_stage is None else (active_stage,)
+    for stage in stages:
+        route = routes[stage]
         username, display = BOT_IDENTITIES[stage]
-        def read(method, body=None):
-            url = f"https://api.telegram.org/bot{route['token']}/{method}"
-            req = urllib.request.Request(url, data=json.dumps(body).encode() if body else None,
-                                         headers={"Content-Type": "application/json"})
-            try:
-                with urllib.request.urlopen(req, timeout=DEFAULT_TIMEOUT_SEC) as response:
-                    result = json.load(response)
-                if result.get("ok") and isinstance(result.get("result"), dict):
-                    return result["result"]
-            except Exception:
-                pass
-            raise ValueError(f"{stage} {method} preflight failed")
-        bot = read("getMe")
-        if not bot.get("is_bot") or bot.get("username", "").casefold() != username.casefold() or bot.get("first_name") != display:
+        bot = _preflight_read(stage, route, "getMe")
+        if (bot.get("is_bot") is not True or str(bot.get("username")).casefold() != username.casefold()
+                or bot.get("first_name") != display):
             raise ValueError(f"Unexpected bot identity for {stage}")
-        chat = read("getChat", {"chat_id": route["chat_id"]})
-        if chat.get("type") != "private" or str(chat.get("id")) != route["chat_id"]:
+        chat = _preflight_read(stage, route, "getChat", {"chat_id": route["chat_id"]})
+        if chat.get("type") != "private" or chat.get("id") is None or str(chat["id"]) != route["chat_id"]:
             raise ValueError(f"Unexpected private destination for {stage}")
 
 

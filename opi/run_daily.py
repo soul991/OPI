@@ -137,13 +137,19 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
         listing_date = str(cand.get("listing_date", ""))
 
         in_master, _ = is_company_in_master(company)
+        reviewed_schedule = cand.get("listing_date_source") == "reviewed_schedule"
+        if reviewed_schedule and not dry_run:
+            append_run_log(run_id, "DISCOVERY", company, "REVIEWED_LISTING_SCHEDULE",
+                           f"Tentative NSE/BSE date {listing_date} from Zerodha and Anand Rathi (#72)",
+                           run_log_path=target_run_log)
         if in_master or cand_status == "LISTED":
-            print(f"\nCandidate: {company} | Status: ALREADY_LISTED in master or market.")
+            reason = "Company in ipo_master or scheduled listing cutoff reached"
+            print(f"\nCandidate: {company} | Status: ALREADY_LISTED. {reason}")
             if not dry_run:
                 append_run_log(
                     run_id, "DISCOVERY", company, "SKIPPED_ALREADY_LISTED",
-                    "Company already listed in ipo_master or market"
-                , run_log_path=target_run_log)
+                    reason, run_log_path=target_run_log,
+                )
             continue
 
         if listing_date:
@@ -233,6 +239,8 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
                     overview_url=overview_url,
                     sub_url=sub_url,
                     gmp_url=gmp_url,
+                    # Reject any contrary exchange parsed during fresh ingestion.
+                    proposed_values={"exchange": "BOTH"} if reviewed_schedule else None,
                     dry_run=dry_run,
                     log_path=target_log,
                     run_log_path=target_run_log,

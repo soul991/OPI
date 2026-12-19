@@ -45,8 +45,12 @@ When an automated workflow fails, an issue titled `Daily run failed: <run_id>` o
 | `Watchdog run failed: <id>` (Dashboard Staleness) | The dashboard rendered timestamp (from GitHub Pages or local `dashboard/index.html` private-repo fallback) is older than 36 hours. | Manually dispatch `daily.yml` to regenerate `dashboard/index.html` (and if the repository is public with Pages enabled, verify deployment under Settings > Pages). |
 | `Watchdog run failed: <id>` (OpenRouter Model Unavailability) | None of the free models in `config/research_models.json` are listed on OpenRouter. | Follow Section 6 to update the free model list. |
 | `Daily run failed: <id>` / `Watchdog run failed` (Missing Listing Outcomes) | One or more FORWARD rows have been listed for more than 2 calendar days without an actual listing outcome recorded. | Check whether the two-tier chain encountered `PENDING_REVIEW` (sources disagreed or second source missing). Inspect run logs or resolve manually using Section 5. |
+| `Notify run failed: [<stage>] <id>` | A live announce, preview or listing run failed. | Inspect the stage and method in the preflight error. Check the delivery ledger before retrying. |
+| `UNKNOWN_LISTING_DATE_UNSCORED` | An offer closed and the schedule is unresolved. | Check for a failed overview request or a page without a parseable date. Verify the issuer, venue and offer window before relying on a published schedule. |
 
-*Note: Open alert issues automatically close upon the next successful green scheduled run.*
+Notification incidents close only on a successful live run of the same stage on main. Legacy issues need an unambiguous matching runner in the body and each streak comment. Review mixed or unclear histories manually. Split routing validates all settings and probes the active destination before claiming delivery. The explicit `--preflight` checks all three destinations without sending.
+
+For #72, the two reviewed December schedules in `opi/discover.py` apply only if normal discovery and overview confirmation lack the date. A date permits another attempt at fresh ingestion. It cannot supply missing inputs or establish a listing price. The audit warns three calendar days before the scheduled listing and fails within two days if no forecast exists. At midnight IST on the scheduled date the scoring window has ended. Record a missed cutoff without creating a retrospective forecast. Missing first-day prices follow the separate outcome check.
 
 ---
 

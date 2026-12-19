@@ -348,13 +348,14 @@ def check_unlogged_closing_ipos(
 
     - If closed and unlogged with listing_date <= today + threshold_days: FAIL (urgent alert).
     - If closed and unlogged with listing_date > today + threshold_days: PASS with WARN.
-    - If already listed without a forward prediction: record as MISSED_FORWARD and FAIL.
+    - At the listing-date cutoff, record MISSED_FORWARD and FAIL. Later repeats warn.
     - If closed and unlogged with missing/invalid listing_date: attempt overview confirmation;
       if still unknown, FAIL (UNKNOWN_LISTING_DATE_UNSCORED) when >= 2 days past close or
       close_date is missing, else PASS with WARN.
     """
     from opi.discover import (
         confirm_listing_date_from_overview,
+        reviewed_listing_date,
         get_today_ist,
         is_company_in_master,
         load_logged_companies,
@@ -420,8 +421,10 @@ def check_unlogged_closing_ipos(
                     ld = resolved
                 elif isinstance(resolved, str):
                     ld = _parse_iso_date(resolved)
-                if ld is not None:
-                    raw_ld = ld.isoformat()
+            if ld is None:
+                ld = reviewed_listing_date(cand, today)
+            if ld is not None:
+                raw_ld = ld.isoformat()
 
         if ld is None:
             if cd is None or (today - cd).days >= 2:
@@ -437,7 +440,7 @@ def check_unlogged_closing_ipos(
                     "type": "UNKNOWN_LISTING_DATE_UNSCORED",
                     "message": (
                         f"{comp} bidding closed on {raw_cd or 'N/A'} ({age_detail}), "
-                        "but listing_date is unknown and no FORWARD prediction row exists!"
+                        "but listing_date is unknown and no FORWARD prediction row exists! Check schedule sources and parsing."
                     ),
                 })
             else:
@@ -449,27 +452,27 @@ def check_unlogged_closing_ipos(
 
         days_to_listing = (ld - today).days
 
-        if days_to_listing < 0:
-            # Already listed without forward scoring -> MISSED_FORWARD
+        if days_to_listing <= 0:
+            # The scoring window ends at midnight IST, irrespective of actual trading.
             newly_recorded = record_missed_forward(
                 company=comp,
                 close_date=raw_cd or "N/A",
                 listing_date=raw_ld,
-                reason=f"Listed on {raw_ld} without forward prediction recorded",
+                reason=f"No forward prediction before scheduled listing date {raw_ld}",
                 missed_path=target_missed,
             )
-            if newly_recorded:
+            if newly_recorded or days_to_listing == 0:
                 urgent_issues.append({
                     "company": comp,
                     "close_date": raw_cd,
                     "listing_date": raw_ld,
                     "days_to_listing": days_to_listing,
                     "type": "MISSED_FORWARD",
-                    "message": f"{comp} listed on {raw_ld} ({abs(days_to_listing)} days ago) without forward prediction; recorded as MISSED_FORWARD.",
+                    "message": f"{comp} missed the pre-listing cutoff ({raw_ld} IST) without a forward prediction; recorded as MISSED_FORWARD.",
                 })
             else:
                 warnings.append(
-                    f"[WARN] {comp} listed on {raw_ld} ({abs(days_to_listing)} days ago) without forward prediction; already recorded as MISSED_FORWARD."
+                    f"[WARN] {comp} missed the pre-listing cutoff ({raw_ld} IST); already recorded as MISSED_FORWARD."
                 )
         elif days_to_listing <= threshold_days:
             # Urgent: listing within threshold_days and no forward row

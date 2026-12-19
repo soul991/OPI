@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_REPO = "soul991/OPI"
+NOTIFY_STAGES = ("announce", "preview", "listing")
 
 
 def sanitize_text(text: str) -> str:
@@ -118,9 +119,38 @@ def report_unscored_closing(company: str, closing: str, listing: str) -> bool:
     return True
 
 
-def list_open_alert_issues(repo: str, title_prefix: str) -> List[Dict[str, Any]]:
+def _valid_alert_stage(label: str, stage: Optional[str]) -> bool:
+    if label == "Notify":
+        if stage in NOTIFY_STAGES:
+            return True
+    elif stage is None:
+        return True
+    print("[ERROR] Specify --stage for notify.yml only (announce, preview or listing).", file=sys.stderr)
+    return False
+
+
+def _matches_notify_stage(issue: dict, stage: str) -> bool:
+    """Old streaks could mix stages across comments. Require unambiguous evidence throughout."""
+    title = re.fullmatch(r"Notify run failed: (?:\[(\w+)\] )?\d+", issue.get("title", ""))
+    if not title or title[1] not in (None, stage):
+        return False
+    comments = issue.get("comments") or []
+    if len(comments) >= 100:  # gh can truncate the comment connection
+        return False
+    for item in [issue, *comments]:
+        body = item.get("body") or ""
+        steps = re.findall(r"^- \*\*Failed Step / Component\*\*: `Alert Runner \((\w+)\)`\s*$", body, re.M)
+        reasons = re.findall(r"Workflow notify\.yml failed at stage (\w+)", body)
+        runners = re.findall(r"Alert Runner \(([^)]*)\)", body)
+        if steps != [stage] or runners != [stage] or any(value != stage for value in reasons):
+            return False
+    return True
+
+
+def list_open_alert_issues(repo: str, title_prefix: str, stage: Optional[str] = None) -> List[Dict[str, Any]]:
     """Query open alert issues matching a title prefix."""
-    res = run_gh_command(["issue", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", "number,title,body"])
+    fields = "number,title,body,comments" if stage else "number,title,body"
+    res = run_gh_command(["issue", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", fields])
     if res.returncode != 0:
         print(f"[WARN] Failed to list issues: {res.stderr.strip()}", file=sys.stderr)
         return []
@@ -129,6 +159,7 @@ def list_open_alert_issues(repo: str, title_prefix: str) -> List[Dict[str, Any]]
         matches = [
             iss for iss in issues
             if str(iss.get("title", "")).startswith(title_prefix)
+            and (stage is None or _matches_notify_stage(iss, stage))
         ]
         return matches
     except Exception as e:
@@ -167,18 +198,21 @@ def handle_failure(
     failed_step: Optional[str] = None,
     reason: Optional[str] = None,
     run_url: Optional[str] = None,
+    stage: Optional[str] = None,
 ) -> int:
     """Open a new failure alert issue or append comment to existing open streak issue."""
     wf_label = get_workflow_label(workflow_name)
+    if not _valid_alert_stage(wf_label, stage):
+        return 1
     title_prefix = f"{wf_label} run failed:"
 
     resolved_run_url = run_url or (f"https://github.com/{repo}/actions/runs/{run_id}" if run_id else "N/A")
     now_utc = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
-    open_issues = list_open_alert_issues(repo, title_prefix)
+    open_issues = list_open_alert_issues(repo, title_prefix, stage)
 
     # D-091: If failed_step is unstated or generic Execution, infer the specific failing check from output/reason
-    effective_step = failed_step
+    effective_step = f"Alert Runner ({stage})" if stage else failed_step
     if not effective_step or effective_step.strip() in ("", "Execution", "None"):
         inferred = infer_failing_step_from_output(reason or "")
         if inferred:
@@ -194,6 +228,7 @@ def handle_failure(
     clean_reason = sanitize_text(reason or "Workflow step returned non-zero exit code or validation failure")
     clean_run_id = sanitize_text(run_id or "unknown")
 
+    recovery = f"the next successful live {stage} run" if stage else "the next successful scheduled run"
     if open_issues:
         # Deduplicate: append comment to the first open issue in the failure streak
         existing = open_issues[0]
@@ -204,7 +239,7 @@ def handle_failure(
             f"- **Workflow**: `{workflow_name}`\n"
             f"- **Failed Step / Component**: `{clean_step}`\n"
             f"- **Reason / Diagnosis**: {clean_reason}\n\n"
-            f"*(This issue will be closed automatically when a scheduled run succeeds.)*"
+            f"*(This issue will be closed automatically on {recovery}.)*"
         )
         comment_body = sanitize_text(comment_body)
         res = run_gh_command(["issue", "comment", str(issue_num), "--repo", repo, "--body", comment_body])
@@ -216,7 +251,8 @@ def handle_failure(
             return 1
     else:
         # Open a new issue
-        issue_title = sanitize_text(f"{title_prefix} {clean_run_id}")
+        stage_tag = f"[{stage}] " if stage else ""
+        issue_title = sanitize_text(f"{title_prefix} {stage_tag}{clean_run_id}")
         issue_body = (
             f"## Automated Workflow Failure Notification\n\n"
             f"A scheduled or dispatched automated execution failed in repository `{repo}`.\n\n"
@@ -228,7 +264,7 @@ def handle_failure(
             f"### Action Required\n"
             f"1. Check the [Actions run logs]({resolved_run_url}) for failure trace.\n"
             f"2. If an IPO data source was blocked or changed, refer to `docs/RUNBOOK.md`.\n"
-            f"3. Note: This issue will automatically close on the next successful scheduled run."
+            f"3. Note: This issue will automatically close on {recovery}."
         )
         issue_body = sanitize_text(issue_body)
         res = run_gh_command([
@@ -249,12 +285,15 @@ def handle_success(
     repo: str,
     workflow_name: str,
     run_id: str,
+    stage: Optional[str] = None,
 ) -> int:
     """Automatically close any open alert issues for this workflow upon a green run."""
     wf_label = get_workflow_label(workflow_name)
+    if not _valid_alert_stage(wf_label, stage):
+        return 1
     title_prefix = f"{wf_label} run failed:"
 
-    open_issues = list_open_alert_issues(repo, title_prefix)
+    open_issues = list_open_alert_issues(repo, title_prefix, stage)
     if not open_issues:
         print(f"[OK] No open alert issues matching prefix '{title_prefix}'.")
         return 0
@@ -266,9 +305,10 @@ def handle_success(
     success_count = 0
     for iss in open_issues:
         issue_num = iss["number"]
+        label = f"live {stage}" if stage else "green"
         close_comment = sanitize_text(
             f"### Automated Resolution\n\n"
-            f"Resolved by green run [{clean_run_id}]({run_url}) at `{now_utc}`.\n"
+            f"Resolved by {label} run [{clean_run_id}]({run_url}) at `{now_utc}`.\n"
             f"All verification and pipeline steps completed successfully."
         )
         res = run_gh_command([
@@ -294,6 +334,7 @@ def main() -> int:
 
     parser.add_argument("--workflow-name", default="daily.yml", help="Name of workflow (e.g. daily.yml, watchdog.yml)")
     parser.add_argument("--run-id", default=os.environ.get("GITHUB_RUN_ID", ""), help="GitHub Actions run ID")
+    parser.add_argument("--stage", choices=NOTIFY_STAGES, help="Required for notify.yml alerts")
     parser.add_argument("--failed-step", default="", help="Step name that encountered failure")
     parser.add_argument("--reason", default="", help="Description or error code of failure")
     parser.add_argument("--reason-file", default="", help="Text file whose SUMMARY section (or last 1500 chars) is used as the failure reason")
@@ -314,6 +355,7 @@ def main() -> int:
             repo=repo,
             workflow_name=args.workflow_name,
             run_id=args.run_id,
+            stage=args.stage,
             failed_step=args.failed_step,
             reason=args.reason,
             run_url=args.run_url,
@@ -323,6 +365,7 @@ def main() -> int:
             repo=repo,
             workflow_name=args.workflow_name,
             run_id=args.run_id,
+            stage=args.stage,
         )
     return 0
 

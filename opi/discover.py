@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import re
 import sys
@@ -226,10 +227,53 @@ def confirm_listing_date_from_overview(overview_url: str, timeout: int = 5) -> O
         try:
             resp = guarded_get(overview_url, headers=DEFAULT_HEADERS, timeout=timeout, getter=requests.get)
             if resp.status_code == 200:
-                return parse_listing_date_from_overview_html(resp.text)
-        except Exception:
-            pass
+                parsed = parse_listing_date_from_overview_html(resp.text)
+                if parsed is not None:
+                    return parsed
+                detail = "no parseable listing date in HTTP 200 overview"
+            else:
+                detail = f"overview HTTP {resp.status_code}"
+        except Exception as exc:
+            detail = f"overview lookup failed ({type(exc).__name__})"
+        logging.getLogger(__name__).warning("Listing date unresolved [%s]: %s", uhash, detail)
     return None
+
+
+# Mainboard schedules checked 2026-12-20 IST. Zerodha gives the offer window
+# and indicative date, Anand Rathi independently lists both BSE and NSE.
+# These are schedule evidence only, never evidence of trading or a price.
+_REVIEWED_SCHEDULES = {
+    "Svatantra Microfin": (
+        "svatantra-microfin",
+        "https://zerodha.com/ipo/465169/svatantra-microfin/",
+        "https://anandrathi.com/blog/svatantra-microfin-ipo-details",
+    ),
+    "Sillverton Industries": (
+        "sillverton-industries",
+        "https://zerodha.com/ipo/419916/silverton-industries/",
+        "https://anandrathi.com/blog/sillverton-industries-ipo-details",
+    ),
+}
+
+
+def reviewed_listing_date(candidate: dict, as_of: date) -> Optional[date]:
+    """Last resort for the two specific offers in #72, after normal sources fail."""
+    company = candidate.get("company")
+    schedule = _REVIEWED_SCHEDULES.get(company)
+    if not schedule or as_of < date(2026, 12, 20):
+        return None
+    if (candidate.get("open_date"), candidate.get("close_date")) != ("2026-12-16", "2026-12-18"):
+        return None
+    venue = re.sub(r"[,/\s&]+", " ", str(candidate.get("exchange") or "").upper()).strip()
+    if candidate.get("type") != "Mainboard" or venue not in ("", "BOTH", "NSE BSE", "BSE NSE"):
+        return None
+    slug, zerodha, anand_rathi = schedule
+    if not re.fullmatch(rf"https://(?:www\.)?chittorgarh\.com/ipo/{slug}(?:-ipo)?/\d+/?",
+                        candidate.get("overview_url") or ""):
+        return None
+    listing = date(2026, 12, 23)
+    print(f"{company}: using tentative NSE/BSE schedule {listing} ({zerodha}, {anand_rathi})")
+    return listing
 
 
 def parse_discovery_html(
@@ -357,6 +401,7 @@ def parse_discovery_html(
             "type": "Mainboard",
             "issue_price": issue_price_str,
             "issue_size_cr": issue_size_str,
+            "exchange": " ".join(cell_texts[7:]).strip(),
         })
 
     # Strategy 2: Check 2-column dashboard tables (Chittorgarh ipo_dashboard.asp Table 0)
@@ -469,6 +514,17 @@ def parse_discovery_html(
             else:
                 seen_companies[norm_c] = len(candidates)
                 candidates.append(cand_obj)
+
+    # Apply only after merging both table formats. The lightweight watchdog
+    # path resolves its own overview first, so never preempt that lookup.
+    if confirm_overview:
+        for cand in candidates:
+            if cand["status"] == "UNKNOWN_LISTING_DATE" and not cand["listing_date"]:
+                reviewed = reviewed_listing_date(cand, ref_date)
+                if reviewed:
+                    cand["listing_date"] = reviewed.isoformat()
+                    cand["listing_date_source"] = "reviewed_schedule"
+                    cand["status"] = "CLOSED_UNLISTED" if ref_date < reviewed else "LISTED"
 
     try:
         from opi.gmp import discover_gmp_url

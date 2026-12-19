@@ -104,3 +104,55 @@ def test_live_workflow_rerun_stops_before_stage(monkeypatch):
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
     monkeypatch.setattr(notify_run, "run_announce_stage", lambda **kw: pytest.fail("unexpected send"))
     assert notify_run.main(["--stage", "announce"]) == 1
+
+
+@pytest.mark.parametrize("stage", STAGE_IDENTITIES)
+def test_live_preflight_isolated_but_all_routes_required(monkeypatch, caplog, stage):
+    from io import BytesIO
+    import json
+    from unittest.mock import Mock
+    from urllib.error import HTTPError
+    from opi.notify import BOT_IDENTITIES
+
+    monkeypatch.setenv("OPI_TELEGRAM_ROUTING", "separate")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    for name, identity in STAGE_IDENTITIES.items():
+        monkeypatch.setenv(f"OPI_{identity}_TOKEN", f"fixture-{name}")
+        monkeypatch.setenv(f"OPI_{identity}_CHAT_ID", f"recipient-{name}")
+
+    dispatch = Mock(return_value=[])
+    monkeypatch.setattr(f"opi.notify_run.run_{stage}_stage", dispatch)
+    calls = []
+    fault = None
+
+    def read(req, timeout):
+        target, method = req.full_url.split("botfixture-")[1].split("/")
+        calls.append((target, method))
+        if target != stage or fault == "http":
+            raise HTTPError(req.full_url, 503, "fixture-private", {}, None)
+        if method == "getMe":
+            username, display = BOT_IDENTITIES[target]
+            data = dict(is_bot=True, username="swapped" if fault == "bot" else username, first_name=display)
+        else:
+            assert method == "getChat"
+            assert json.loads(req.data) == {"chat_id": f"recipient-{stage}"}
+            data = dict(type="group" if fault == "group" else "private",
+                        id="wrong" if fault == "id" else f"recipient-{stage}")
+        return BytesIO(json.dumps(dict(ok=True, result=data)).encode())
+
+    monkeypatch.setattr("urllib.request.urlopen", read)
+    assert main(["--stage", stage]) == 0
+    assert calls == [(stage, "getMe"), (stage, "getChat")]
+    dispatch.assert_called_once_with(dry_run=False)
+    dispatch.reset_mock()
+    assert main(["--preflight"]) == 1
+    for fault in ("bot", "id", "group", "http"):
+        assert main(["--stage", stage]) == 1
+    assert f"{stage} getMe preflight failed (HTTP 503)" in caplog.text
+    assert all(value not in caplog.text for value in ("fixture-", "recipient-", "api.telegram.org"))
+    calls.clear()
+    other = next(name for name in STAGE_IDENTITIES if name != stage)
+    monkeypatch.delenv(f"OPI_{STAGE_IDENTITIES[other]}_CHAT_ID")
+    assert main(["--stage", stage]) == 1
+    assert not calls
+    dispatch.assert_not_called()

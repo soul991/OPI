@@ -57,3 +57,61 @@ def test_only_main_live_delivery_can_change_state_or_issues():
     for step in writes:
         assert required in step["if"]
         assert "${{ github.event.inputs.stage }}" not in step["run"]
+
+
+def test_notify_issue_steps_only_mutate_matching_streaks(tmp_path):
+    """Execute both workflow shell steps and the real argparse handlers against a fake gh."""
+    import json
+    import sys
+
+    steps = _load_workflow_yaml(WORKFLOW)["jobs"]["run-notify"]["steps"]
+    fake = tmp_path / "gh"
+    fake.write_text("""#!/bin/sh
+if [ "$2" = list ]; then
+  cat "$ISSUES"
+else
+  printf '%s\\n' "$@" >> "$ACTIONS"
+fi
+""")
+    fake.chmod(0o755)
+    issues = tmp_path / "issues"
+    actions = tmp_path / "actions"
+    legacy = dict(number=71, title="Notify run failed: 48939172293",
+                  body="- **Failed Step / Component**: `Alert Runner (listing)`")
+    open_issues = [dict(legacy, number=1, body="unknown stage"),
+                   dict(legacy, number=2, comments=[{"body": legacy["body"].replace("listing", "preview")}]),
+                   dict(legacy, number=3, body=legacy["body"] + "\nWorkflow notify.yml failed at stage announce."),
+                   dict(legacy, number=4, title="Notify run failed: [preview] 123"), legacy]
+
+    def run(outcome, stage):
+        issues.write_text(json.dumps(open_issues))
+        actions.write_text("")
+        step = next(s for s in steps if f"--on-{outcome}" in s.get("run", ""))
+        assert step["env"]["OPI_STAGE"] == "${{ inputs.stage }}"
+        script = step["run"].replace("${{ github.run_id }}", "42").replace("${{ github.repository }}", "o/r")
+        env = dict(OPI_STAGE=stage, ISSUES=str(issues), ACTIONS=str(actions),
+                   PATH=os.pathsep.join([str(tmp_path), str(Path(sys.executable).parent), "/usr/bin", "/bin"]))
+        result = subprocess.run(["bash", "-euc", script], cwd=WORKFLOW.parents[2],
+                                env=env, capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        return actions.read_text().splitlines()
+
+    assert not run("success", "preview")
+    assert not run("success", "announce")
+    assert run("failure", "listing")[:3] == ["issue", "comment", "71"]
+    assert run("success", "listing")[:3] == ["issue", "close", "71"]
+    created = run("failure", "preview")
+    assert created[:2] == ["issue", "create"]
+    title = created[created.index("--title") + 1]
+    assert title == "Notify run failed: [preview] 42"
+    open_issues.append(dict(number=99, title=title, body="\n".join(created[created.index("--body") + 1:])))
+    assert run("failure", "preview")[:3] == ["issue", "comment", "99"]
+    assert run("success", "preview")[:3] == ["issue", "close", "99"]
+
+
+def test_notify_alerts_without_stage_stop_before_github(monkeypatch):
+    from scripts import manage_alerts
+
+    monkeypatch.setattr(manage_alerts, "run_gh_command", lambda *args: pytest.fail("unexpected gh"))
+    for handler in (manage_alerts.handle_success, manage_alerts.handle_failure):
+        assert handler("owner/repo", "notify.yml", "42") == 1

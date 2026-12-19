@@ -49,8 +49,10 @@ def main(argv: list[str] | None = None) -> int:
         if not args.dry_run and int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")) > 1:
             raise ValueError("Live rerun blocked. Reconcile delivery and persisted claims before a fresh dispatch.")
         if not args.dry_run and os.environ.get("OPI_TELEGRAM_ROUTING") == "separate":
-            verify_split_destinations()
-        if not args.dry_run and (os.environ.get("OPI_TELEGRAM_ROUTING") or "legacy") == "legacy":
+            verify_split_destinations(stage)
+        elif not args.dry_run:
+            if (os.environ.get("OPI_TELEGRAM_ROUTING") or "legacy") != "legacy":
+                raise ValueError("Unknown Telegram routing mode")
             for setting in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"):
                 if not os.environ.get(setting, "").strip():
                     raise ValueError(f"Missing {setting}")
