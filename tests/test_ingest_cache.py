@@ -346,7 +346,18 @@ def test_score_ipo_records_nested_evidence_manifests_and_resolves_verified_agent
         "<html><body>POISONED_LEGACY_CONTENT</body></html>", encoding="utf-8"
     )
 
-    ov_html = _overview_html(price=200, listing_text=listing_date)
+    from opi import offer_terms
+    ov_html = _overview_html(price=200, listing_text=listing_date).replace(
+        "<table>", f"<h1>Manifest Test Limited IPO</h1><table><tr><td>Close Date</td><td>{close_date}</td></tr>")
+    def capture_terms(name, url, page):
+        early = offer_terms.cutoff(close_date) - dt.timedelta(days=1)
+        with patch("opi.actuals.datetime") as clock:
+            clock.now.return_value = early.astimezone(dt.timezone.utc)
+            with patch("opi.offer_terms.datetime", wraps=dt.datetime) as collection_clock:
+                collection_clock.now.return_value = early
+                offer_terms._save(name, close_date, url, page, early)
+
+    capture_terms("Manifest Test Limited", overview_url, ov_html)
     sb_html = _sub_html(8.5)
 
     def fake_get(req_url, headers=None, timeout=15, **kwargs):
@@ -400,7 +411,9 @@ def test_score_ipo_records_nested_evidence_manifests_and_resolves_verified_agent
     snap = json.loads(df.iloc[0]["features_snapshot_json"])
     assert "evidence_manifests" in snap
     em = snap["evidence_manifests"]
-    assert set(em.keys()) == {"overview", "subscription"}
+    assert set(em.keys()) == {"overview", "subscription", "lot_size", "issue_size_cr"}
+    assert em["lot_size"]["content_sha256"] == em["overview"]["content_sha256"]
+    assert em["issue_size_cr"]["accessed_at"] < em["overview"]["accessed_at"]
     assert "gmp" not in em
     for flat_key in (
         "overview_content_sha256",
@@ -465,6 +478,8 @@ def test_score_ipo_records_nested_evidence_manifests_and_resolves_verified_agent
     gmp_ov_url = "https://www.chittorgarh.com/ipo/gmp-included-ipo/601/"
     gmp_sub_url = "https://www.chittorgarh.com/ipo_subscription/gmp-included-ipo/601/"
     gmp_page_html = _gmp_html(close_date, 18.0)
+    ov_html = ov_html.replace("Manifest Test Limited", gmp_company)
+    capture_terms(gmp_company, gmp_ov_url, ov_html)
 
     def fake_get_with_gmp(req_url, headers=None, timeout=15, **kwargs):
         if "ipo_subscription" in req_url:
@@ -489,7 +504,7 @@ def test_score_ipo_records_nested_evidence_manifests_and_resolves_verified_agent
         )
     df3 = pd.read_csv(pred_log)
     snap3 = json.loads(df3.iloc[2]["features_snapshot_json"])
-    assert set(snap3["evidence_manifests"].keys()) == {"overview", "subscription", "gmp"}
+    assert set(snap3["evidence_manifests"]) == {"overview", "subscription", "gmp", "lot_size", "issue_size_cr"}
     assert snap3["evidence_manifests"]["gmp"]["requested_url"] == gmp_url
 
     # When manifest exists but snapshot is tampered, MUST NOT fall back to legacy slug-only file

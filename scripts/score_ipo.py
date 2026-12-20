@@ -304,6 +304,7 @@ def score_and_log_ipo(
         subscription_url=sub_url,
         gmp_url=gmp_url,
         proposed_values=proposed_values,
+        forward_terms=True,
     )
 
     # 2. Market Macro
@@ -349,6 +350,15 @@ def score_and_log_ipo(
         "india_vix": vix_val,
         "recent_ipo_avg_gain": recent_avg,
     }
+
+    # Mandatory terms come only from replayed, timely evidence. A research
+    # quote or a self-reported page date cannot establish acquisition time.
+    if any(features[k] is None for k in ("issue_size_cr", "lot_size")):
+        _, issues = validate_candidate_for_forward_logging(features)
+        reason = "; ".join(issues) + "; missing verified pre-close offer evidence"
+        if not dry_run:
+            append_run_log(run_id, "VALIDATE", company, "REJECTED_FORWARD_VALIDATION", reason, run_log_path=run_log_path)
+        raise ValueError(f"REJECTED_FORWARD_VALIDATION: {reason}")
 
     # 3.5 Grounded Research Agent for Missing Fields (D-082)
     missing_fields = [k for k in ["gmp_pct", "pe_ratio", "peer_median_pe", "debt_equity", "fresh_issue_pct", "ofs_pct"] if features.get(k) is None]

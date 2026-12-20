@@ -52,6 +52,12 @@ Notification incidents close only on a successful live run of the same stage on 
 
 For #72, the two reviewed December schedules in `opi/discover.py` apply only if normal discovery and overview confirmation lack the date. A date permits another attempt at fresh ingestion. An explicit conflicting date in the overview stops scoring before the new snapshot is saved. Check the schedule before retrying. A tentative date cannot supply missing inputs or establish a listing price. The audit warns three calendar days before the scheduled listing and fails within two days if no forecast exists. At midnight IST on the tentative date, scoring stops. If only the reviewed fallback is available, the audit fails with `TENTATIVE_CUTOFF_UNCONFIRMED` and leaves the missed-forecast ledger unchanged. A subsequently confirmed postponement allows scoring only within the revised window. A confirmed elapsed cutoff without a forecast is recorded as `MISSED_FORWARD`. Never backdate a forecast. Missing first-day prices follow the separate outcome check.
 
+### Offer evidence and missing closing forecasts
+
+The daily runner captures offer terms before 18:00 IST on the bidding close date, including when the listing date is unknown. Check the immutable HTML and manifests in `data/evidence/offer_terms/`. Use the issuer and bidding close to identify an offer across listing revisions. A matching dated exchange or allowlisted issuer HTML document linked from the overview takes priority. The collector also accepts explicit totals and share lots from a matching Chittorgarh offer page. It does not parse PDF filings. Publication, retrieval and manifest write times are separate. Both retrieval and persistence must precede the cutoff. This conservative admission rule applies to automated forward scoring and the scoring CLI. A later publication claim, an agent quote, or a newly fetched copy of an older document cannot replace a timely capture.
+
+When a field is missing or sources disagree, inspect the original labels, units, issuer, window and digests. A post-close observation can expose a conflict. Never add fresh capital to the sale component or multiply a share count by the price to fill a missing total. Keep the issuer incident open independently of the daily workflow result. One issue covers the same issuer and bidding close across revisions, including legacy issues with the closing date in their body. Check for a finite, timely FORWARD row before resolving coverage. Do not replay alerts.
+
 ---
 
 ## 4. How to Rotate the OpenRouter API Key

@@ -391,7 +391,7 @@ def test_coverage_alert_threshold_boundaries(tmp_path):
     """D-080: Coverage check flags closed unlogged IPOs within 2 days of listing, warns for 5 days."""
     from scripts.watchdog import check_unlogged_closing_ipos
     log_csv = tmp_path / "synthetic_log.csv"
-    log_csv.write_text("company,listing_date,status\nAlready Logged Co,2026-11-04,FORWARD\n", encoding="utf-8")
+    log_csv.write_text("company,listing_date,status,close_date,scored_at,pred_gain_pct\nAlready Logged Co,2026-11-04,FORWARD,2026-11-01,2026-11-01T19:00:00+05:30,0\n", encoding="utf-8")
     missed_csv = tmp_path / "missed.csv"
     today = dt.date(2026, 11, 2)
 
