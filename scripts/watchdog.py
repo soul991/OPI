@@ -296,33 +296,28 @@ def record_missed_forward(
 
     rows = []
     if target_path.exists():
-        try:
-            with open(target_path, "r", encoding="utf-8", newline="") as f:
-                reader = csv.DictReader(f)
-                for r in reader:
-                    rows.append(r)
-        except Exception:
-            pass
+        with open(target_path, "r", encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f))
 
-    from opi.discover import normalize_company_name
-    norm_comp = normalize_company_name(company)
+    from opi.offer_terms import issuer_key
     for r in rows:
-        if normalize_company_name(r.get("company", "")) == norm_comp:
+        if issuer_key(r["company"]) == issuer_key(company) and r["close_date"] == close_date:
             return False  # Already recorded
 
-    rows.append({
+    row = {
         "company": company,
         "close_date": close_date,
         "listing_date": listing_date,
         "status": "MISSED_FORWARD",
         "reason": reason,
         "recorded_at": now_iso,
-    })
+    }
 
-    with open(target_path, "w", encoding="utf-8", newline="") as f:
+    with open(target_path, "a", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
+        if f.tell() == 0:
+            writer.writeheader()
+        writer.writerow(row)
     return True
 
 
@@ -359,7 +354,7 @@ def check_unlogged_closing_ipos(
         reviewed_listing_date,
         get_today_ist,
         is_company_in_master,
-        load_logged_companies,
+        scored_offers, covered,
         load_master_companies,
         normalize_company_name,
     )
@@ -371,7 +366,7 @@ def check_unlogged_closing_ipos(
     target_log = log_path or (ROOT_DIR / "predictions" / "prediction_log.csv")
     target_missed = missed_path or (ROOT_DIR / "predictions" / "missed_forward.csv")
 
-    logged = load_logged_companies(target_log)
+    logged = scored_offers(target_log)
     master = load_master_companies()
 
     if candidates is None:
@@ -391,7 +386,7 @@ def check_unlogged_closing_ipos(
         if not comp:
             continue
         norm = normalize_company_name(comp)
-        if norm in logged or norm in master or is_company_in_master(comp, master)[0]:
+        if norm in master or is_company_in_master(comp, master)[0]:
             continue
 
         raw_ld = str(cand.get("listing_date") or "").strip()[:10]
@@ -428,6 +423,9 @@ def check_unlogged_closing_ipos(
                 tentative = ld is not None
             if ld is not None:
                 raw_ld = ld.isoformat()
+
+        if covered(logged, comp, raw_cd, raw_ld):
+            continue
 
         if ld is None:
             if cd is None or (today - cd).days >= 2:

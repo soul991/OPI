@@ -45,7 +45,9 @@ CRITICAL INSTRUCTIONS:
    - source_url: the exact URL where you found it.
    - verbatim_quote: a short 5-15 word exact phrase from the page confirming the number.
    - page_date: publication or last updated date shown on page (YYYY-MM-DD).
-4. If a field is not explicitly stated in the source text, leave it null. Never fabricate or extrapolate.
+4. Include issue_size_cr (total INR crore, never fresh/OFS alone or number of shares)
+   and lot_size (integer shares per minimum bid lot) with explicit units for the exact issuer.
+5. If a field is not explicitly stated in the source text, leave it null. Never fabricate or extrapolate.
 """
 
 

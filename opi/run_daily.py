@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import math
 import os
 import re
 import sys
@@ -17,8 +16,9 @@ from pathlib import Path
 import pandas as pd
 
 from scripts.manage_alerts import report_unscored_closing
-from opi.discover import normalize_company_name, discover_ipos, is_company_in_master, get_today_ist
-from opi.ingest import ingest_ipo_data, IngestionError
+from opi.offer_terms import capture, issuer_key
+from opi.discover import scored_offers, covered, discover_ipos, is_company_in_master, get_today_ist
+from opi.ingest import ScheduleConflict
 from opi.validate import validate_timing_and_leakage, validate_ipo_features
 from opi.score import score_ipo
 from opi.log import append_prediction_log, append_run_log, get_write_timestamp, LOG_PATH, RUN_LOG_PATH
@@ -49,37 +49,33 @@ def _outcome_diagnostic(outcome):
 def _alert_unscored_closings(candidates, log_path, run_log_path, run_id):
     if not candidates or os.environ.get("OPI_REPORT_UNSCORED_CLOSINGS") != "true":
         return
-    scored = set()
-    if log_path.exists():
-        with log_path.open(newline="", encoding="utf-8-sig") as stream:
-            for row in csv.DictReader(stream):
-                if row.get("status") != "FORWARD":
-                    continue
-                try:
-                    finite = math.isfinite(float(row["pred_gain_pct"]))
-                except (TypeError, ValueError, KeyError):
-                    continue
-                if finite and validate_timing_and_leakage(
-                    row["close_date"], row["listing_date"], row["scored_at"]
-                )[0]:
-                    scored.add((normalize_company_name(row["company"]), row["listing_date"]))
-
+    scored = scored_offers(log_path)
     sent = set()
     if run_log_path.exists():
         with run_log_path.open(newline="", encoding="utf-8-sig") as stream:
-            sent.update((normalize_company_name(row["company"]), row["details"])
-                        for row in csv.DictReader(stream) if row["status"] == "CLOSING_ALERT_SENT")
+            for row in csv.DictReader(stream):
+                if row["status"] == "CLOSING_ALERT_SENT":
+                    sent.add((issuer_key(row["company"]), row["details"]))
+    failures = []
     for company, closing, listing in candidates:
-        key = (normalize_company_name(company), listing)
-        if key in scored or key in sent:
+        key = (issuer_key(company), "close=" + closing)
+        # Older rows store only listing. On revision consult the remote issue
+        # body for its close date before creating anything.
+        if covered(scored, company, closing, listing) or key in sent or (key[0], listing) in sent:
             continue
         if not validate_timing_and_leakage(closing, listing, get_write_timestamp())[0]:
             continue
-        delivered = report_unscored_closing(company, closing, listing)
+        try:
+            delivered = report_unscored_closing(company, closing, listing)
+        except (RuntimeError, ValueError, OSError):
+            delivered = False
+            failures.append(company)
         status = "CLOSING_ALERT_SENT" if delivered else "CLOSING_ALERT_FAILED"
-        append_run_log(run_id, "ALERT", company, status, listing, run_log_path=run_log_path)
+        append_run_log(run_id, "ALERT", company, status, key[1], run_log_path=run_log_path)
         if delivered:
             sent.add(key)
+    if failures:
+        raise RuntimeError("Could not verify missing-forecast issues for " + ", ".join(failures))
 
 
 def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = None, run_log_path: Optional[Path] = None, missed_path: Optional[Path] = None):
@@ -121,14 +117,8 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
             print(f"Error reading new_ipo.csv: {e}")
 
     log_path = target_log
-    logged_companies = set()
-    if log_path.exists():
-        try:
-            log_df = pd.read_csv(log_path)
-            logged_companies = set(log_df["company"].dropna().tolist())
-        except Exception:
-            pass
-
+    scored = scored_offers(log_path)
+    attempted = set()
     closing_candidates = []
     for cand in discovered:
         company = str(cand.get("company", "UNKNOWN"))
@@ -173,6 +163,13 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
             except Exception:
                 pass
 
+        if not dry_run and cand_status in ("BIDDING_OPEN", "UPCOMING", "UNKNOWN_LISTING_DATE") and cand.get("overview_url"):
+            try:
+                capture(company, close_date, cand["overview_url"])
+            except Exception as exc:
+                append_run_log(run_id, "INGEST", company, "OFFER_CAPTURE_FAILED",
+                               type(exc).__name__, run_log_path=target_run_log)
+
         if cand_status == "UNKNOWN_LISTING_DATE" or not listing_date:
             print(f"\nCandidate: {company} | Status: UNKNOWN_LISTING_DATE.")
             if not dry_run:
@@ -192,16 +189,16 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
                 , run_log_path=target_run_log)
             continue
 
-        if cand_status in ("CLOSED_UNLISTED", "MANUAL_INPUT"):
-            closing_candidates.append((company, close_date, listing_date))
-
-        if company in logged_companies:
+        offer = (issuer_key(company), close_date)
+        if covered(scored, company, close_date, listing_date) or offer in attempted:
             print(f"\nCandidate: {company} | Status: ALREADY_LOGGED in prediction_log.csv.")
             continue
 
         if cand_status in ("CLOSED_UNLISTED", "MANUAL_INPUT"):
             print(f"\nCandidate: {company} | Status: {cand_status} (Close: {close_date}, Listing: {listing_date})")
 
+            attempted.add(offer)
+            closing_candidates.append((company, close_date, listing_date))
             # Validate timing and leakage before scoring
             is_valid_timing, timing_issues = validate_timing_and_leakage(
                 close_date_str=close_date,
@@ -252,6 +249,12 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
                     run_log_path=target_run_log,
                     run_id=run_id,
                 )
+            except ScheduleConflict as err:
+                # A conflicting fresh schedule invalidates this alert target too.
+                closing_candidates.pop()
+                print(f"  Schedule conflict for {company}: {err}")
+                if not dry_run:
+                    append_run_log(run_id, "SCORE", company, "SKIPPED_SCORING_ERROR", str(err), run_log_path=target_run_log)
             except MarketDataUnavailable as mdu_err:
                 print(f"  Market data unavailable for {company} (already logged): {mdu_err}")
             except Exception as score_err:

@@ -314,13 +314,17 @@ def overview_listing_dates(html_text: str) -> set[date]:
     return dates
 
 
+class ScheduleConflict(IngestionError):
+    """Fresh evidence contradicts the schedule used by discovery."""
+
+
 def _check_listing_date(html: str, listing_date: str) -> None:
     if not listing_date:
         return
     dates = overview_listing_dates(html)
     if dates and {d.isoformat() for d in dates} != {listing_date}:
         actual = ", ".join(str(d) for d in sorted(dates))
-        raise IngestionError(f"Refused mismatch for 'listing_date': expected {listing_date}, overview gives {actual}")
+        raise ScheduleConflict(f"Refused mismatch for 'listing_date': expected {listing_date}, overview gives {actual}")
 
 
 def parse_chittorgarh_overview(html_text: str) -> Dict[str, Any]:
@@ -646,6 +650,7 @@ def ingest_ipo_data(
     proposed_values: Optional[Dict[str, Any]] = None,
     save_evidence: bool = True,
     offline_cache: bool = False,
+    forward_terms: bool = False,
 ) -> Dict[str, Any]:
     """Ingest, snapshot (unless save_evidence=False), deterministically parse, and enforce that supplied values match parsed values."""
     evidence_manifests: Dict[str, Dict[str, Any]] = {}
@@ -687,6 +692,17 @@ def ingest_ipo_data(
     if parsed_gmp is not None:
         combined_parsed["gmp_pct"] = parsed_gmp
         combined_parsed["gmp_as_of_date"] = gmp_as_of
+
+    if forward_terms:
+        from opi.offer_terms import FIELDS, reconcile
+        terms, sources = reconcile(company, close_date, overview_url, overview_html)
+        for field in FIELDS:
+            observed = combined_parsed.pop(field, None)
+            if field in terms:
+                if observed is not None and observed != terms[field]:
+                    raise IngestionError(f"Conflicting overview for {field}")
+                combined_parsed[field] = terms[field]
+                evidence_manifests[field] = sources[field]
 
     # 4. Compare proposed/typed values against parsed values
     if proposed_values:

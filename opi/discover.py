@@ -7,8 +7,10 @@ sources. Enforces inclusion criteria (Mainboard equity only; excludes SME, FPO, 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import logging
+import math
 import os
 import re
 import sys
@@ -21,7 +23,8 @@ from bs4 import BeautifulSoup
 
 from opi.ingest import normalize_url, overview_listing_dates, resolve_verified_cached_snapshot, url_cache_hash
 from opi.net_guard import NetworkGuardError, SAFE_UI_NET_ERROR, guarded_get
-from opi.validate import validate_mainboard_issue_class
+from opi.validate import validate_mainboard_issue_class, validate_timing_and_leakage
+from opi.offer_terms import issuer_key
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_HEADERS = {
@@ -76,25 +79,36 @@ def load_master_companies() -> dict[str, dict[str, Any]]:
     return lookup
 
 
+def scored_offers(path):
+    """Use one coverage definition for retries, incident reporting and the audit."""
+    result = {}
+    if not path.exists():
+        return result
+    with path.open(newline="", encoding="utf-8-sig") as stream:
+        for row in csv.DictReader(stream):
+            if row.get("status") != "FORWARD":
+                continue
+            try:
+                if (row.get("company") and row.get("close_date") and row.get("listing_date")
+                        and math.isfinite(float(row["pred_gain_pct"])) and row["scored_at"]
+                        and validate_timing_and_leakage(row["close_date"], row["listing_date"],
+                                                        row["scored_at"], row.get("notes", ""))[0]):
+                    result[issuer_key(row["company"]), row["close_date"]] = row
+            except (KeyError, TypeError, ValueError):
+                continue
+    return result
+
+
+def covered(offers, company, closing, listing):
+    row = offers.get((issuer_key(company), closing))
+    return bool(row and (not listing or validate_timing_and_leakage(
+        closing, listing, row["scored_at"])[0]))
+
+
 def load_logged_companies(log_path: Optional[Path] = None) -> dict[str, dict[str, Any]]:
     """Load normalized company lookup map from predictions/prediction_log.csv."""
     target_path = log_path or (ROOT_DIR / "predictions" / "prediction_log.csv")
-    lookup: dict[str, dict[str, Any]] = {}
-    if target_path.exists():
-        try:
-            df = pd.read_csv(target_path)
-            for _, row in df.iterrows():
-                comp = str(row.get("company", ""))
-                norm = normalize_company_name(comp)
-                if norm:
-                    lookup[norm] = {
-                        "company": comp,
-                        "listing_date": str(row.get("listing_date", "")),
-                        "status": str(row.get("status", "")),
-                    }
-        except Exception:
-            pass
-    return lookup
+    return {issuer_key(row["company"]): row for row in scored_offers(target_path).values()}
 
 
 def is_company_in_master(
@@ -120,6 +134,10 @@ def is_company_in_master(
 
 def parse_listing_date_from_overview_html(html_text: str) -> Optional[date]:
     """An ambiguous overview cannot establish a single scoring cutoff."""
+    for row in BeautifulSoup(html_text, "html.parser").select("tr"):
+        text = row.get_text(" ", strip=True)
+        if re.search(r"listing\s+date", text, re.I) and re.search(r"tentative|expected|indicative", text, re.I):
+            return None
     dates = overview_listing_dates(html_text)
     return next(iter(dates)) if len(dates) == 1 else None
 
@@ -166,6 +184,7 @@ def confirm_listing_date_from_overview(overview_url: str, timeout: int = 5) -> O
     if not norm_url:
         return None
     uhash = url_cache_hash(overview_url)
+    cached = None
     # Check if a verified manifest + snapshot exists in data/evidence/research
     research_dir = ROOT_DIR / "data" / "evidence" / "research"
     if research_dir.is_dir():
@@ -199,11 +218,11 @@ def confirm_listing_date_from_overview(overview_url: str, timeout: int = 5) -> O
                 verified_entries.append((ts_key, m_name, stem, verified[2]))
 
         verified_entries.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
-        for _, _, _, txt in verified_entries:
+        for _, _, _, txt in verified_entries[:1]:
             try:
                 parsed = parse_listing_date_from_overview_html(txt)
                 if parsed:
-                    return parsed
+                    cached = parsed
             except Exception:
                 pass
     # Live fetch attempt if URL is valid
@@ -214,13 +233,15 @@ def confirm_listing_date_from_overview(overview_url: str, timeout: int = 5) -> O
                 parsed = parse_listing_date_from_overview_html(resp.text)
                 if parsed is not None:
                     return parsed
+                # A fresh page that withdrew or qualified the date supersedes the cache.
+                cached = None
                 detail = "no parseable listing date in HTTP 200 overview"
             else:
                 detail = f"overview HTTP {resp.status_code}"
         except Exception as exc:
             detail = f"overview lookup failed ({type(exc).__name__})"
         logging.getLogger(__name__).warning("Listing date unresolved [%s]: %s", uhash, detail)
-    return None
+    return cached
 
 
 # Mainboard schedules checked 2026-12-20 IST. Zerodha gives the offer window
@@ -343,9 +364,9 @@ def parse_discovery_html(
 
         # Check logged companies if not in master
         norm_c = normalize_company_name(company)
-        if not l_date and norm_c in logged_lookup and logged_lookup[norm_c].get("listing_date"):
+        if not l_date and logged_lookup.get(issuer_key(company), {}).get("close_date") == str(c_date):
             try:
-                l_date = datetime.strptime(logged_lookup[norm_c]["listing_date"][:10], "%Y-%m-%d").date()
+                l_date = datetime.strptime(logged_lookup[issuer_key(company)]["listing_date"][:10], "%Y-%m-%d").date()
             except Exception:
                 pass
 
@@ -444,8 +465,8 @@ def parse_discovery_html(
                 l_date_str = m_info["listing_date"]
 
             norm_c = normalize_company_name(comp)
-            if not l_date_str and norm_c in logged_lookup and logged_lookup[norm_c].get("listing_date"):
-                l_date_str = logged_lookup[norm_c]["listing_date"]
+            if not l_date_str and logged_lookup.get(issuer_key(comp), {}).get("close_date") == str(close_dt):
+                l_date_str = logged_lookup[issuer_key(comp)]["listing_date"]
             if not l_date_str and confirm_overview:
                 conf_l_date = confirm_listing_date_from_overview(url)
                 if conf_l_date:

@@ -280,6 +280,7 @@ def test_watchdog_alert_names_failing_check_from_reason_file(mock_gh, tmp_path):
 
 
 def test_missing_forecast_issue_survives_local_ledger_loss(monkeypatch):
+    import json
     from scripts import manage_alerts
 
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
@@ -289,7 +290,7 @@ def test_missing_forecast_issue_survives_local_ledger_loss(monkeypatch):
     def github(args):
         if args[0] == "api":
             assert "--paginate" in args and "state=all" in args[2]
-            return subprocess.CompletedProcess(args, 0, stdout="\n".join(created))
+            return subprocess.CompletedProcess(args, 0, stdout="\n".join(json.dumps({"title": t}) for t in created))
         assert args[:2] == ["issue", "create"]
         created.append(args[args.index("--title") + 1])
         return subprocess.CompletedProcess(args, 0)
