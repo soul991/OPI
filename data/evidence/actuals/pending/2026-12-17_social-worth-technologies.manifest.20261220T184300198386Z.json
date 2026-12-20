@@ -1,0 +1,45 @@
+{
+  "company": "Social Worth Technologies",
+  "listing_date": "2026-12-17",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (FIBE.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-18, listing date 2026-12-17; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/social-worth-technologies-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-17",
+      "value": 177.95,
+      "url": "https://www.chittorgarh.com/ipo/social-worth-technologies-ipo/3164/",
+      "accessed_at": "2026-12-20T18:43:00.189986+00:00",
+      "sha256": "4d9c7c2c0ae6d4a8829a0040c092a673e922f62213ba8881cc7d69ab5b993273",
+      "file": "data/evidence/actuals/pending/2026-12-17_social-worth-technologies_chittorgarh.4d9c7c2c0ae6d4a8.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-17",
+      "value": null,
+      "url": "https://groww.in/ipo/social-worth-technologies-ipo",
+      "accessed_at": "2026-12-20T18:43:00.191043+00:00",
+      "sha256": "1f7fa064d99636b8732091469b367443e8bfc33feea79a27447836c1a18ab4c0",
+      "file": "data/evidence/actuals/pending/2026-12-17_social-worth-technologies_groww.1f7fa064d99636b8.html"
+    },
+    {
+      "publisher": "Yahoo Finance",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-17",
+      "value": null,
+      "url": "https://finance.yahoo.com/quote/FIBE.NS",
+      "accessed_at": "2026-12-20T18:43:00.191528+00:00",
+      "sha256": "8d0e555e19d049c42c2eef9bc3786a9cf94926b3b92da457ab56207c3f92b2c6",
+      "file": "data/evidence/actuals/pending/2026-12-17_social-worth-technologies_yahoo-finance.8d0e555e19d049c4.json"
+    }
+  ],
+  "snapshot_file": "2026-12-17_social-worth-technologies_chittorgarh.4d9c7c2c0ae6d4a8.html",
+  "snapshot_sha256": "4d9c7c2c0ae6d4a8829a0040c092a673e922f62213ba8881cc7d69ab5b993273",
+  "supersedes": "2026-12-17_social-worth-technologies.manifest.20261220T124433517954Z.json",
+  "written_at": "2026-12-20T18:43:00.198386+00:00"
+}

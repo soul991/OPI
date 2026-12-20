@@ -1,0 +1,19 @@
+{
+  "company": "Appl Containers",
+  "close_date": "2026-12-21",
+  "requested_url": "https://www.chittorgarh.com/ipo/appl-containers-ipo/2643/",
+  "final_url": "https://www.chittorgarh.com/ipo/appl-containers-ipo/2643/",
+  "accessed_at": "2026-12-21T00:12:07.319673+05:30",
+  "published_on": null,
+  "source": "overview",
+  "content_sha256": "552d28d056580f1cfd890cb3f7b31d84fa8ba9875bbb9063d380bec5211cd785",
+  "snapshot_file": "2026-12-21_appl-containers_b9333d6b330c.552d28d056580f1c.html",
+  "fields": {
+    "lot_size": 18,
+    "issue_size_cr": 306.72
+  },
+  "parser_version": "offer-1",
+  "snapshot_sha256": "552d28d056580f1cfd890cb3f7b31d84fa8ba9875bbb9063d380bec5211cd785",
+  "supersedes": null,
+  "written_at": "2026-12-20T18:42:07.473314+00:00"
+}

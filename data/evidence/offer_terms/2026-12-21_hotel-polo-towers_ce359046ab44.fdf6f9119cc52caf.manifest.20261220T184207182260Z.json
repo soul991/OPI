@@ -1,0 +1,19 @@
+{
+  "company": "Hotel Polo Towers",
+  "close_date": "2026-12-21",
+  "requested_url": "https://www.chittorgarh.com/ipo/hotel-polo-towers-ipo/2649/",
+  "final_url": "https://www.chittorgarh.com/ipo/hotel-polo-towers-ipo/2649/",
+  "accessed_at": "2026-12-21T00:12:07.049626+05:30",
+  "published_on": null,
+  "source": "overview",
+  "content_sha256": "fdf6f9119cc52caffa6cc5b3010bac203974ab6758cc6cf9a56e6a68400e9e18",
+  "snapshot_file": "2026-12-21_hotel-polo-towers_ce359046ab44.fdf6f9119cc52caf.html",
+  "fields": {
+    "lot_size": 55,
+    "issue_size_cr": 418.0
+  },
+  "parser_version": "offer-1",
+  "snapshot_sha256": "fdf6f9119cc52caffa6cc5b3010bac203974ab6758cc6cf9a56e6a68400e9e18",
+  "supersedes": null,
+  "written_at": "2026-12-20T18:42:07.182260+00:00"
+}

@@ -1,0 +1,19 @@
+{
+  "company": "Carlsberg India",
+  "close_date": "2026-12-21",
+  "requested_url": "https://www.chittorgarh.com/ipo/carlsberg-india-ipo/3190/",
+  "final_url": "https://www.chittorgarh.com/ipo/carlsberg-india-ipo/3190/",
+  "accessed_at": "2026-12-21T00:12:06.457252+05:30",
+  "published_on": null,
+  "source": "overview",
+  "content_sha256": "9d12204cf04aaac576d1add993a769902b956ce724be8f32c21444a0422eac08",
+  "snapshot_file": "2026-12-21_carlsberg-india_eff5457ee2e9.9d12204cf04aaac5.html",
+  "fields": {
+    "lot_size": 35,
+    "issue_size_cr": 3672.8
+  },
+  "parser_version": "offer-1",
+  "snapshot_sha256": "9d12204cf04aaac576d1add993a769902b956ce724be8f32c21444a0422eac08",
+  "supersedes": null,
+  "written_at": "2026-12-20T18:42:06.583267+00:00"
+}

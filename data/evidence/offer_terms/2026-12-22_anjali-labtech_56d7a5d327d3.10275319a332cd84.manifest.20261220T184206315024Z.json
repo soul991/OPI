@@ -1,0 +1,19 @@
+{
+  "company": "Anjali Labtech",
+  "close_date": "2026-12-22",
+  "requested_url": "https://www.chittorgarh.com/ipo/anjali-labtech-ipo/2786/",
+  "final_url": "https://www.chittorgarh.com/ipo/anjali-labtech-ipo/2786/",
+  "accessed_at": "2026-12-21T00:12:06.166750+05:30",
+  "published_on": null,
+  "source": "overview",
+  "content_sha256": "10275319a332cd84cc972932be5243922067d8f96b8078498c76b7c2f89692f7",
+  "snapshot_file": "2026-12-22_anjali-labtech_56d7a5d327d3.10275319a332cd84.html",
+  "fields": {
+    "lot_size": 27,
+    "issue_size_cr": 1100.0
+  },
+  "parser_version": "offer-1",
+  "snapshot_sha256": "10275319a332cd84cc972932be5243922067d8f96b8078498c76b7c2f89692f7",
+  "supersedes": null,
+  "written_at": "2026-12-20T18:42:06.315024+00:00"
+}

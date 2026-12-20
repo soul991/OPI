@@ -1,0 +1,19 @@
+{
+  "company": "Ujin Pharma",
+  "close_date": "2026-12-21",
+  "requested_url": "https://www.chittorgarh.com/ipo/ujin-pharma-ipo/3154/",
+  "final_url": "https://www.chittorgarh.com/ipo/ujin-pharma-ipo/3154/",
+  "accessed_at": "2026-12-21T00:12:06.729987+05:30",
+  "published_on": null,
+  "source": "overview",
+  "content_sha256": "35db4ac35d555fd6132d414820a08effb7f50273501126cb58ba6d6553b2f504",
+  "snapshot_file": "2026-12-21_ujin-pharma_45adcb152489.35db4ac35d555fd6.html",
+  "fields": {
+    "lot_size": 90,
+    "issue_size_cr": 293.02
+  },
+  "parser_version": "offer-1",
+  "snapshot_sha256": "35db4ac35d555fd6132d414820a08effb7f50273501126cb58ba6d6553b2f504",
+  "supersedes": null,
+  "written_at": "2026-12-20T18:42:06.922325+00:00"
+}
