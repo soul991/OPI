@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import os
 import re
 import sys
@@ -80,7 +81,7 @@ def _alert_unscored_closings(candidates, log_path, run_log_path, run_id):
 
 def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = None, run_log_path: Optional[Path] = None, missed_path: Optional[Path] = None):
     """Execute the daily forward test pipeline with automated Mainboard discovery."""
-    run_id = f"run_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    run_id = os.environ.get("OPI_DAILY_RUN_ID") or f"run_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     target_log = Path(log_path) if log_path else LOG_PATH
     target_run_log = Path(run_log_path) if run_log_path else RUN_LOG_PATH
     print(f"\n{'='*78}")
@@ -97,6 +98,8 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
     discovered = []
     try:
         discovered = discover_ipos()
+        if not discovered and not dry_run:
+            append_run_log(run_id, "DISCOVERY", "ALL", "EMPTY_DISCOVERY", run_log_path=target_run_log)
         print(f"Discovered {len(discovered)} Mainboard candidate(s).")
     except Exception as e:
         print(f"Discovery warning (fetch blocked or network issue): {e}")
@@ -231,7 +234,7 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
                     append_run_log(run_id, "INGEST", company, "SKIPPED_INSUFFICIENT_SOURCES", "Overview or subscription URL missing", run_log_path=target_run_log)
                 continue
 
-            from scripts.score_ipo import MarketDataUnavailable, score_and_log_ipo
+            from scripts.score_ipo import MarketDataUnavailable, MissingPrecloseEvidence, score_and_log_ipo
             try:
                 # Score candidate
                 score_and_log_ipo(
@@ -249,6 +252,13 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
                     run_log_path=target_run_log,
                     run_id=run_id,
                 )
+            except MissingPrecloseEvidence as err:
+                print(f"  {company}: {err}")
+                if not dry_run:
+                    details = json.dumps(dict(close_date=close_date, listing_date=listing_date,
+                                              tentative=reviewed_schedule), sort_keys=True)
+                    append_run_log(run_id, "SCORE", company, "MISSING_PRECLOSE_EVIDENCE",
+                                   details, run_log_path=target_run_log)
             except ScheduleConflict as err:
                 # A conflicting fresh schedule invalidates this alert target too.
                 closing_candidates.pop()
@@ -339,7 +349,6 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
         from opi.report import PRE_LISTING_MD_PATH
         print(f"\n[Step 3] Dashboard updated at: {dashboard_path}")
         print(f"         Pre-listing predictions list updated at: {PRE_LISTING_MD_PATH}")
-        append_run_log(run_id, "FINISH", "ALL", "SUCCESS", run_log_path=target_run_log)
     else:
         print("\n[Step 3] [DRY RUN] Dashboard update skipped in dry-run mode.")
     # 4. Check for overdue unrecorded listing outcomes (D-067, D-095)
@@ -370,6 +379,8 @@ def run_daily_forward_test(dry_run: bool = False, log_path: Optional[Path] = Non
                 , run_log_path=target_run_log)
         print(f"  [ALERT] Unlogged closing IPO coverage alert:\n{msg_e}")
 
+    if not dry_run:
+        append_run_log(run_id, "FINISH", "ALL", "SUCCESS", run_log_path=target_run_log)
     print(f"\n{'='*78}\n")
 
 

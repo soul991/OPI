@@ -694,8 +694,21 @@ def ingest_ipo_data(
         combined_parsed["gmp_as_of_date"] = gmp_as_of
 
     if forward_terms:
-        from opi.offer_terms import FIELDS, reconcile
+        from opi.offer_terms import FIELDS, _source, extract, reconcile
         terms, sources = reconcile(company, close_date, overview_url, overview_html)
+        if (not terms and not offline_cache and overview_manifest and sub_manifest
+                and _source(company, overview_url) == "overview"
+                and normalize_url(overview_manifest["final_url"]) == normalize_url(overview_url)
+                and normalize_url(sub_manifest["final_url"]) == normalize_url(subscription_url)):
+            # Distinguish absent early receipts from a broken or wrong-issuer page.
+            # No values from this diagnostic enter the feature vector.
+            try:
+                late, _ = extract(overview_html, company, close_date)
+                combined_parsed["complete_late_overview"] = all(
+                    k in late and parsed_overview.get(k, late[k]) == late[k] for k in FIELDS
+                )
+            except IngestionError:
+                pass
         for field in FIELDS:
             observed = combined_parsed.pop(field, None)
             if field in terms:
