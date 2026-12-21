@@ -1,0 +1,19 @@
+{
+  "company": "Supreet Chemicals",
+  "close_date": "2026-12-24",
+  "requested_url": "https://www.chittorgarh.com/ipo/supreet-chemicals-ipo/2598/",
+  "final_url": "https://www.chittorgarh.com/ipo/supreet-chemicals-ipo/2598/",
+  "accessed_at": "2026-12-21T21:21:03.791052+05:30",
+  "published_on": null,
+  "source": "overview",
+  "content_sha256": "deffadff95d7afd5bd4c2b8cdc70b6b8083fc430b3d2b67526fb37e3c4aa211c",
+  "snapshot_file": "2026-12-24_supreet-chemicals_93c3087686a0.deffadff95d7afd5.html",
+  "fields": {
+    "lot_size": 105,
+    "issue_size_cr": 400.0
+  },
+  "parser_version": "offer-1",
+  "snapshot_sha256": "deffadff95d7afd5bd4c2b8cdc70b6b8083fc430b3d2b67526fb37e3c4aa211c",
+  "supersedes": null,
+  "written_at": "2026-12-21T15:51:03.946185+00:00"
+}
