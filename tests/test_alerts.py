@@ -290,7 +290,11 @@ def test_missing_forecast_issue_survives_local_ledger_loss(monkeypatch):
     def github(args):
         if args[0] == "api":
             assert "--paginate" in args and "state=all" in args[2]
-            return subprocess.CompletedProcess(args, 0, stdout="\n".join(json.dumps({"title": t}) for t in created))
+            assert "--slurp" in args
+            items = [dict(title=t, number=7, state="open", created_at="2026-12-09T00:00:00Z",
+                          body="Example closed on 2026-12-08 with no scoreable FORWARD forecast recorded.")
+                     for t in created]
+            return subprocess.CompletedProcess(args, 0, stdout=json.dumps([items]))
         assert args[:2] == ["issue", "create"]
         created.append(args[args.index("--title") + 1])
         return subprocess.CompletedProcess(args, 0)

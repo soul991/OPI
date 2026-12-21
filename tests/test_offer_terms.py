@@ -145,7 +145,7 @@ def test_daily_and_audit_entrypoints(clock, tmp_path, monkeypatch, early):
     calls = []
     def github(args):
         calls.append(args)
-        return subprocess.CompletedProcess(args, 0, stdout="")
+        return subprocess.CompletedProcess(args, 0, stdout="[[]]")
     monkeypatch.setattr(manage_alerts, "run_gh_command", github)
     monkeypatch.setattr(ingest, "_fetch_live_html_with_meta",
                         lambda u, **kw: (SUB if "subscription" in u else PAGE, u))
@@ -188,7 +188,8 @@ def test_legacy_incident_survives_revision_and_lost_receipt(monkeypatch):
     monkeypatch.setenv("GITHUB_REPOSITORY", "soul991/OPI")
     old = {"title": "Missing closing forecast: Sillverton Industries (2026-12-23)",
            "body": "Sillverton Industries closed on 2026-12-18 and lists on 2026-12-23."}
-    github = Mock(return_value=subprocess.CompletedProcess([], 0, stdout=json.dumps(old)))
+    old.update(number=74, state="open", created_at="2026-12-20T12:44:00Z")
+    github = Mock(return_value=subprocess.CompletedProcess([], 0, stdout=json.dumps([[old]])))
     monkeypatch.setattr(manage_alerts, "run_gh_command", github)
     assert manage_alerts.report_unscored_closing("Silverton Industries Ltd", CLOSE, "2026-12-24")
     assert github.call_count == 1

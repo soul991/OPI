@@ -58,6 +58,14 @@ The daily runner captures offer terms before 18:00 IST on the bidding close date
 
 When a field is missing or sources disagree, inspect the original labels, units, issuer, window and digests. A post-close observation can expose a conflict. Never add fresh capital to the sale component or multiply a share count by the price to fill a missing total. Keep the issuer incident open independently of the daily workflow result. One issue covers the same issuer and bidding close across revisions, including legacy issues with the closing date in their body. Check for a finite, timely FORWARD row before resolving coverage. Do not replay alerts.
 
+### Daily operations and strict coverage after #76
+
+The runner journals the workflow run and attempt in `predictions/run_log.csv` before the normal data commit. The subsequent daily audit reads that journal and rediscovers the schedule. It never writes the missed ledger after the commit. Standalone `python scripts/watchdog.py --check-overdue-and-coverage` retains the strict two-day alert. The daily workflow also checks unscored closed offers with later known listing dates.
+
+A daily `TRACKED_UNSCORED` warning leaves strict coverage failed. The runner must have rejected the exact issuer solely for both missing pre-close terms, despite a readable matching late overview. This decision cannot supply model inputs. The audit requires the same closing date, future listing date and tentative status, plus a single open GitHub incident predating the run. Match the issuer in both title and body and the bidding close in the body. A revised listing date can reuse the incident after a fresh runner decision. A delivery receipt or closed issue prevents duplicate reports but cannot acknowledge the gap. Check the issuer incident separately from any daily workflow recovery.
+
+A new or unverified gap, conflicting schedule, failed lookup or runner fault blocks daily success. A tentative cutoff still requires review. A confirmed elapsed cutoff triggers the missed-forecast procedure above. Keep unresolved forecasts out of the scoring ledger. Outcome escalation remains separate, with notices on days 3–7 and failure from day 8.
+
 ---
 
 ## 4. How to Rotate the OpenRouter API Key

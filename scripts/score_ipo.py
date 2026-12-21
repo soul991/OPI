@@ -38,6 +38,10 @@ from opi.report import render_dashboard_html
 from opi.validate import validate_candidate_for_forward_logging
 
 
+class MissingPrecloseEvidence(ValueError):
+    """Only the two missing pre-close terms blocked this candidate."""
+
+
 class MarketDataUnavailable(RuntimeError):
     """Raised when required public market data (Nifty 50 or India VIX) is missing or invalid."""
 
@@ -358,6 +362,9 @@ def score_and_log_ipo(
         reason = "; ".join(issues) + "; missing verified pre-close offer evidence"
         if not dry_run:
             append_run_log(run_id, "VALIDATE", company, "REJECTED_FORWARD_VALIDATION", reason, run_log_path=run_log_path)
+        expected = {f"Missing required numeric field: '{k}'" for k in ("issue_size_cr", "lot_size")}
+        if parsed.get("complete_late_overview") and set(issues) == expected:
+            raise MissingPrecloseEvidence(f"REJECTED_FORWARD_VALIDATION: {reason}")
         raise ValueError(f"REJECTED_FORWARD_VALIDATION: {reason}")
 
     # 3.5 Grounded Research Agent for Missing Fields (D-082)

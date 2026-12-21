@@ -200,6 +200,7 @@ def check_missing_outcomes(
     run_log_path: Optional[Path] = None,
     current_date: Optional[dt.date] = None,
     threshold_days: int = 2,
+    require_log: bool = False,
 ) -> Tuple[bool, str, List[Dict[str, Any]]]:
     """Check (d): Flag any FORWARD row with listing_date > threshold_days ago lacking actual_gain_pct (D-067).
 
@@ -209,7 +210,7 @@ def check_missing_outcomes(
     target_run_log = run_log_path or (ROOT_DIR / "predictions" / "run_log.csv")
 
     if not target_log.exists():
-        return True, "prediction_log.csv does not exist; no outcomes to check.", []
+        return not require_log, "prediction_log.csv does not exist; no outcomes to check.", []
 
     import pandas as pd
     try:
@@ -218,7 +219,7 @@ def check_missing_outcomes(
         return False, f"Failed to read prediction log: {e}", []
 
     if "status" not in df.columns or "actual_gain_pct" not in df.columns:
-        return True, "prediction_log.csv missing status or actual_gain_pct columns.", []
+        return not require_log, "prediction_log.csv missing status or actual_gain_pct columns.", []
 
     fwd = df[df["status"].str.strip() == "FORWARD"].copy()
     if fwd.empty:
@@ -285,12 +286,11 @@ def record_missed_forward(
     listing_date: str,
     reason: str,
     missed_path: Optional[Path] = None,
+    read_only: bool = False,
 ) -> bool:
     """Record an unlogged listed IPO into predictions/missed_forward.csv (D-080)."""
     import csv
     target_path = missed_path or (ROOT_DIR / "predictions" / "missed_forward.csv")
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-
     now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
     fieldnames = ["company", "close_date", "listing_date", "status", "reason", "recorded_at"]
 
@@ -304,6 +304,9 @@ def record_missed_forward(
         if issuer_key(r["company"]) == issuer_key(company) and r["close_date"] == close_date:
             return False  # Already recorded
 
+    if read_only:
+        return True  # Missing from the committed ledger. Report without a late write.
+    target_path.parent.mkdir(parents=True, exist_ok=True)
     row = {
         "company": company,
         "close_date": close_date,
@@ -338,6 +341,7 @@ def check_unlogged_closing_ipos(
     missed_path: Optional[Path] = None,
     current_date: Optional[dt.date] = None,
     threshold_days: int = 2,
+    daily_audit: bool = False,
 ) -> Tuple[bool, str, List[Dict[str, Any]]]:
     """Check (e): Detect closed IPOs lacking forward predictions near or past listing (D-080, D-136).
 
@@ -378,6 +382,9 @@ def check_unlogged_closing_ipos(
     else:
         cands = candidates
 
+    if daily_audit and not cands:
+        return False, "No candidates returned by coverage discovery", []
+
     urgent_issues: List[Dict[str, Any]] = []
     warnings: List[str] = []
 
@@ -395,6 +402,9 @@ def check_unlogged_closing_ipos(
 
         cd = _parse_iso_date(raw_cd)
 
+        if cd == today and cand_status == "BIDDING_OPEN":
+            warnings.append(f"[WARN] {comp} bidding still open on {raw_cd}.")
+            continue
         # Check if bidding has closed before discarding missing/invalid listing_date (D-136)
         is_closed = (
             cand_status in ("CLOSED_UNLISTED", "LISTED", "UNKNOWN_LISTING_DATE")
@@ -471,6 +481,7 @@ def check_unlogged_closing_ipos(
                 listing_date=raw_ld,
                 reason=f"No forward prediction before scheduled listing date {raw_ld}",
                 missed_path=target_missed,
+                read_only=daily_audit,
             )
             if newly_recorded or days_to_listing == 0:
                 urgent_issues.append({
@@ -479,21 +490,24 @@ def check_unlogged_closing_ipos(
                     "listing_date": raw_ld,
                     "days_to_listing": days_to_listing,
                     "type": "MISSED_FORWARD",
-                    "message": f"{comp} missed the pre-listing cutoff ({raw_ld} IST) without a forward prediction; recorded as MISSED_FORWARD.",
+                    "message": f"{comp} missed the pre-listing cutoff ({raw_ld} IST) without a forward prediction; MISSED_FORWARD.",
                 })
             else:
                 warnings.append(
                     f"[WARN] {comp} missed the pre-listing cutoff ({raw_ld} IST); already recorded as MISSED_FORWARD."
                 )
-        elif days_to_listing <= threshold_days:
-            # Urgent: listing within threshold_days and no forward row
+        elif days_to_listing <= threshold_days or daily_audit:
+            # Daily operations also need to catch new failures outside the strict alert horizon.
             urgent_issues.append({
                 "company": comp,
                 "close_date": raw_cd,
                 "listing_date": raw_ld,
                 "days_to_listing": days_to_listing,
                 "type": "IMPENDING_LISTING_UNSCORED",
-                "message": f"{comp} bidding closed on {raw_cd}, listings in {days_to_listing} days ({raw_ld}), but no FORWARD prediction row exists!",
+                "tentative": tentative,
+                "message": (f"{comp} bidding closed on {raw_cd}, "
+                            f"{'tentative' if tentative else 'scheduled'} listing in {days_to_listing} days ({raw_ld}), "
+                            "but no FORWARD prediction row exists!"),
             })
         else:
             # Listing is > threshold_days away: passes with a warning
@@ -693,11 +707,83 @@ def run_watchdog(
     return 0
 
 
+def _daily_coverage(run_id, urgent):
+    """Classify current-run operational failures separately from strict coverage."""
+    import csv
+    from collections import Counter
+    from opi.offer_terms import issuer_key
+    from scripts.manage_alerts import closing_incidents
+
+    with (ROOT_DIR / "predictions/run_log.csv").open(newline="", encoding="utf-8-sig") as stream:
+        rows = [r for r in csv.DictReader(stream) if r["run_id"] == run_id]
+    if (not rows or rows[0]["action"] != "START" or rows[-1]["action"] != "FINISH"
+            or rows[0]["status"] != "STARTED" or rows[-1]["status"] != "SUCCESS"
+            or [r["action"] for r in rows if r["action"] in ("START", "FINISH")] != ["START", "FINISH"]):
+        raise ValueError("Incomplete or repeated daily run")
+    start = dt.datetime.fromisoformat(rows[0]["timestamp"])
+    if start.tzinfo is None:
+        raise ValueError("Missing run timezone")
+    decisions, failures = {}, []
+    rejected, alerts = Counter(), set()
+    for row in rows:
+        status = row["status"]
+        issuer = issuer_key(row["company"])
+        if status == "REJECTED_FORWARD_VALIDATION" and row["action"] == "VALIDATE":
+            rejected[issuer] += 1
+        elif status == "MISSING_PRECLOSE_EVIDENCE" and row["action"] == "SCORE":
+            details = json.loads(row["details"])
+            if issuer in decisions or rejected[issuer] != 1:
+                raise ValueError("Inconsistent rejection journal")
+            decisions[issuer] = details
+        elif status == "COVERAGE_ALERT":
+            alerts.add(issuer)
+        elif status in {"EMPTY_DISCOVERY", "SKIPPED_FETCH_BLOCKED", "OFFER_CAPTURE_FAILED",
+                        "SKIPPED_SCORING_ERROR", "SKIPPED_MARKET_DATA_UNAVAILABLE",
+                        "SKIPPED_INSUFFICIENT_SOURCES", "CLOSING_ALERT_FAILED", "FAILED"} or (
+                row["action"] == "MARKET_EVIDENCE" and status.startswith("SKIPPED")):
+            failures.append(sanitize_text(f"{row['company']}: {status}"))
+    if rejected != Counter(decisions.keys()):
+        failures.append("Forward validation failed outside a verified missing-terms decision")
+
+    # A second discovery must not silently drop a runner alert or change its schedule.
+    if (alerts | decisions.keys()) - {issuer_key(i["company"]) for i in urgent}:
+        failures.append("Coverage changed since the daily runner. Recheck schedule and evidence.")
+    incidents = closing_incidents() if decisions else {}
+    seen = set()
+    for gap in urgent:
+        issuer = issuer_key(gap["company"])
+        key = (issuer, gap["close_date"])
+        expected = {k: gap.get(k) for k in ("close_date", "listing_date", "tentative")}
+        incident = incidents.get(key)
+        if (key not in seen and gap["type"] == "IMPENDING_LISTING_UNSCORED"
+                and decisions.get(issuer) == expected and incident and incident[1] == "open"
+                and incident[2] < start.replace(microsecond=0)):
+            label = "tentative" if gap["tentative"] else "scheduled"
+            warning = (f"TRACKED_UNSCORED #{incident[0]} {gap['company']} closed {gap['close_date']}, "
+                       f"{label} listing {gap['listing_date']}. Missing pre-close evidence. No FORWARD row.")
+            print("::warning::" + sanitize_text(warning).replace("%", "%25").replace("\n", "%0A").replace("\r", "%0D"))
+        else:
+            reason = ""
+            if gap["type"] == "IMPENDING_LISTING_UNSCORED":
+                if decisions.get(issuer) != expected:
+                    reason = "No matching decision for this run and schedule."
+                elif not incident:
+                    reason = "No matching coverage incident."
+                elif incident[1] != "open":
+                    reason = f"Incident #{incident[0]} is closed."
+                else:
+                    reason = "New or ambiguous incident."
+            failures.append(sanitize_text(f"[{gap['type']}] {gap['message']} {reason}"))
+        seen.add(key)
+    return failures
+
+
 def run_overdue_and_coverage_check(
     log_path: Optional[Path] = None,
     candidates: Optional[List[Dict[str, Any]]] = None,
     missed_path: Optional[Path] = None,
     current_date: Optional[dt.date] = None,
+    daily_run_id: Optional[str] = None,
 ) -> int:
     """Run overdue outcomes check and unlogged closing coverage check (D-095, D-109).
 
@@ -711,10 +797,13 @@ def run_overdue_and_coverage_check(
     failures: List[str] = []
 
     # Check overdue listing outcomes (>2 days post-listing)
-    ok_d, msg_d, overdue_d = check_missing_outcomes(log_path=log_path, current_date=current_date)
+    ok_d, msg_d, overdue_d = check_missing_outcomes(
+        log_path=log_path, current_date=current_date, require_log=daily_run_id is not None)
+    if not ok_d and not overdue_d:
+        failures.append(msg_d)
     critical_overdue = [o for o in overdue_d if o.get("days_overdue", 0) > 7]
 
-    print(f"Check [Missing Listing Outcomes]: {'PASS' if (not critical_overdue) else 'FAIL'}")
+    print(f"Check [Missing Listing Outcomes]: {'FAIL' if critical_overdue or failures else 'PASS'}")
     print(f"  {msg_d}\n")
     if critical_overdue:
         crit_msg = "\n".join(f"  - {o['company']} (listed {o['listing_date']}, {o['days_overdue']} days ago)" for o in critical_overdue)
@@ -728,10 +817,16 @@ def run_overdue_and_coverage_check(
         log_path=log_path,
         missed_path=missed_path,
         current_date=current_date,
+        daily_audit=daily_run_id is not None,
     )
     print(f"Check [Unlogged Closing IPO Coverage]: {'PASS' if ok_e else 'FAIL'}")
     print(f"  {msg_e}\n")
-    if not ok_e:
+    if daily_run_id is not None:
+        try:
+            failures.extend(_daily_coverage(daily_run_id, urgent_e))
+        except (OSError, RuntimeError, ValueError, TypeError, KeyError) as exc:
+            failures.append(f"Could not verify current daily journal or coverage incidents ({type(exc).__name__})")
+    if not ok_e and (daily_run_id is None or not urgent_e):
         failures.append(f"Unlogged Closing IPO Coverage:\n{msg_e}")
 
     print(f"{'='*78}")
@@ -741,6 +836,9 @@ def run_overdue_and_coverage_check(
             print(f"  - {f}")
         return 1
 
+    if not ok_e:
+        print("SUMMARY: Daily operations completed with unresolved coverage warnings. Strict coverage FAILED.")
+        return 0
     print("SUMMARY: Overdue & Coverage Audit ALL CHECKS PASSED.")
     return 0
 
@@ -751,10 +849,16 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="Do not commit keepalive heartbeat")
     parser.add_argument("--skip-network-for-testing", action="store_true", help="Skip remote network checks during offline testing")
     parser.add_argument("--check-overdue-and-coverage", action="store_true", help="Audit overdue listing outcomes and unlogged closing coverage only")
+    parser.add_argument("--daily-run-id", help="Classify the matching journal after the daily data commit")
     args = parser.parse_args()
 
     if args.check_overdue_and_coverage:
-        return run_overdue_and_coverage_check()
+        if args.daily_run_id is not None:
+            expected = f"daily_{os.getenv('GITHUB_RUN_ID')}_{os.getenv('GITHUB_RUN_ATTEMPT')}"
+            if args.daily_run_id != expected:
+                print("Daily audit requires the current workflow run and attempt.")
+                return 1
+        return run_overdue_and_coverage_check(daily_run_id=args.daily_run_id)
 
     return run_watchdog(
         max_hours=args.max_hours,

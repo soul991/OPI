@@ -82,6 +82,7 @@ jobs:
       - name: Execute Daily Forward Test Runner
         id: run_daily
         env:
+          OPI_DAILY_RUN_ID: daily_${{ github.run_id }}_${{ github.run_attempt }}
           OPI_REPORT_UNSCORED_CLOSINGS: ${{ github.ref == 'refs/heads/main' && 'true' || 'false' }}
         run: |
           set -o pipefail
@@ -144,7 +145,7 @@ jobs:
         id: check_overdue_outcomes_and_coverage
         run: |
           set -o pipefail
-          python scripts/watchdog.py --check-overdue-and-coverage 2>&1 | tee step_output.txt
+          python scripts/watchdog.py --check-overdue-and-coverage --daily-run-id "daily_${{ github.run_id }}_${{ github.run_attempt }}" 2>&1 | tee step_output.txt
 
       - name: Alert on Failure
         id: alert_on_failure

@@ -99,27 +99,53 @@ def run_gh_command(args: List[str], env: Optional[Dict[str, str]] = None) -> sub
     )
 
 
+def closing_incidents():
+    """Read the complete issue list once. A failed/incomplete read is never absence."""
+    from opi.offer_terms import issuer_key
+    repo = get_target_repo()
+    lookup = run_gh_command(["api", "--paginate", f"repos/{repo}/issues?state=all&per_page=100", "--slurp"])
+    if lookup.returncode:
+        raise RuntimeError("Could not check existing missing-forecast issues")
+    pages = json.loads(lookup.stdout)
+    if not isinstance(pages, list) or not pages:
+        raise ValueError("Missing issue pages")
+    found = {}
+    for index, page in enumerate(pages):
+        if not isinstance(page, list) or (index < len(pages) - 1 and len(page) != 100):
+            raise ValueError("Incomplete page of issues")
+        for issue in page:
+            if not isinstance(issue, dict) or not isinstance(issue.get("title"), str):
+                raise ValueError("Malformed issue")
+            if "pull_request" in issue:
+                continue
+            title = issue["title"]
+            if not title.startswith("Missing closing forecast:"):
+                continue
+            match = re.fullmatch(r"Missing closing forecast: (.+) \((\d{4}-\d{2}-\d{2})\)", title)
+            body = issue.get("body") or ""
+            offer = re.match(r"^(.+?) closed on (\d{4}-\d{2}-\d{2}) (?:and lists on |with no scoreable FORWARD )", body)
+            if (not match or not offer or issuer_key(match[1]) != issuer_key(offer[1])
+                    or len(re.findall(r" closed on ", body)) != 1
+                    or issue.get("state") not in ("open", "closed")
+                    or type(issue.get("number")) is not int or issue["number"] <= 0):
+                raise ValueError("Ambiguous missing-forecast issue")
+            key = (issuer_key(match[1]), dt.date.fromisoformat(offer[2]).isoformat())
+            created = dt.datetime.fromisoformat(issue.get("created_at") or "")
+            if key in found or created.tzinfo is None:
+                raise ValueError("Duplicate or undated missing-forecast issue")
+            found[key] = (issue["number"], issue["state"], created)
+    return found
+
+
 def report_unscored_closing(company: str, closing: str, listing: str) -> bool:
-    """Keep an issuer-specific issue across retries even if the local ledger push failed."""
+    """Deduplicate against both open and closed incidents. Only the audit can acknowledge."""
     if os.environ.get("GITHUB_ACTIONS") != "true":
         return False
     from opi.offer_terms import issuer_key
     repo = get_target_repo()
     title = f"Missing closing forecast: {company} ({listing})"
-    # Page through issue titles, including closed issues. Search indexing can lag a retry.
-    query = ('.[] | select(.pull_request == null and (.title | startswith("Missing closing forecast: ")))'
-             ' | {title,body} | @json')
-    lookup = run_gh_command(["api", "--paginate", f"repos/{repo}/issues?state=all&per_page=100",
-                             "--jq", query])
-    if lookup.returncode:
-        raise RuntimeError("Could not check existing missing-forecast issues")
-    for line in lookup.stdout.splitlines():
-        issue = json.loads(line)
-        match = re.fullmatch(r"Missing closing forecast: (.+) \(\d{4}-\d{2}-\d{2}\)", issue["title"])
-        if match and issuer_key(match[1]) == issuer_key(company):
-            previous = re.search(r" closed on (\d{4}-\d{2}-\d{2})\b", issue.get("body") or "")
-            if (previous and previous[1] == closing) or (not previous and issue["title"] == title):
-                return True
+    if (issuer_key(company), closing) in closing_incidents():
+        return True
     body = (f"{company} closed on {closing} with no scoreable FORWARD forecast recorded. "
             f"Current schedule: {listing} (may be tentative or revised).")
     created = run_gh_command(["issue", "create", "--repo", repo, "--title", title, "--body", body])
@@ -207,18 +233,23 @@ def list_open_alert_issues(repo: str, title_prefix: str, stage: Optional[str] = 
             return None
     res = run_gh_command(["issue", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", "number,title,body"])
     if res.returncode != 0:
-        print(f"[WARN] Failed to list issues: {res.stderr.strip()}", file=sys.stderr)
-        return []
+        print("[ERROR] Could not verify open workflow alerts.", file=sys.stderr)
+        return None
     try:
         issues = json.loads(res.stdout)
+        if (not isinstance(issues, list) or len(issues) >= 50
+                or any(not isinstance(i.get("title"), str) or type(i.get("number")) is not int for i in issues)):
+            raise ValueError("Incomplete workflow issue lookup")
         matches = [
             iss for iss in issues
             if str(iss.get("title", "")).startswith(title_prefix)
         ]
+        if title_prefix == "Daily run failed:" and len(matches) > 1:
+            raise ValueError("Duplicate daily failure alerts")
         return matches
-    except Exception as e:
-        print(f"[WARN] Error parsing gh issue list output: {e}", file=sys.stderr)
-        return []
+    except (ValueError, AttributeError, TypeError):
+        print("[ERROR] Could not verify workflow alert history.", file=sys.stderr)
+        return None
 
 
 def infer_failing_step_from_output(output_text: str) -> Optional[str]:
@@ -367,7 +398,8 @@ def handle_success(
         close_comment = sanitize_text(
             f"### Automated Resolution\n\n"
             f"Resolved by {label} run [{clean_run_id}]({run_url}) at `{now_utc}`.\n"
-            f"All verification and pipeline steps completed successfully."
+            + ("Daily operations completed. Missing-forecast incidents are tracked separately."
+               if wf_label == "Daily" else "All verification and pipeline steps completed successfully.")
         )
         res = run_gh_command([
             "issue", "close", str(issue_num),
