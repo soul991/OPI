@@ -1,0 +1,45 @@
+{
+  "company": "Lalbaba Engineering",
+  "listing_date": "2026-12-17",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (LALBABA.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-22, listing date 2026-12-17; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/lalbaba-engineering-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-17",
+      "value": 530.05,
+      "url": "https://www.chittorgarh.com/ipo/lalbaba-engineering-ipo/2660/",
+      "accessed_at": "2026-12-22T14:25:20.564977+00:00",
+      "sha256": "6a69e6843183ad3d08fad31a4c21e9cab435b711da12c768c5d9e83efd9cf6c2",
+      "file": "data/evidence/actuals/pending/2026-12-17_lalbaba-engineering_chittorgarh.6a69e6843183ad3d.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-17",
+      "value": null,
+      "url": "https://groww.in/ipo/lalbaba-engineering-ipo",
+      "accessed_at": "2026-12-22T14:25:20.565997+00:00",
+      "sha256": "78e423b27e750a66b49fabd7efb1b8acbc27affce604217c9b2534df88241f6c",
+      "file": "data/evidence/actuals/pending/2026-12-17_lalbaba-engineering_groww.78e423b27e750a66.html"
+    },
+    {
+      "publisher": "Yahoo Finance",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-17",
+      "value": null,
+      "url": "https://finance.yahoo.com/quote/LALBABA.NS",
+      "accessed_at": "2026-12-22T14:25:20.566378+00:00",
+      "sha256": "df5421a06b7f96d2dce35d17b78a2015505cd6b674967a8106a7bb3f85767fa7",
+      "file": "data/evidence/actuals/pending/2026-12-17_lalbaba-engineering_yahoo-finance.df5421a06b7f96d2.json"
+    }
+  ],
+  "snapshot_file": "2026-12-17_lalbaba-engineering_chittorgarh.6a69e6843183ad3d.html",
+  "snapshot_sha256": "6a69e6843183ad3d08fad31a4c21e9cab435b711da12c768c5d9e83efd9cf6c2",
+  "supersedes": "2026-12-17_lalbaba-engineering.manifest.20261221T155157983251Z.json",
+  "written_at": "2026-12-22T14:25:20.570668+00:00"
+}
