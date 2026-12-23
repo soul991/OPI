@@ -1,0 +1,19 @@
+{
+  "company": "Krishna Buildspace",
+  "close_date": "2026-12-24",
+  "requested_url": "https://www.chittorgarh.com/ipo/krishna-buildspace-ipo/2839/",
+  "final_url": "https://www.chittorgarh.com/ipo/krishna-buildspace-ipo/2839/",
+  "accessed_at": "2026-12-24T01:35:29.601378+05:30",
+  "published_on": null,
+  "source": "overview",
+  "content_sha256": "5f60d45929ef70b8272ec49bda0bcd5143fb049f55426aa09fbd9b7c16f52f2b",
+  "snapshot_file": "2026-12-24_krishna-buildspace_c7d4f75a12b4.5f60d45929ef70b8.html",
+  "fields": {
+    "lot_size": 110,
+    "issue_size_cr": 134.64
+  },
+  "parser_version": "offer-1",
+  "snapshot_sha256": "5f60d45929ef70b8272ec49bda0bcd5143fb049f55426aa09fbd9b7c16f52f2b",
+  "supersedes": null,
+  "written_at": "2026-12-23T20:05:29.684294+00:00"
+}

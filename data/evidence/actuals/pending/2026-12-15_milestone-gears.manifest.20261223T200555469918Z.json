@@ -1,0 +1,45 @@
+{
+  "company": "Milestone Gears",
+  "listing_date": "2026-12-15",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (MILEGEARS.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-23, listing date 2026-12-15; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/milestone-gears-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-15",
+      "value": 227.0,
+      "url": "https://www.chittorgarh.com/ipo/milestone-gears-ipo/2799/",
+      "accessed_at": "2026-12-23T20:05:55.463926+00:00",
+      "sha256": "97a574d658bc4acb5b0b6872bda0879c2f979fcf9efdee0c99408b882a4578aa",
+      "file": "data/evidence/actuals/pending/2026-12-15_milestone-gears_chittorgarh.97a574d658bc4acb.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-15",
+      "value": null,
+      "url": "https://groww.in/ipo/milestone-gears-ipo",
+      "accessed_at": "2026-12-23T20:05:55.464876+00:00",
+      "sha256": "751dac2d239319a7e9ffab3002d187c2f3c0731ef4d75a34503b4cef2a2fe39d",
+      "file": "data/evidence/actuals/pending/2026-12-15_milestone-gears_groww.751dac2d239319a7.html"
+    },
+    {
+      "publisher": "Yahoo Finance",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-15",
+      "value": null,
+      "url": "https://finance.yahoo.com/quote/MILEGEARS.NS",
+      "accessed_at": "2026-12-23T20:05:55.465231+00:00",
+      "sha256": "57069369cfd11f20b760fe51e64e18ec446c55b4462d139d45b0aa5ade9560a4",
+      "file": "data/evidence/actuals/pending/2026-12-15_milestone-gears_yahoo-finance.57069369cfd11f20.json"
+    }
+  ],
+  "snapshot_file": "2026-12-15_milestone-gears_chittorgarh.97a574d658bc4acb.html",
+  "snapshot_sha256": "97a574d658bc4acb5b0b6872bda0879c2f979fcf9efdee0c99408b882a4578aa",
+  "supersedes": "2026-12-15_milestone-gears.manifest.20261223T140549441144Z.json",
+  "written_at": "2026-12-23T20:05:55.469918+00:00"
+}

@@ -1,0 +1,19 @@
+{
+  "company": "Oswal Cables",
+  "close_date": "2026-12-30",
+  "requested_url": "https://www.chittorgarh.com/ipo/oswal-cables-ipo/2677/",
+  "final_url": "https://www.chittorgarh.com/ipo/oswal-cables-ipo/2677/",
+  "accessed_at": "2026-12-24T01:35:28.814910+05:30",
+  "published_on": null,
+  "source": "overview",
+  "content_sha256": "46756dcef18ecea9f89bf7fbdf8db2ad9604b7d143970360fe7c23812a0e46ef",
+  "snapshot_file": "2026-12-30_oswal-cables_dc664895afd7.46756dcef18ecea9.html",
+  "fields": {
+    "lot_size": 141,
+    "issue_size_cr": 435.0
+  },
+  "parser_version": "offer-1",
+  "snapshot_sha256": "46756dcef18ecea9f89bf7fbdf8db2ad9604b7d143970360fe7c23812a0e46ef",
+  "supersedes": null,
+  "written_at": "2026-12-23T20:05:28.915079+00:00"
+}
