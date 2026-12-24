@@ -1,0 +1,19 @@
+{
+  "company": "Shriram Food Industry",
+  "close_date": "2026-12-30",
+  "requested_url": "https://www.chittorgarh.com/ipo/shriram-food-industry-ipo/2613/",
+  "final_url": "https://www.chittorgarh.com/ipo/shriram-food-industry-ipo/2613/",
+  "accessed_at": "2026-12-25T01:37:35.171544+05:30",
+  "published_on": null,
+  "source": "overview",
+  "content_sha256": "7386ea8c2bd371b3e816cb8cef3167504c8eb64cea931a6073ec163245fc468e",
+  "snapshot_file": "2026-12-30_shriram-food-industry_7c7d2eb62433.7386ea8c2bd371b3.html",
+  "fields": {
+    "lot_size": 260,
+    "issue_size_cr": 150.43
+  },
+  "parser_version": "offer-1",
+  "snapshot_sha256": "7386ea8c2bd371b3e816cb8cef3167504c8eb64cea931a6073ec163245fc468e",
+  "supersedes": null,
+  "written_at": "2026-12-24T20:07:35.248787+00:00"
+}
