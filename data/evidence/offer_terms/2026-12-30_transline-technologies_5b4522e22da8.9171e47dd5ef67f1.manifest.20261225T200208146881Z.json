@@ -1,0 +1,19 @@
+{
+  "company": "Transline Technologies",
+  "close_date": "2026-12-30",
+  "requested_url": "https://www.chittorgarh.com/ipo/transline-technologies-ipo/2575/",
+  "final_url": "https://www.chittorgarh.com/ipo/transline-technologies-ipo/2575/",
+  "accessed_at": "2026-12-26T01:32:08.073903+05:30",
+  "published_on": null,
+  "source": "overview",
+  "content_sha256": "9171e47dd5ef67f1900df58cfacd3971cb8b781e1cb8f0951b8de18916e91a31",
+  "snapshot_file": "2026-12-30_transline-technologies_5b4522e22da8.9171e47dd5ef67f1.html",
+  "fields": {
+    "lot_size": 56,
+    "issue_size_cr": 429.07
+  },
+  "parser_version": "offer-1",
+  "snapshot_sha256": "9171e47dd5ef67f1900df58cfacd3971cb8b781e1cb8f0951b8de18916e91a31",
+  "supersedes": null,
+  "written_at": "2026-12-25T20:02:08.146881+00:00"
+}
