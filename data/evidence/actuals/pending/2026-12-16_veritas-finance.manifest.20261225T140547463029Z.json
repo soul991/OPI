@@ -1,0 +1,45 @@
+{
+  "company": "Veritas Finance",
+  "listing_date": "2026-12-16",
+  "status": "SKIPPED_TIER2B_UNAVAILABLE",
+  "reason": "Tier 2 primary source (VERITASFIN.NS) failed: LISTING_DAY_BAR_MISSING: first bar is 2026-12-24, listing date 2026-12-16; Tier 2b fallback failed: Tier 2b Source B (https://groww.in/ipo/veritas-finance-ipo) unparseable price",
+  "sources": [
+    {
+      "publisher": "Chittorgarh",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-16",
+      "value": 325.0,
+      "url": "https://www.chittorgarh.com/ipo/veritas-finance-ipo/2006/",
+      "accessed_at": "2026-12-25T14:05:47.456451+00:00",
+      "sha256": "0d7c45627dcd8d77ec7f39d2071f7b2abc5120ad1f953dcba7eccc0a5d95c2ff",
+      "file": "data/evidence/actuals/pending/2026-12-16_veritas-finance_chittorgarh.0d7c45627dcd8d77.html"
+    },
+    {
+      "publisher": "Groww",
+      "exchange": "UNKNOWN",
+      "quantity": "open",
+      "bar_date": "2026-12-16",
+      "value": null,
+      "url": "https://groww.in/ipo/veritas-finance-ipo",
+      "accessed_at": "2026-12-25T14:05:47.457331+00:00",
+      "sha256": "4547197966e25e766f5c7e51d67d16e0645e1a4cad80ba8596e4e9958db13eb1",
+      "file": "data/evidence/actuals/pending/2026-12-16_veritas-finance_groww.4547197966e25e76.html"
+    },
+    {
+      "publisher": "Yahoo Finance",
+      "exchange": "NSE",
+      "quantity": "open",
+      "bar_date": "2026-12-16",
+      "value": null,
+      "url": "https://finance.yahoo.com/quote/VERITASFIN.NS",
+      "accessed_at": "2026-12-25T14:05:47.457724+00:00",
+      "sha256": "0aefbfa861cd161f98f1e0bab99707b9f8a66e8d26a5c650cb9ec006587934cc",
+      "file": "data/evidence/actuals/pending/2026-12-16_veritas-finance_yahoo-finance.0aefbfa861cd161f.json"
+    }
+  ],
+  "snapshot_file": "2026-12-16_veritas-finance_chittorgarh.0d7c45627dcd8d77.html",
+  "snapshot_sha256": "0d7c45627dcd8d77ec7f39d2071f7b2abc5120ad1f953dcba7eccc0a5d95c2ff",
+  "supersedes": "2026-12-16_veritas-finance.manifest.20261224T200803039177Z.json",
+  "written_at": "2026-12-25T14:05:47.463029+00:00"
+}
